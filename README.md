@@ -26,7 +26,12 @@ update is mechanical: re-run the capture script in `tools/capture`.
 
 ```sh
 go get github.com/lareira/ugreen-go
+go build ./...
+go test ./...
 ```
+
+The SDK API below is the **planned surface** and lands with delivery slice S1
+(auth + transport); the `client` package is currently a placeholder.
 
 ```go
 package main

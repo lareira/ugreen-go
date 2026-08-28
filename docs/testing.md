@@ -1,5 +1,9 @@
 # Testing
 
+> **Status: scaffolding (S0).** The strategy below is the agreed contract; the
+> mock server and the first tests land with delivery slice S1 (auth +
+> transport), when the `client` package gets its HTTP boundary.
+
 ## Single test seam
 
 All unit tests — SDK, CLI, and MCP — go through **one seam**: the `client`

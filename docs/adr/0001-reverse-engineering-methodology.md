@@ -14,10 +14,12 @@ discovered from the web UI's traffic and verified against a real NAS.
 
 The API surface is reverse-engineered with the following methodology:
 
-1. **Capture.** A committed Playwright script (`tools/capture`) drives the web
+1. **Capture.** A Playwright capture script (`tools/capture`) drives the web
    UI against a real NAS and records every HTTP request/response: method,
    path, query params, request body, response envelope, and headers. The
-   script is the repeatable discovery mechanism.
+   script is the repeatable discovery mechanism. (The script itself is
+   committed with the slice that first needs fresh captures; see
+   `tools/capture/README.md`.)
 2. **Model.** Captured traffic is distilled into the endpoint inventory
    (`docs/api.md`), the typed models (`models/`), and per-domain docs
    (`docs/domains/`). The response envelope `{code, msg, data, time}` and the
