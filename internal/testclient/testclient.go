@@ -3,8 +3,9 @@
 // client will: the RSA login handshake, per-request token sealing, and
 // envelope parsing.
 //
-// It is test-only. When the client package gets its HTTP boundary (S1), the
-// helpers are replaced by the real client and this package is deleted.
+// It is test-only. When the client's auth slice lands (issue #5: login, RSA
+// seal, session), the auth helpers are replaced by the real client and this
+// package is deleted.
 package testclient
 
 import (

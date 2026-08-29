@@ -1,9 +1,11 @@
 # Testing
 
-> **Status: mock server landed (S0).** The mock UGOS server in
+> **Status: transport landed (S1 in progress).** The mock UGOS server in
 > `internal/mockugos` is in place and exercised end-to-end by
-> `client/mock_test.go`. Client-package auth/transport tests land with
-> delivery slice S1, when the `client` package gets its HTTP boundary.
+> `client/mock_test.go`. The client package's transport — base URL, standard
+> headers, envelope parsing, TLS options, pagination — landed with issue #4
+> and is covered by `client/transport_test.go`. Auth (login, token sealing)
+> lands with issue #5.
 
 ## Single test seam
 
@@ -39,16 +41,18 @@ built-in test endpoints are:
 | POST | `/test/task` | creates an async task |
 | GET | `/test/task/status` | polls a task's status |
 
-Tests register additional endpoints with `Handle` and respond with `Success`
-or `Error`. The paginated and task response shapes are the mock's contract,
-provisional until the real shapes are captured and verified (S1+). See the
-package docs for the full API.
+Tests register additional endpoints with `Handle` (auth required) or
+`HandlePublic` (no auth — for transport tests that run before the client has
+auth, issue #4) and respond with `Success` or `Error`. The paginated and
+task response shapes are the mock's contract, provisional until the real
+shapes are captured and verified (S1+). See the package docs for the full
+API.
 
 ## What is tested
 
 | Module | Coverage |
 | --- | --- |
-| `client` | auth, envelope, errors, re-auth, task polling |
+| `client` | transport, envelope, pagination, TLS (issue #4); auth, errors, re-auth, task polling land with #5–#7 |
 | Domain packages | per-domain request/response semantics |
 | `cmd/ugreen` | command output against the mock |
 | `cmd/ugreen-mcp` | tool registration and invocation against the mock |

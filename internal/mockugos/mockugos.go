@@ -29,11 +29,12 @@
 //	POST /test/task          creates an async task
 //	GET  /test/task/status   polls a task's status
 //
-// Tests register additional endpoints with Handle. The response shapes of
-// the paginated and task endpoints are the mock's contract — they are
-// provisional until the real shapes are captured and verified (S1+), at
-// which point the mock is updated as the single source of wire-protocol
-// truth.
+// Tests register additional endpoints with Handle (auth required) or
+// HandlePublic (no auth — for transport tests that run before the client has
+// auth, issue #4). The response shapes of the paginated and task endpoints
+// are the mock's contract — they are provisional until the real shapes are
+// captured and verified (S1+), at which point the mock is updated as the
+// single source of wire-protocol truth.
 package mockugos
 
 import (
@@ -67,15 +68,17 @@ type Server struct {
 	t   *testing.T
 	srv *httptest.Server
 
-	mu       sync.Mutex
-	key      *rsa.PrivateKey
-	users    map[string]string // username -> password
-	sessions map[string]*session
-	ttl      time.Duration
-	routes   map[string]http.HandlerFunc
-	datasets map[string][]json.RawMessage
-	tasks    map[string]*Task
-	taskSeq  int
+	mu             sync.Mutex
+	key            *rsa.PrivateKey
+	users          map[string]string // username -> password
+	sessions       map[string]*session
+	ttl            time.Duration
+	routes         map[string]http.HandlerFunc
+	publicRoutes   map[string]http.HandlerFunc
+	datasets       map[string][]json.RawMessage
+	publicDatasets map[string][]json.RawMessage
+	tasks          map[string]*Task
+	taskSeq        int
 }
 
 // session is an issued login session.
@@ -94,14 +97,16 @@ func New(t *testing.T) *Server {
 		t.Fatalf("mockugos: generate RSA key: %v", err)
 	}
 	s := &Server{
-		t:        t,
-		key:      key,
-		users:    make(map[string]string),
-		sessions: make(map[string]*session),
-		ttl:      time.Hour,
-		routes:   make(map[string]http.HandlerFunc),
-		datasets: make(map[string][]json.RawMessage),
-		tasks:    make(map[string]*Task),
+		t:              t,
+		key:            key,
+		users:          make(map[string]string),
+		sessions:       make(map[string]*session),
+		ttl:            time.Hour,
+		routes:         make(map[string]http.HandlerFunc),
+		publicRoutes:   make(map[string]http.HandlerFunc),
+		datasets:       make(map[string][]json.RawMessage),
+		publicDatasets: make(map[string][]json.RawMessage),
+		tasks:          make(map[string]*Task),
 	}
 	s.srv = httptest.NewTLSServer(http.HandlerFunc(s.serveHTTP))
 	t.Cleanup(s.Close)
@@ -149,6 +154,16 @@ func (s *Server) Handle(path string, h http.HandlerFunc) {
 	s.routes[strings.TrimPrefix(path, "/")] = h
 }
 
+// HandlePublic registers a handler for a path relative to the base URL that
+// skips auth validation. It exists for transport tests that run before the
+// client has auth (issue #4); the real NAS has no public routes beyond the
+// verify endpoints.
+func (s *Server) HandlePublic(path string, h http.HandlerFunc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.publicRoutes[strings.TrimPrefix(path, "/")] = h
+}
+
 // Error writes an error envelope with the given UGOS error code and message.
 func (s *Server) Error(w http.ResponseWriter, code int, msg string) {
 	writeEnvelope(w, code, msg, nil)
@@ -180,6 +195,18 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "verify/login":
 		s.handleLogin(w, r)
+		return
+	}
+	s.mu.Lock()
+	pubH, pubOK := s.publicRoutes[path]
+	_, pubData := s.publicDatasets[path]
+	s.mu.Unlock()
+	if pubOK {
+		pubH(w, r)
+		return
+	}
+	if pubData {
+		s.handlePaginated(w, r, path)
 		return
 	}
 	if _, ok := s.requireAuth(w, r); !ok {

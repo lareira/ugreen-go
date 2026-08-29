@@ -2,6 +2,10 @@
 // the RSA login handshake, per-request token sealing, the response envelope,
 // typed errors, and automatic re-authentication with single-flight semantics.
 //
+// Status: transport, envelope, and pagination landed (issue #4); the login
+// handshake and token sealing land with issue #5, typed errors and
+// re-authentication with issue #6.
+//
 // This is the single test seam of the SDK: unit tests for the SDK, CLI, and
 // MCP server all exercise this package's HTTP boundary against a mock UGOS
 // server built on httptest. Nothing else in the codebase talks to the network.
