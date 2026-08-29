@@ -1,0 +1,339 @@
+package client
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+)
+
+// Version is the SDK version, sent as the client-version request header.
+const Version = "0.1.0"
+
+// Defaults for the standard request headers (docs/api.md). ug-agent is the
+// value captured from the web UI; the others are the SDK's own identifiers
+// and can be overridden with options.
+const (
+	defaultClientID = "ugreen-go"
+	defaultUAgent   = "PC/WEB"
+	defaultLanguage = "en-US"
+	defaultPort     = "9443"
+)
+
+// Error is a UGOS API error: the envelope's code, msg, and optional debug
+// field. The raw code is preserved so callers can match on specific
+// failures (e.g. 1024 auth expired, 1003 bad credentials).
+type Error struct {
+	Code  int
+	Msg   string
+	Debug string
+}
+
+// Error implements the error interface.
+func (e *Error) Error() string {
+	if e.Debug != "" {
+		return fmt.Sprintf("ugos error %d: %s (debug: %s)", e.Code, e.Msg, e.Debug)
+	}
+	return fmt.Sprintf("ugos error %d: %s", e.Code, e.Msg)
+}
+
+// Client is a UGOS Pro API client: base URL handling, the standard request
+// headers, the response envelope, and pagination. Authentication (login,
+// token sealing) lands with issue #5.
+type Client struct {
+	baseURL string
+	http    *http.Client
+
+	clientID      string
+	clientVersion string
+	ugAgent       string
+	language      string
+
+	pinMu sync.Mutex
+	pin   string // hex SHA-256 fingerprint of the pinned cert, "" = unpinned
+}
+
+// Option configures a Client.
+type Option func(*options)
+
+type options struct {
+	baseURL            string
+	insecureSkipVerify bool
+	pinEnabled         bool
+	pin                string
+	clientID           string
+	clientVersion      string
+	ugAgent            string
+	language           string
+}
+
+// WithBaseURL sets the base URL verbatim (scheme, host, port, and path).
+// New builds https://<host>:9443/ugreen/v1/ by default; this option is for
+// tests and proxies.
+func WithBaseURL(baseURL string) Option {
+	return func(o *options) { o.baseURL = baseURL }
+}
+
+// WithInsecureSkipVerify disables TLS certificate verification. The default
+// is off: self-signed NAS certificates fail verification unless pinned.
+func WithInsecureSkipVerify() Option {
+	return func(o *options) { o.insecureSkipVerify = true }
+}
+
+// WithCertPin enables trust-on-first-use certificate pinning: the first
+// connection records the server's leaf-certificate fingerprint (hex SHA-256)
+// and later connections fail if it changes. Chain verification is skipped,
+// as NAS certificates are self-signed.
+//
+// Trust-on-first-use accepts whatever certificate the server presents on the
+// first connection — a man-in-the-middle could be pinned. Verify the
+// recorded fingerprint (PinnedFingerprint) out-of-band before relying on it,
+// and persist it (e.g. in the CLI's config) to pass back via
+// WithPinnedFingerprint on later runs.
+func WithCertPin() Option {
+	return func(o *options) { o.pinEnabled = true }
+}
+
+// WithPinnedFingerprint pins the client to a known certificate fingerprint
+// (hex SHA-256 of the leaf certificate's DER, as recorded by
+// PinnedFingerprint). Chain verification is skipped; connections fail if the
+// server's certificate does not match. This is the durable form of pinning:
+// persist the fingerprint from a WithCertPin session and pass it here on
+// later runs.
+func WithPinnedFingerprint(fp string) Option {
+	return func(o *options) { o.pinEnabled = true; o.pin = fp }
+}
+
+// WithClientID overrides the client-id request header (default "ugreen-go").
+func WithClientID(id string) Option {
+	return func(o *options) { o.clientID = id }
+}
+
+// WithClientVersion overrides the client-version request header (default
+// Version).
+func WithClientVersion(v string) Option {
+	return func(o *options) { o.clientVersion = v }
+}
+
+// WithUAgent overrides the ug-agent request header (default "PC/WEB", the
+// value captured from the web UI).
+func WithUAgent(agent string) Option {
+	return func(o *options) { o.ugAgent = agent }
+}
+
+// WithLanguage overrides the x-specify-language request header (default
+// "en-US").
+func WithLanguage(lang string) Option {
+	return func(o *options) { o.language = lang }
+}
+
+// New returns a client for the given host, e.g. "192.0.2.20" or
+// "https://nas.local:9443". The base URL is https://<host>:9443/ugreen/v1/.
+func New(host string, opts ...Option) (*Client, error) {
+	o := options{
+		clientID:      defaultClientID,
+		clientVersion: Version,
+		ugAgent:       defaultUAgent,
+		language:      defaultLanguage,
+	}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	base, err := buildBaseURL(o.baseURL, host)
+	if err != nil {
+		return nil, err
+	}
+	if o.pin != "" {
+		if len(o.pin) != 64 {
+			return nil, fmt.Errorf("client: pinned fingerprint must be 64 hex chars, got %d", len(o.pin))
+		}
+		if _, err := hex.DecodeString(o.pin); err != nil {
+			return nil, fmt.Errorf("client: pinned fingerprint is not hex: %w", err)
+		}
+	}
+	c := &Client{
+		baseURL:       base,
+		clientID:      o.clientID,
+		clientVersion: o.clientVersion,
+		ugAgent:       o.ugAgent,
+		language:      o.language,
+		pin:           o.pin,
+	}
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if o.insecureSkipVerify || o.pinEnabled {
+		tlsCfg.InsecureSkipVerify = true
+	}
+	if o.pinEnabled {
+		tlsCfg.VerifyPeerCertificate = c.verifyPin
+	}
+	c.http = &http.Client{Transport: &http.Transport{TLSClientConfig: tlsCfg}}
+	return c, nil
+}
+
+// BaseURL returns the client's base URL, e.g.
+// https://192.0.2.20:9443/ugreen/v1/.
+func (c *Client) BaseURL() string {
+	return c.baseURL
+}
+
+// buildBaseURL returns the base URL for a host, or the explicit base URL
+// (WithBaseURL) verbatim.
+func buildBaseURL(explicit, host string) (string, error) {
+	if explicit != "" {
+		return normalizeBaseURL(explicit, false)
+	}
+	if host == "" {
+		return "", errors.New("client: empty host")
+	}
+	if !strings.Contains(host, "://") {
+		host = "https://" + host
+	}
+	return normalizeBaseURL(host, true)
+}
+
+// normalizeBaseURL validates the URL and ensures a trailing slash. When
+// complete is true (host-derived URLs), it also defaults the port to 9443
+// and appends the /ugreen/v1/ API prefix; explicit base URLs are used as-is.
+func normalizeBaseURL(raw string, complete bool) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("client: parse base URL %q: %w", raw, err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("client: base URL %q: scheme must be http or https", raw)
+	}
+	if u.Host == "" {
+		return "", fmt.Errorf("client: base URL %q: missing host", raw)
+	}
+	if complete {
+		if u.Port() == "" {
+			u.Host = net.JoinHostPort(strings.Trim(u.Host, "[]"), defaultPort)
+		}
+		// Trim before the suffix check so a host that already carries the
+		// prefix with a trailing slash (e.g. "https://nas.local/ugreen/v1/") is
+		// not appended a second time.
+		u.Path = strings.TrimRight(u.Path, "/")
+		if !strings.HasSuffix(u.Path, "/ugreen/v1") {
+			u.Path += "/ugreen/v1"
+		}
+	}
+	u.Path = strings.TrimRight(u.Path, "/")
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String() + "/", nil
+}
+
+// Do performs a request against the base URL with the standard headers and
+// decodes the response envelope. On success (code 200) the envelope's data
+// is decoded into out, which may be nil. On error the returned error is
+// *Error carrying the envelope's code, msg, and debug.
+func (c *Client) Do(ctx context.Context, method, path string, body any, query url.Values, out any) error {
+	u, err := url.Parse(c.baseURL + strings.TrimPrefix(path, "/"))
+	if err != nil {
+		return fmt.Errorf("client: parse request URL: %w", err)
+	}
+	if len(query) > 0 {
+		u.RawQuery = query.Encode()
+	}
+	var rdr io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("client: marshal request body: %w", err)
+		}
+		rdr = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), rdr)
+	if err != nil {
+		return fmt.Errorf("client: new request: %w", err)
+	}
+	c.setStandardHeaders(req)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return requestError(method, u.Path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	env, err := decodeEnvelope(resp.Body)
+	if err != nil {
+		return requestError(method, u.Path, fmt.Errorf("decode envelope (HTTP %d): %w", resp.StatusCode, err))
+	}
+	if env.Code != 200 {
+		return &Error{Code: env.Code, Msg: env.Msg, Debug: env.Debug}
+	}
+	if out != nil {
+		if err := json.Unmarshal(env.Data, out); err != nil {
+			return requestError(method, u.Path, fmt.Errorf("decode data: %w", err))
+		}
+	}
+	return nil
+}
+
+// requestError wraps err with the request context (method and path).
+func requestError(method, path string, err error) error {
+	return fmt.Errorf("client: %s %s: %w", method, path, err)
+}
+
+// setStandardHeaders applies the standard request headers (docs/api.md) to
+// every request.
+func (c *Client) setStandardHeaders(req *http.Request) {
+	req.Header.Set("client-id", c.clientID)
+	req.Header.Set("client-version", c.clientVersion)
+	req.Header.Set("ug-agent", c.ugAgent)
+	req.Header.Set("x-specify-language", c.language)
+}
+
+// Get performs a GET request. query is appended as query parameters.
+func (c *Client) Get(ctx context.Context, path string, query url.Values, out any) error {
+	return c.Do(ctx, http.MethodGet, path, nil, query, out)
+}
+
+// Post performs a POST request with a JSON body.
+func (c *Client) Post(ctx context.Context, path string, body any, out any) error {
+	return c.Do(ctx, http.MethodPost, path, body, nil, out)
+}
+
+// Put performs a PUT request with a JSON body.
+func (c *Client) Put(ctx context.Context, path string, body any, out any) error {
+	return c.Do(ctx, http.MethodPut, path, body, nil, out)
+}
+
+// Delete performs a DELETE request.
+func (c *Client) Delete(ctx context.Context, path string, query url.Values, out any) error {
+	return c.Do(ctx, http.MethodDelete, path, nil, query, out)
+}
+
+// envelope is the UGOS response envelope: {code, msg, data, time}, with an
+// optional debug field on errors. The HTTP status is always 200; the code
+// lives in the envelope.
+type envelope struct {
+	Code  int             `json:"code"`
+	Msg   string          `json:"msg"`
+	Data  json.RawMessage `json:"data"`
+	Time  int64           `json:"time"`
+	Debug string          `json:"debug,omitempty"`
+}
+
+// decodeEnvelope decodes a response body as an envelope. A missing data
+// field is treated as null.
+func decodeEnvelope(r io.Reader) (envelope, error) {
+	var env envelope
+	if err := json.NewDecoder(r).Decode(&env); err != nil {
+		return env, err
+	}
+	if len(env.Data) == 0 {
+		env.Data = json.RawMessage("null")
+	}
+	return env, nil
+}

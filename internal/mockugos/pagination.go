@@ -11,6 +11,17 @@ import (
 // response data is {"list": [...], "total": N}; out-of-range pages return an
 // empty list with the total unchanged.
 func (s *Server) SetPaginatedData(path string, items []any) {
+	s.setDataset(s.datasets, path, items)
+}
+
+// SetPublicPaginatedData serves items at path with page / page_size slicing,
+// skipping auth validation (see HandlePublic).
+func (s *Server) SetPublicPaginatedData(path string, items []any) {
+	s.setDataset(s.publicDatasets, path, items)
+}
+
+// setDataset stores items for a paginated dataset in the given map.
+func (s *Server) setDataset(dst map[string][]json.RawMessage, path string, items []any) {
 	raw := make([]json.RawMessage, len(items))
 	for i, item := range items {
 		b, err := json.Marshal(item)
@@ -21,7 +32,7 @@ func (s *Server) SetPaginatedData(path string, items []any) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.datasets[strings.TrimPrefix(path, "/")] = raw
+	dst[strings.TrimPrefix(path, "/")] = raw
 }
 
 // handlePaginated serves a paginated dataset. Defaults: page 1, page_size 20.
@@ -33,6 +44,9 @@ func (s *Server) handlePaginated(w http.ResponseWriter, r *http.Request, path st
 	page, pageSize := parsePagination(r)
 	s.mu.Lock()
 	items := s.datasets[path]
+	if items == nil {
+		items = s.publicDatasets[path]
+	}
 	s.mu.Unlock()
 	total := len(items)
 	// Guard against int overflow: (page-1)*pageSize and start+pageSize can
