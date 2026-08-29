@@ -218,6 +218,10 @@ func normalizeBaseURL(raw string, complete bool) (string, error) {
 		if u.Port() == "" {
 			u.Host = net.JoinHostPort(strings.Trim(u.Host, "[]"), defaultPort)
 		}
+		// Trim before the suffix check so a host that already carries the
+		// prefix with a trailing slash (e.g. "https://nas.local/ugreen/v1/") is
+		// not appended a second time.
+		u.Path = strings.TrimRight(u.Path, "/")
 		if !strings.HasSuffix(u.Path, "/ugreen/v1") {
 			u.Path += "/ugreen/v1"
 		}

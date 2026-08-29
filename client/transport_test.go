@@ -83,6 +83,8 @@ func TestNewBaseURL(t *testing.T) {
 		{"host with scheme", "https://nas.local", nil, "https://nas.local:9443/ugreen/v1/"},
 		{"host with port", "https://nas.local:9443", nil, "https://nas.local:9443/ugreen/v1/"},
 		{"ipv6 host", "https://[::1]", nil, "https://[::1]:9443/ugreen/v1/"},
+		{"host with prefix", "https://nas.local/ugreen/v1", nil, "https://nas.local:9443/ugreen/v1/"},
+		{"host with prefix and trailing slash", "https://nas.local/ugreen/v1/", nil, "https://nas.local:9443/ugreen/v1/"},
 		{"explicit base URL", "", []client.Option{client.WithBaseURL("https://127.0.0.1:1234/ugreen/v1/")}, "https://127.0.0.1:1234/ugreen/v1/"},
 		{"explicit base URL without prefix", "", []client.Option{client.WithBaseURL("https://proxy:8080")}, "https://proxy:8080/"},
 	}
