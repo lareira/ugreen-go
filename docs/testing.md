@@ -1,8 +1,9 @@
 # Testing
 
-> **Status: scaffolding (S0).** The strategy below is the agreed contract; the
-> mock server and the first tests land with delivery slice S1 (auth +
-> transport), when the `client` package gets its HTTP boundary.
+> **Status: mock server landed (S0).** The mock UGOS server in
+> `internal/mockugos` is in place and exercised end-to-end by
+> `client/mock_test.go`. Client-package auth/transport tests land with
+> delivery slice S1, when the `client` package gets its HTTP boundary.
 
 ## Single test seam
 
@@ -22,6 +23,26 @@ the real API semantics:
 The mock server is the single source of wire-protocol truth, mirroring how the
 real NAS was captured. Tests assert **external behavior only** (request /
 response semantics through the client seam), not implementation details.
+
+## Mock server
+
+The mock lives in `internal/mockugos` and is the only network seam used by
+unit tests. It emulates the envelope, the RSA login handshake, header
+validation, error codes 1003/1010/1024, pagination, and async tasks. Its
+built-in test endpoints are:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/verify/check` | RSA public key handshake (`X-Rsa-Token` header) |
+| POST | `/verify/login` | credential check, issues a session |
+| GET | `/test/paginated` | paginated dataset (see `SetPaginatedData`) |
+| POST | `/test/task` | creates an async task |
+| GET | `/test/task/status` | polls a task's status |
+
+Tests register additional endpoints with `Handle` and respond with `Success`
+or `Error`. The paginated and task response shapes are the mock's contract,
+provisional until the real shapes are captured and verified (S1+). See the
+package docs for the full API.
 
 ## What is tested
 

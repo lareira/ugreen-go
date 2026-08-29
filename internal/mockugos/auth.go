@@ -1,0 +1,153 @@
+package mockugos
+
+import (
+	"crypto/md5"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"time"
+)
+
+// loginRequest is the body of POST /verify/login. Keepalive, OTP, and
+// IsSimple are part of the wire request shape (docs/api.md); the mock
+// accepts any values.
+type loginRequest struct {
+	Username  string `json:"username"`
+	Password  string `json:"password"` // base64(RSA-PKCS1v1.5(password))
+	Keepalive bool   `json:"keepalive"`
+	OTP       bool   `json:"otp"`
+	IsSimple  bool   `json:"is_simple"`
+}
+
+// handleCheck serves POST /verify/check: it returns the RSA-2048 public key
+// in the X-Rsa-Token header (base64 PEM).
+func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.Error(w, codeMethodNotAllowed, "method not allowed")
+		return
+	}
+	w.Header().Set("X-Rsa-Token", s.publicKeyPEM())
+	writeEnvelope(w, 200, "success", map[string]any{})
+}
+
+// handleLogin serves POST /verify/login: it decrypts the RSA-encrypted
+// password, checks it against the registered users, and issues a session.
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.Error(w, codeMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req loginRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		s.Error(w, codeBadCredentials, "bad credentials")
+		return
+	}
+	password, err := s.rsaDecrypt(req.Password)
+	if err != nil {
+		s.Error(w, codeBadCredentials, "bad credentials")
+		return
+	}
+	s.mu.Lock()
+	want, ok := s.users[req.Username]
+	s.mu.Unlock()
+	if !ok || password != want {
+		s.Error(w, codeBadCredentials, "bad credentials")
+		return
+	}
+	token := randomHex(16)
+	s.mu.Lock()
+	sess := &session{
+		token:   token,
+		tokenID: md5Hex(token),
+		expires: time.Now().Add(s.ttl),
+	}
+	s.sessions[token] = sess
+	s.mu.Unlock()
+	writeEnvelope(w, 200, "success", map[string]any{
+		"token":      token,
+		"token_id":   sess.tokenID,
+		"public_key": s.publicKeyPEM(),
+		"auth_type":  "header",
+	})
+}
+
+// requireAuth validates the x-ugreen-token / x-ugreen-security-key headers
+// and returns the session, or writes the error envelope and returns false.
+func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*session, bool) {
+	sealed := r.Header.Get("x-ugreen-token")
+	if sealed == "" {
+		s.Error(w, codeTokenEmpty, "token empty")
+		return nil, false
+	}
+	// The token is sealed exactly like the login password: base64 of an
+	// RSA-PKCS1v1.5 encryption of the session token.
+	token, err := s.rsaDecrypt(sealed)
+	if err != nil {
+		// The real NAS's code for an unsealable token is unverified; 1024
+		// is the pragmatic choice because it triggers client re-login.
+		// Provisional until captured.
+		s.Error(w, codeAuthExpired, "auth expired")
+		return nil, false
+	}
+	s.mu.Lock()
+	sess, ok := s.sessions[token]
+	s.mu.Unlock()
+	if !ok {
+		s.Error(w, codeAuthExpired, "auth expired")
+		return nil, false
+	}
+	if r.Header.Get("x-ugreen-security-key") != sess.tokenID {
+		s.Error(w, codeAuthExpired, "auth expired")
+		return nil, false
+	}
+	if time.Now().After(sess.expires) {
+		s.Error(w, codeAuthExpired, "auth expired")
+		return nil, false
+	}
+	return sess, true
+}
+
+// publicKeyPEM returns the base64-encoded PEM of the mock's RSA public key,
+// as carried by the X-Rsa-Token header and the login response.
+func (s *Server) publicKeyPEM() string {
+	der, err := x509.MarshalPKIXPublicKey(&s.key.PublicKey)
+	if err != nil {
+		panic(err)
+	}
+	block := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
+	return base64.StdEncoding.EncodeToString(block)
+}
+
+// rsaDecrypt base64-decodes and RSA-decrypts an encrypted password or
+// sealed token.
+func (s *Server) rsaDecrypt(encrypted string) (string, error) {
+	ciphertext, err := base64.StdEncoding.DecodeString(encrypted)
+	if err != nil {
+		return "", err
+	}
+	plaintext, err := rsa.DecryptPKCS1v15(rand.Reader, s.key, ciphertext)
+	if err != nil {
+		return "", err
+	}
+	return string(plaintext), nil
+}
+
+// randomHex returns n random bytes hex-encoded.
+func randomHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}
+
+// md5Hex returns the 32-hex MD5 of s, the token_id derivation.
+func md5Hex(s string) string {
+	sum := md5.Sum([]byte(s))
+	return hex.EncodeToString(sum[:])
+}

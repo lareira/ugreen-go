@@ -7,6 +7,13 @@ linters:
   exclusions:
     generated: lax
     rules:
-      - path: _test\.go$
+      - path: (_test\.go$|internal/testclient/)
         linters:
           - errcheck
+      # The UGOS wire protocol mandates RSA-PKCS1v1.5 for the login password
+      # and the per-request token seal (docs/api.md); the deprecated
+      # crypto/rsa functions are the only way to speak it.
+      - path: (internal/mockugos|client)/
+        linters:
+          - staticcheck
+        text: "SA1019: crypto/rsa\\.(Encrypt|Decrypt)PKCS1v15"
