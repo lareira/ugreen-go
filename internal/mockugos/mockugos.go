@@ -1,0 +1,231 @@
+// Package mockugos provides an httptest-based mock of the UGOS Pro API.
+//
+// It is the single test seam of the SDK: unit tests for the client, domain
+// packages, CLI, and MCP server all run against this mock, and nothing else
+// talks to the network.
+//
+// The mock emulates the wire protocol captured from UGOS Pro 1.17.0.0095
+// (see docs/api.md and ADR-0001):
+//
+//   - the {code, msg, data, time} response envelope (HTTP status is always
+//     200; the code lives in the envelope);
+//   - the RSA login handshake: POST /verify/check returns the RSA-2048 public
+//     key in the X-Rsa-Token header (base64 PEM), POST /verify/login accepts
+//     an RSA-PKCS1v1.5-encrypted password and returns {token, token_id,
+//     public_key, auth_type: "header"};
+//   - x-ugreen-token / x-ugreen-security-key header validation on every
+//     endpoint except the two verify routes;
+//   - error codes 1003 (bad credentials), 1010 (token empty), 1024 (auth
+//     expired);
+//   - pagination via page / page_size query params;
+//   - async task endpoints.
+//
+// Built-in endpoints (paths are relative to the base URL, which ends in
+// /ugreen/v1/):
+//
+//	POST /verify/check       RSA public key handshake
+//	POST /verify/login       credential check, issues a session
+//	GET  /test/paginated     paginated dataset (see SetPaginatedData)
+//	POST /test/task          creates an async task
+//	GET  /test/task/status   polls a task's status
+//
+// Tests register additional endpoints with Handle. The response shapes of
+// the paginated and task endpoints are the mock's contract — they are
+// provisional until the real shapes are captured and verified (S1+), at
+// which point the mock is updated as the single source of wire-protocol
+// truth.
+package mockugos
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// basePath is the API prefix of the real NAS: https://<host>:9443/ugreen/v1/.
+const basePath = "/ugreen/v1/"
+
+// UGOS error codes from the wire contract (docs/api.md). The 404/405 codes
+// are the mock's own for unknown routes and wrong methods.
+const (
+	codeBadCredentials   = 1003
+	codeTokenEmpty       = 1010
+	codeAuthExpired      = 1024
+	codeNotFound         = 404
+	codeMethodNotAllowed = 405
+)
+
+// Server is an httptest-based mock of the UGOS Pro API.
+type Server struct {
+	t   *testing.T
+	srv *httptest.Server
+
+	mu       sync.Mutex
+	key      *rsa.PrivateKey
+	users    map[string]string // username -> password
+	sessions map[string]*session
+	ttl      time.Duration
+	routes   map[string]http.HandlerFunc
+	datasets map[string][]json.RawMessage
+	tasks    map[string]*Task
+	taskSeq  int
+}
+
+// session is an issued login session.
+type session struct {
+	token   string
+	tokenID string
+	expires time.Time
+}
+
+// New starts a mock server. The server is closed automatically when the
+// test finishes.
+func New(t *testing.T) *Server {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("mockugos: generate RSA key: %v", err)
+	}
+	s := &Server{
+		t:        t,
+		key:      key,
+		users:    make(map[string]string),
+		sessions: make(map[string]*session),
+		ttl:      time.Hour,
+		routes:   make(map[string]http.HandlerFunc),
+		datasets: make(map[string][]json.RawMessage),
+		tasks:    make(map[string]*Task),
+	}
+	s.srv = httptest.NewTLSServer(http.HandlerFunc(s.serveHTTP))
+	t.Cleanup(s.Close)
+	return s
+}
+
+// URL returns the mock's base URL, e.g. https://127.0.0.1:PORT/ugreen/v1/.
+func (s *Server) URL() string {
+	return s.srv.URL + basePath
+}
+
+// Client returns an *http.Client configured to trust the mock's TLS
+// certificate.
+func (s *Server) Client() *http.Client {
+	return s.srv.Client()
+}
+
+// Close shuts the mock server down.
+func (s *Server) Close() {
+	s.srv.Close()
+}
+
+// SetUser registers a username/password pair accepted by /verify/login.
+func (s *Server) SetUser(username, password string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.users[username] = password
+}
+
+// ExpireSessions invalidates all issued sessions immediately.
+func (s *Server) ExpireSessions() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sess := range s.sessions {
+		sess.expires = time.Now().Add(-time.Second)
+	}
+}
+
+// Handle registers a handler for a path relative to the base URL, e.g.
+// "/users". The handler runs after x-ugreen-token / x-ugreen-security-key
+// validation; use Error to write error envelopes.
+func (s *Server) Handle(path string, h http.HandlerFunc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.routes[strings.TrimPrefix(path, "/")] = h
+}
+
+// Error writes an error envelope with the given UGOS error code and message.
+func (s *Server) Error(w http.ResponseWriter, code int, msg string) {
+	writeEnvelope(w, code, msg, nil)
+}
+
+// ErrorDebug writes an error envelope with the given UGOS error code,
+// message, and debug field.
+func (s *Server) ErrorDebug(w http.ResponseWriter, code int, msg, debug string) {
+	writeEnvelopeDebug(w, code, msg, nil, debug)
+}
+
+// Success writes a success envelope (code 200, msg "success") with the given
+// data. Handlers registered with Handle use it to respond.
+func (s *Server) Success(w http.ResponseWriter, data any) {
+	writeEnvelope(w, 200, "success", data)
+}
+
+// serveHTTP routes requests. Paths must carry the /ugreen/v1/ prefix, as the
+// real NAS requires.
+func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, basePath)
+	if path == r.URL.Path {
+		s.Error(w, codeNotFound, "not found")
+		return
+	}
+	switch path {
+	case "verify/check":
+		s.handleCheck(w, r)
+		return
+	case "verify/login":
+		s.handleLogin(w, r)
+		return
+	}
+	if _, ok := s.requireAuth(w, r); !ok {
+		return
+	}
+	switch path {
+	case "test/task":
+		s.handleTaskCreate(w, r)
+		return
+	case "test/task/status":
+		s.handleTaskStatus(w, r)
+		return
+	}
+	s.handleRoute(w, r, path)
+}
+
+// handleRoute dispatches to a registered handler, a paginated dataset, or
+// 404. All routes except the verify endpoints require a valid session.
+func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request, path string) {
+	s.mu.Lock()
+	h, ok := s.routes[path]
+	s.mu.Unlock()
+	if ok {
+		h(w, r)
+		return
+	}
+	s.mu.Lock()
+	_, has := s.datasets[path]
+	s.mu.Unlock()
+	if has {
+		s.handlePaginated(w, r, path)
+		return
+	}
+	s.Error(w, codeNotFound, "not found")
+}
+
+// Task returns the handle of a task created via POST /test/task, or nil if
+// no such task exists. Task ids are sequential: "task-1", "task-2", ...
+func (s *Server) Task(id string) *Task {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tasks[id]
+}
+
+// newTaskID allocates the next sequential task id.
+func (s *Server) newTaskID() string {
+	s.taskSeq++
+	return fmt.Sprintf("task-%d", s.taskSeq)
+}
