@@ -25,11 +25,10 @@ func TestMockLoginHandshake(t *testing.T) {
 		s.Success(w, map[string]any{"path": r.URL.Path})
 	})
 
-	pubKey := testclient.Check(t, s)
 	sess := testclient.Login(t, s, "admin", "hunter2")
 
 	// An authenticated request with the sealed token reaches the route.
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/echo", nil, testclient.AuthHeaders(t, s, pubKey, sess)))
+	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/echo", nil, testclient.AuthHeaders(t, s, sess)))
 	if env.Code != 200 {
 		t.Fatalf("code = %d, want 200 (msg %q)", env.Code, env.Msg)
 	}
@@ -73,7 +72,7 @@ func TestMockErrorCodes(t *testing.T) {
 	// 1024: expired session.
 	sess := testclient.Login(t, s, "admin", "hunter2")
 	s.ExpireSessions()
-	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/echo", nil, testclient.AuthHeaders(t, s, pubKey, sess)))
+	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/echo", nil, testclient.AuthHeaders(t, s, sess)))
 	if env.Code != 1024 {
 		t.Errorf("auth expired: code = %d, want 1024", env.Code)
 	}
@@ -82,9 +81,8 @@ func TestMockErrorCodes(t *testing.T) {
 func TestMockPagination(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
-	pubKey := testclient.Check(t, s)
 	sess := testclient.Login(t, s, "admin", "hunter2")
-	h := testclient.AuthHeaders(t, s, pubKey, sess)
+	h := testclient.AuthHeaders(t, s, sess)
 
 	s.SetPaginatedData("/test/paginated", []any{
 		map[string]any{"id": 1, "name": "one"},
@@ -117,9 +115,8 @@ func TestMockPagination(t *testing.T) {
 func TestMockAsyncTask(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
-	pubKey := testclient.Check(t, s)
 	sess := testclient.Login(t, s, "admin", "hunter2")
-	h := testclient.AuthHeaders(t, s, pubKey, sess)
+	h := testclient.AuthHeaders(t, s, sess)
 
 	// Create a task and poll it to completion.
 	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodPost, "/test/task", map[string]any{"name": "reindex"}, h))

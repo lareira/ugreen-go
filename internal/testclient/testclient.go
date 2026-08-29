@@ -33,10 +33,12 @@ type Envelope struct {
 	Debug string          `json:"debug,omitempty"`
 }
 
-// Session is an issued login session.
+// Session is an issued login session. PublicKey is the base64 PEM public
+// key from the login response, used to seal the token for AuthHeaders.
 type Session struct {
-	Token   string
-	TokenID string
+	Token     string
+	TokenID   string
+	PublicKey string
 }
 
 // Check performs the /verify/check handshake and returns the base64 PEM
@@ -55,7 +57,8 @@ func Check(t *testing.T, s *mockugos.Server) string {
 }
 
 // Login performs the full handshake — /verify/check then /verify/login with
-// the RSA-encrypted password — and returns the issued session.
+// the RSA-encrypted password — and returns the issued session, including
+// the public key from the login response.
 func Login(t *testing.T, s *mockugos.Server, user, pass string) Session {
 	t.Helper()
 	pubKey := Check(t, s)
@@ -71,21 +74,23 @@ func Login(t *testing.T, s *mockugos.Server, user, pass string) Session {
 		t.Fatalf("login: code = %d, msg %q", env.Code, env.Msg)
 	}
 	var data struct {
-		Token   string `json:"token"`
-		TokenID string `json:"token_id"`
+		Token     string `json:"token"`
+		TokenID   string `json:"token_id"`
+		PublicKey string `json:"public_key"`
 	}
 	if err := json.Unmarshal(env.Data, &data); err != nil {
 		t.Fatalf("decode login data: %v", err)
 	}
-	return Session{Token: data.Token, TokenID: data.TokenID}
+	return Session{Token: data.Token, TokenID: data.TokenID, PublicKey: data.PublicKey}
 }
 
 // AuthHeaders returns the x-ugreen-token / x-ugreen-security-key headers for
-// a session, with the token RSA-sealed per request.
-func AuthHeaders(t *testing.T, s *mockugos.Server, pubKeyB64 string, sess Session) map[string]string {
+// a session, with the token RSA-sealed per request using the session's
+// public key.
+func AuthHeaders(t *testing.T, s *mockugos.Server, sess Session) map[string]string {
 	t.Helper()
 	return map[string]string{
-		"x-ugreen-token":        RSAEncrypt(t, pubKeyB64, sess.Token),
+		"x-ugreen-token":        RSAEncrypt(t, sess.PublicKey, sess.Token),
 		"x-ugreen-security-key": sess.TokenID,
 	}
 }

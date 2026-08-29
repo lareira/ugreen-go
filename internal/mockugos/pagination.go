@@ -35,12 +35,15 @@ func (s *Server) handlePaginated(w http.ResponseWriter, r *http.Request, path st
 	items := s.datasets[path]
 	s.mu.Unlock()
 	total := len(items)
+	// Guard against int overflow: (page-1)*pageSize and start+pageSize can
+	// wrap negative for extreme query values, which would panic on slicing.
+	// Such pages are just out-of-range → empty list, total unchanged.
 	start := (page - 1) * pageSize
-	if start > total {
+	if start < 0 || start > total {
 		start = total
 	}
 	end := start + pageSize
-	if end > total {
+	if end < start || end > total {
 		end = total
 	}
 	writeEnvelope(w, 200, "success", map[string]any{

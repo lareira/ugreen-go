@@ -132,7 +132,7 @@ func TestAuthExpired(t *testing.T) {
 
 	// An expired session → 1024.
 	s.ExpireSessions()
-	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/echo", nil, testclient.AuthHeaders(t, s, pubKey, sess)))
+	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/echo", nil, testclient.AuthHeaders(t, s, sess)))
 	if env.Code != 1024 {
 		t.Fatalf("expired session: code = %d, want 1024", env.Code)
 	}
@@ -142,9 +142,8 @@ func TestAuthenticatedRequest(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
 	s.Handle("/test/echo", echoHandler(s))
-	pubKey := testclient.Check(t, s)
 	sess := testclient.Login(t, s, "admin", "hunter2")
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/echo", nil, testclient.AuthHeaders(t, s, pubKey, sess)))
+	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/echo", nil, testclient.AuthHeaders(t, s, sess)))
 	if env.Code != 200 {
 		t.Fatalf("code = %d, want 200 (msg %q)", env.Code, env.Msg)
 	}
@@ -156,9 +155,8 @@ func TestErrorDebug(t *testing.T) {
 	s.Handle("/test/debug", func(w http.ResponseWriter, r *http.Request) {
 		s.ErrorDebug(w, 1003, "bad credentials", "detail from the server")
 	})
-	pubKey := testclient.Check(t, s)
 	sess := testclient.Login(t, s, "admin", "hunter2")
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/debug", nil, testclient.AuthHeaders(t, s, pubKey, sess)))
+	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/debug", nil, testclient.AuthHeaders(t, s, sess)))
 	if env.Code != 1003 {
 		t.Fatalf("code = %d, want 1003", env.Code)
 	}
@@ -170,9 +168,8 @@ func TestErrorDebug(t *testing.T) {
 func TestPagination(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
-	pubKey := testclient.Check(t, s)
 	sess := testclient.Login(t, s, "admin", "hunter2")
-	h := testclient.AuthHeaders(t, s, pubKey, sess)
+	h := testclient.AuthHeaders(t, s, sess)
 	s.SetPaginatedData("/test/paginated", []any{"a", "b", "c", "d", "e"})
 
 	// page 1, page_size 2 → first two items, total 5.
@@ -225,12 +222,44 @@ func TestPagination(t *testing.T) {
 	}
 }
 
+func TestPaginationOverflow(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	sess := testclient.Login(t, s, "admin", "hunter2")
+	h := testclient.AuthHeaders(t, s, sess)
+	s.SetPaginatedData("/test/paginated", []any{"a", "b"})
+
+	// Extreme page/page_size values must not overflow into a panic; they
+	// are just out-of-range pages → empty list, total unchanged.
+	for _, q := range []string{
+		"page=9223372036854775807&page_size=9223372036854775807", // (page-1)*page_size wraps negative
+		"page=2&page_size=9223372036854775807",                   // start+page_size wraps negative
+	} {
+		env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/paginated?"+q, nil, h))
+		if env.Code != 200 {
+			t.Fatalf("%s: code = %d, want 200", q, env.Code)
+		}
+		var data struct {
+			List  []string `json:"list"`
+			Total int      `json:"total"`
+		}
+		if err := json.Unmarshal(env.Data, &data); err != nil {
+			t.Fatalf("%s: decode paginated data: %v", q, err)
+		}
+		if len(data.List) != 0 {
+			t.Errorf("%s: list = %v, want empty", q, data.List)
+		}
+		if data.Total != 2 {
+			t.Errorf("%s: total = %d, want 2", q, data.Total)
+		}
+	}
+}
+
 func TestAsyncTasks(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
-	pubKey := testclient.Check(t, s)
 	sess := testclient.Login(t, s, "admin", "hunter2")
-	h := testclient.AuthHeaders(t, s, pubKey, sess)
+	h := testclient.AuthHeaders(t, s, sess)
 
 	// Creating a task returns its id.
 	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodPost, "/test/task", map[string]any{"name": "reindex"}, h))
