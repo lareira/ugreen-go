@@ -352,3 +352,40 @@ func TestAsyncTasks(t *testing.T) {
 		t.Errorf("unknown task: code = %d, want 404", env.Code)
 	}
 }
+
+func TestPublicRoutes(t *testing.T) {
+	s := mockugos.New(t)
+	s.HandlePublic("/test/public", func(w http.ResponseWriter, r *http.Request) {
+		s.Success(w, map[string]any{"ok": true})
+	})
+
+	// No auth headers needed: the route is reachable without a session.
+	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/public", nil, nil))
+	if env.Code != 200 {
+		t.Fatalf("code = %d, want 200 (msg %q)", env.Code, env.Msg)
+	}
+}
+
+func TestPublicPaginatedData(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetPublicPaginatedData("/test/public-paginated", []any{"a", "b", "c"})
+
+	// No auth headers needed; page / page_size slicing works as usual.
+	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/public-paginated?page=2&page_size=2", nil, nil))
+	if env.Code != 200 {
+		t.Fatalf("code = %d, want 200", env.Code)
+	}
+	var data struct {
+		List  []string `json:"list"`
+		Total int      `json:"total"`
+	}
+	if err := json.Unmarshal(env.Data, &data); err != nil {
+		t.Fatalf("decode paginated data: %v", err)
+	}
+	if data.Total != 3 {
+		t.Errorf("total = %d, want 3", data.Total)
+	}
+	if len(data.List) != 1 || data.List[0] != "c" {
+		t.Errorf("list = %v, want [c]", data.List)
+	}
+}
