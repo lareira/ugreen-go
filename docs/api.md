@@ -7,13 +7,14 @@ with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth captured (S1).** The auth endpoints below were captured from
-> the web UI; `/verify/check`, `/verify/login`, and `/verify/heartbeat` are
+> **Status: auth lifecycle captured (S1).** The auth endpoints below were
+> captured from the web UI; `/verify/check`, `/verify/login`,
+> `/verify/heartbeat`, `/verify/is_login`, and `/verify/logout` are
 > additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
-> client's login handshake and heartbeat probe. The rest of the inventory is
-> populated as endpoints are captured and verified; each entry is added
-> together with its delivery slice and its per-domain doc in
-> [docs/domains/](domains/).
+> client's login handshake, heartbeat probe, session check, and logout. The
+> rest of the inventory is populated as endpoints are captured and verified;
+> each entry is added together with its delivery slice and its per-domain
+> doc in [docs/domains/](domains/).
 
 ## Auth
 
@@ -29,6 +30,14 @@ The login request body carries **only** `username` and `password` — the web
 UI sends no other fields (captured from UGOS Pro 1.17.0.0095). The login
 response's `data` carries many more fields than the four listed (model,
 network info, flags); the client decodes the four it needs.
+
+`GET /verify/is_login` answers with the user's profile data
+(`wallpaper`, `avatar`, `need_bind`, `support_biometric`); clients only
+check the envelope code. A revoked or expired session answers 1024
+("Login has expired, please login again!"), a missing token 1010 ("Token
+cannot be empty!"). `PUT /verify/logout` answers with an empty `data`
+object and revokes the session: subsequent requests with the same token
+fail with 1024.
 
 ## Request headers
 
