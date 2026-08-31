@@ -70,4 +70,7 @@ func TestHeartbeatSurfacesEnvelopeError(t *testing.T) {
 	if ugosErr.Code != 500 {
 		t.Errorf("Code = %d, want 500", ugosErr.Code)
 	}
+	if ugosErr.Msg != "internal error" {
+		t.Errorf("Msg = %q, want internal error", ugosErr.Msg)
+	}
 }
