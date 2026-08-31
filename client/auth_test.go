@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/lareira/ugreen-go/client"
@@ -65,6 +66,23 @@ func TestLoginBadCredentials(t *testing.T) {
 	}
 	if ugosErr.Code != 1003 {
 		t.Errorf("Code = %d, want 1003 (bad credentials)", ugosErr.Code)
+	}
+}
+
+func TestLoginUnsupportedAuthType(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	s.SetAuthType("cookie")
+	c := newTestClient(t, s)
+
+	// The client only speaks header auth; a different auth type must fail
+	// loudly instead of silently sending headers the server ignores.
+	_, err := c.Login(context.Background(), "admin", "hunter2")
+	if err == nil {
+		t.Fatal("Login: want error, got nil")
+	}
+	if !strings.Contains(err.Error(), "unsupported auth type") {
+		t.Errorf("error = %q, want unsupported auth type", err)
 	}
 }
 

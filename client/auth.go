@@ -95,6 +95,11 @@ func (c *Client) Login(ctx context.Context, username, password string) (*Session
 	if out.Token == "" || out.TokenID == "" || out.PublicKey == "" {
 		return nil, errors.New("client: login: incomplete session in response")
 	}
+	// The client seals the token into headers; any other auth type would
+	// silently send headers the server ignores. Fail loudly instead.
+	if out.AuthType != "" && out.AuthType != "header" {
+		return nil, fmt.Errorf("client: login: unsupported auth type %q", out.AuthType)
+	}
 	sealKey, err := parsePublicKey(out.PublicKey)
 	if err != nil {
 		return nil, fmt.Errorf("client: login: parse session public key: %w", err)

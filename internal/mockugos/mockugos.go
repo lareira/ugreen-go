@@ -73,6 +73,7 @@ type Server struct {
 	key            *rsa.PrivateKey
 	users          map[string]string // username -> password
 	sessions       map[string]*session
+	authType       string // login response auth_type, "header" by default
 	ttl            time.Duration
 	routes         map[string]http.HandlerFunc
 	publicRoutes   map[string]http.HandlerFunc
@@ -136,6 +137,15 @@ func (s *Server) SetUser(username, password string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.users[username] = password
+}
+
+// SetAuthType overrides the auth_type field of the /verify/login response
+// (default "header"). It exists to test how clients handle other auth
+// types.
+func (s *Server) SetAuthType(authType string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.authType = authType
 }
 
 // ExpireSessions invalidates all issued sessions immediately.
