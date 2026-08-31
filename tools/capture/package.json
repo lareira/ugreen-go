@@ -1,16 +1,16 @@
 {
-  "name": "ugreen-capture",
-  "version": "0.1.0",
-  "private": true,
-  "description": "Playwright capture script for the UGOS Pro web UI — records API traffic against a real NAS for discovery and re-validation",
-  "type": "module",
-  "engines": {
-    "node": ">=20"
-  },
-  "scripts": {
-    "capture": "node capture.js"
-  },
-  "dependencies": {
-    "playwright": "^1.62.1"
-  }
+    "name": "@lareira/ugreen-capture",
+    "version": "0.1.0",
+    "private": true,
+    "description": "Playwright capture script for the UGOS Pro web UI — records API traffic against a real NAS for discovery and re-validation",
+    "type": "module",
+    "engines": {
+        "node": ">=20"
+    },
+    "scripts": {
+        "capture": "node capture.js"
+    },
+    "dependencies": {
+        "playwright": "^1.62.1"
+    }
 }

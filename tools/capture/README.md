@@ -28,9 +28,10 @@ response) — the anchor for the re-validation ritual.
 
 Sensitive values are redacted by default: header values for
 `x-ugreen-token`, `x-ugreen-security-key`, `x-rsa-token`, `cookie`,
-`authorization`, `set-cookie`, and body fields `password`, `token`,
-`token_id`. Header/field **names** are always kept — that is what discovery
-needs. `--no-redact` keeps the values, for local analysis only.
+`authorization`, `set-cookie`, body fields `password`, `token`,
+`token_id`, and query values for keys like `token`, `key`, `password`,
+`secret`, `auth`. Header/field **names** are always kept — that is what
+discovery needs. `--no-redact` keeps the values, for local analysis only.
 
 ## Prerequisites
 
@@ -42,7 +43,7 @@ needs. `--no-redact` keeps the values, for local analysis only.
 ## Usage
 
 ```sh
-UGREEN_HOST=192.168.20.20 \
+UGREEN_HOST=192.168.20.20:9443 \
 UGREEN_USER=agent \
 UGREEN_PASSWORD=... \
 node capture.js
