@@ -3,26 +3,38 @@
 Base URL: `https://<host>:9443/ugreen/v1/`
 
 Response envelope: `{"code": 200, "msg": "success", "data": {...}, "time": ...}`,
-with an optional `debug` field on errors. Pagination via `page` / `page_size`
-query parameters.
+with an optional `debug` field on errors. `time` is the server's per-request
+elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
+timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: scaffolding (S0).** This inventory is populated as endpoints are
-> captured and verified. Each entry is added together with its delivery slice
-> and its per-domain doc in [docs/domains/](domains/).
+> **Status: auth captured (S1).** The auth endpoints below were captured from
+> the web UI; `/verify/check` and `/verify/login` are additionally verified
+> against a real NAS (UGOS Pro 1.17.0.0095) with the client's login
+> handshake. The rest of the inventory is populated as endpoints are
+> captured and verified; each entry is added together with its delivery
+> slice and its per-domain doc in [docs/domains/](domains/).
 
 ## Auth
 
 | Method | Path | Slice | Notes |
 | --- | --- | --- | --- |
-| POST | `/verify/check` | S1 | Returns the RSA-2048 public key in the `X-Rsa-Token` response header (base64 PEM) |
-| POST | `/verify/login` | S1 | `{username, password: base64(RSA-PKCS1v1.5(password)), keepalive, otp, is_simple}` → `{token, token_id, public_key, auth_type: "header"}` |
+| POST | `/verify/check` | S1 | Returns the RSA-2048 public key in the `X-Rsa-Token` response header (base64 PEM, label `RSA PUBLIC KEY` with PKIX DER) |
+| POST | `/verify/login` | S1 | `{username, password: base64(RSA-PKCS1v1.5(password))}` → `{token, token_id, public_key, auth_type: "header", ...}` |
+| GET | `/verify/is_login` | S1 | Session check; requires auth headers |
+| GET | `/verify/heartbeat` | S1 | Public; no auth headers |
+| PUT | `/verify/logout` | S1 | Ends the session; requires auth headers |
+
+The login request body carries **only** `username` and `password` — the web
+UI sends no other fields (captured from UGOS Pro 1.17.0.0095). The login
+response's `data` carries many more fields than the four listed (model,
+network info, flags); the client decodes the four it needs.
 
 ## Request headers
 
 | Header | Value | Notes |
 | --- | --- | --- |
 | `x-ugreen-token` | base64(RSA-seal(session token)) | Re-sealed per request (PKCS1v1.5 randomization) |
-| `x-ugreen-security-key` | `token_id` | 32-hex, MD5 of token |
+| `x-ugreen-security-key` | `token_id` | 32-hex, MD5 of token (verified against the real NAS) |
 | `client-id` | — | |
 | `client-version` | — | |
 | `ug-agent` | `PC/WEB` | |
