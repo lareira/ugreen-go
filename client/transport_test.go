@@ -228,7 +228,7 @@ func TestEnvelopeSuccess(t *testing.T) {
 func TestEnvelopeError(t *testing.T) {
 	s := mockugos.New(t)
 	s.HandlePublic("/test/error", func(w http.ResponseWriter, r *http.Request) {
-		s.ErrorDebug(w, 1003, "bad credentials", "detail from the server")
+		s.ErrorDebug(w, client.CodeBadCredentials, "bad credentials", "detail from the server")
 	})
 	c := newTestClient(t, s)
 
@@ -240,8 +240,8 @@ func TestEnvelopeError(t *testing.T) {
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
 	}
-	if ugosErr.Code != 1003 {
-		t.Errorf("Code = %d, want 1003", ugosErr.Code)
+	if ugosErr.Code != client.CodeBadCredentials {
+		t.Errorf("Code = %d, want %d", ugosErr.Code, client.CodeBadCredentials)
 	}
 	if ugosErr.Msg != "bad credentials" {
 		t.Errorf("Msg = %q, want bad credentials", ugosErr.Msg)

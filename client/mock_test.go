@@ -56,8 +56,8 @@ func TestMockErrorCodes(t *testing.T) {
 		t.Fatal("Login: want error, got nil")
 	} else {
 		var ugosErr *client.Error
-		if !errors.As(err, &ugosErr) || ugosErr.Code != 1003 {
-			t.Errorf("bad credentials: error = %v, want *client.Error with code 1003", err)
+		if !errors.As(err, &ugosErr) || ugosErr.Code != client.CodeBadCredentials {
+			t.Errorf("bad credentials: error = %v, want *client.Error with code %d", err, client.CodeBadCredentials)
 		}
 	}
 
@@ -66,8 +66,8 @@ func TestMockErrorCodes(t *testing.T) {
 		t.Fatal("Get: want error, got nil")
 	} else {
 		var ugosErr *client.Error
-		if !errors.As(err, &ugosErr) || ugosErr.Code != 1010 {
-			t.Errorf("token empty: error = %v, want *client.Error with code 1010", err)
+		if !errors.As(err, &ugosErr) || ugosErr.Code != client.CodeTokenEmpty {
+			t.Errorf("token empty: error = %v, want *client.Error with code %d", err, client.CodeTokenEmpty)
 		}
 	}
 
@@ -80,8 +80,8 @@ func TestMockErrorCodes(t *testing.T) {
 		t.Fatal("Get: want error, got nil")
 	} else {
 		var ugosErr *client.Error
-		if !errors.As(err, &ugosErr) || ugosErr.Code != 1024 {
-			t.Errorf("auth expired: error = %v, want *client.Error with code 1024", err)
+		if !errors.As(err, &ugosErr) || ugosErr.Code != client.CodeAuthExpired {
+			t.Errorf("auth expired: error = %v, want *client.Error with code %d", err, client.CodeAuthExpired)
 		}
 	}
 }
