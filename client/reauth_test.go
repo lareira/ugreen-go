@@ -41,6 +41,36 @@ func TestReauthOnExpiredSession(t *testing.T) {
 	}
 }
 
+func TestIsLoggedInThenOperateRecovers(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	echoOK(s)
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	s.ExpireSessions()
+
+	// The "check then operate" flow: IsLoggedIn reports the expiry, then
+	// the caller proceeds with an operation. The operation must recover
+	// via the automatic re-auth — not fail with 1010 because IsLoggedIn
+	// dropped the session.
+	ok, err := c.IsLoggedIn(context.Background())
+	if err != nil {
+		t.Fatalf("IsLoggedIn: %v", err)
+	}
+	if ok {
+		t.Error("IsLoggedIn = true, want false for an expired session")
+	}
+	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+		t.Fatalf("Get after IsLoggedIn: %v", err)
+	}
+	if got := s.LoginCount(); got != 2 {
+		t.Errorf("LoginCount = %d, want 2 (initial + one re-login)", got)
+	}
+}
+
 func TestReauthTimeout(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
@@ -101,26 +131,48 @@ func TestReauthSingleFlight(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
 	echoOK(s)
-	s.SetLoginDelay(200 * time.Millisecond)
 	c := newTestClient(t, s)
 
 	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
 		t.Fatalf("Login: %v", err)
 	}
+	// Hold the re-login in flight deterministically: the login handler
+	// blocks on release, then sleeps loginDelay before responding, so the
+	// flight stays in-flight well past the waiters' reauth calls. The
+	// initial login above must not wait, so the block is set after it.
+	release := make(chan struct{})
+	s.SetLoginBlock(release)
+	s.SetLoginDelay(100 * time.Millisecond)
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
 	s.ExpireSessions()
 
-	// Ten parallel requests all hit the expired session; they must share
-	// one re-login instead of stampeding /verify/login.
+	// The first request becomes the flight leader; its re-login blocks in
+	// the mock. Wait until the re-login is in flight, then start the rest:
+	// they all join the flight instead of racing to become a second leader
+	// (a timing-window race that a plain delay would leave open).
 	const n = 10
 	var wg sync.WaitGroup
 	errs := make(chan error, n)
-	for i := 0; i < n; i++ {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		errs <- c.Get(context.Background(), "/test/echo", nil, nil)
+	}()
+	waitLoginCount(t, s, 2) // initial login + the blocked re-login
+
+	for i := 1; i < n; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			errs <- c.Get(context.Background(), "/test/echo", nil, nil)
 		}()
 	}
+	// Every request has been rejected with 1024: each goroutine is past
+	// its HTTP round trip and about to call reauth, which joins the still
+	// in-flight login. Only then release it.
+	waitAuthExpired(t, s, n)
+	releaseOnce.Do(func() { close(release) })
 	wg.Wait()
 	close(errs)
 	for err := range errs {
@@ -131,6 +183,34 @@ func TestReauthSingleFlight(t *testing.T) {
 	if got := s.LoginCount(); got != 2 {
 		t.Errorf("LoginCount = %d, want 2 (initial + one shared re-login)", got)
 	}
+}
+
+// waitLoginCount polls until the mock has served want login requests,
+// failing the test after a timeout.
+func waitLoginCount(t *testing.T, s *mockugos.Server, want int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if s.LoginCount() >= want {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("LoginCount never reached %d (got %d)", want, s.LoginCount())
+}
+
+// waitAuthExpired polls until the mock has rejected want requests with
+// 1024, failing the test after a timeout.
+func waitAuthExpired(t *testing.T, s *mockugos.Server, want int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if s.AuthExpiredCount() >= want {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("AuthExpiredCount never reached %d (got %d)", want, s.AuthExpiredCount())
 }
 
 func TestReauthFailure(t *testing.T) {

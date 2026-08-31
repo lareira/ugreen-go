@@ -337,8 +337,14 @@ func (c *Client) do(ctx context.Context, method, path string, body any, query ur
 	if resp.StatusCode != http.StatusOK {
 		// The real NAS answers unknown routes with a bare HTTP 404 and an
 		// empty body — no envelope (captured from UGOS Pro 1.17.0.0095).
-		// Map the status to a typed error so NotFoundError is real; other
-		// statuses become a generic *Error carrying the status as code.
+		// Other errors may pair an HTTP error status with an error
+		// envelope (e.g. HTTP 400 + code 1005), so parse the body first
+		// and fall back to the bare status when there is no envelope.
+		if env, err := decodeEnvelope(resp.Body); err == nil && env.Code != 0 {
+			if e := envelopeError(env); e != nil {
+				return envelope{}, nil, requestError(method, u.Path, e)
+			}
+		}
 		return envelope{}, nil, requestError(method, u.Path, classifyError(resp.StatusCode, http.StatusText(resp.StatusCode), ""))
 	}
 	env, err := decodeEnvelope(resp.Body)

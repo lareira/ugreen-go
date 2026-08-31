@@ -90,8 +90,11 @@ type Server struct {
 	logoutErrCode  int // when != 0, /verify/logout fails with this code
 	logoutErrMsg   string
 
-	loginCount int           // /verify/login requests served
-	loginDelay time.Duration // /verify/login response delay
+	loginCount int             // /verify/login requests served
+	loginDelay time.Duration   // /verify/login response delay
+	loginBlock <-chan struct{} // when != nil, /verify/login waits on it before responding
+
+	authExpiredCount int // requests rejected with 1024
 }
 
 // session is an issued login session.
@@ -233,6 +236,16 @@ func (s *Server) LoginCount() int {
 	return s.loginCount
 }
 
+// AuthExpiredCount returns how many requests were rejected with 1024 (auth
+// expired). Re-auth single-flight tests use it to wait until every
+// concurrent request has hit the expired session before releasing the
+// held re-login.
+func (s *Server) AuthExpiredCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.authExpiredCount
+}
+
 // SetLoginDelay makes /verify/login take the given time before responding.
 // Re-auth tests use it to keep a re-login in flight while concurrent
 // requests arrive.
@@ -242,9 +255,27 @@ func (s *Server) SetLoginDelay(d time.Duration) {
 	s.loginDelay = d
 }
 
+// SetLoginBlock makes /verify/login wait on the given channel before
+// responding. Re-auth single-flight tests use it to hold a re-login in
+// flight deterministically — no timing window — and release it by closing
+// the channel.
+func (s *Server) SetLoginBlock(block <-chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loginBlock = block
+}
+
 // Error writes an error envelope with the given UGOS error code and message.
 func (s *Server) Error(w http.ResponseWriter, code int, msg string) {
 	writeEnvelope(w, code, msg, nil, s.elapsed())
+}
+
+// ErrorWithStatus writes an error envelope with the given HTTP status,
+// code, and message. The real NAS normally answers HTTP 200 with the code
+// in the envelope; this exists for the client's defensive handling of HTTP
+// error statuses that still carry an envelope (e.g. HTTP 400 + code 1005).
+func (s *Server) ErrorWithStatus(w http.ResponseWriter, httpStatus, code int, msg string) {
+	writeEnvelopeStatus(w, httpStatus, code, msg, nil, "", s.elapsed())
 }
 
 // ErrorDebug writes an error envelope with the given UGOS error code,

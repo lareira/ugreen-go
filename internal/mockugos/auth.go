@@ -66,7 +66,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.loginCount++
 	delay := s.loginDelay
+	block := s.loginBlock
 	s.mu.Unlock()
+	if block != nil {
+		<-block
+	}
 	if delay > 0 {
 		time.Sleep(delay)
 	}
@@ -165,6 +169,15 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())
 }
 
+// authExpired writes the 1024 error envelope and records the rejection
+// (see AuthExpiredCount).
+func (s *Server) authExpired(w http.ResponseWriter) {
+	s.mu.Lock()
+	s.authExpiredCount++
+	s.mu.Unlock()
+	s.Error(w, client.CodeAuthExpired, "auth expired")
+}
+
 // requireAuth validates the x-ugreen-token / x-ugreen-security-key headers
 // and returns the session, or writes the error envelope and returns false.
 func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*session, bool) {
@@ -180,22 +193,22 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*session, 
 		// The real NAS's code for an unsealable token is unverified; 1024
 		// is the pragmatic choice because it triggers client re-login.
 		// Provisional until captured.
-		s.Error(w, client.CodeAuthExpired, "auth expired")
+		s.authExpired(w)
 		return nil, false
 	}
 	s.mu.Lock()
 	sess, ok := s.sessions[token]
 	s.mu.Unlock()
 	if !ok {
-		s.Error(w, client.CodeAuthExpired, "auth expired")
+		s.authExpired(w)
 		return nil, false
 	}
 	if r.Header.Get("x-ugreen-security-key") != sess.tokenID {
-		s.Error(w, client.CodeAuthExpired, "auth expired")
+		s.authExpired(w)
 		return nil, false
 	}
 	if time.Now().After(sess.expires) {
-		s.Error(w, client.CodeAuthExpired, "auth expired")
+		s.authExpired(w)
 		return nil, false
 	}
 	return sess, true

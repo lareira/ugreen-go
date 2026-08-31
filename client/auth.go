@@ -214,11 +214,11 @@ func (c *Client) Logout(ctx context.Context) error {
 // /verify/is_login with the sealed token. It returns true for a valid
 // session, and false with a nil error when the session is missing (1010
 // token empty) or no longer valid (1024 auth expired) — the two states
-// that mean "not logged in". An expired session is dropped: the client
-// stops sealing with the revoked token, so the next request goes out
-// unsealed. Any other envelope error is returned as *Error. The response's
-// profile data (wallpaper, avatar, ...) is ignored; only the envelope code
-// matters.
+// that mean "not logged in". An expired session is kept: the next
+// operation re-seals with the revoked token, hits 1024, and recovers via
+// the automatic re-auth (see reauth). Any other envelope error is
+// returned as *Error. The response's profile data (wallpaper, avatar,
+// ...) is ignored; only the envelope code matters.
 func (c *Client) IsLoggedIn(ctx context.Context) (bool, error) {
 	env, _, err := c.do(ctx, http.MethodGet, "/verify/is_login", nil, nil, true)
 	if err != nil {
@@ -230,12 +230,10 @@ func (c *Client) IsLoggedIn(ctx context.Context) (bool, error) {
 	case CodeTokenEmpty:
 		return false, nil
 	case CodeAuthExpired:
-		// The session is dead server-side; drop it so the client does not
-		// keep sealing with a revoked token.
-		c.authMu.Lock()
-		c.session = nil
-		c.sealKey = nil
-		c.authMu.Unlock()
+		// The session is dead server-side, but it is kept: dropping it
+		// would make the next request go out unsealed and fail with 1010,
+		// which does not trigger the automatic re-auth. Keeping it lets
+		// the next operation re-seal, hit 1024, and recover.
 		return false, nil
 	}
 	return false, envelopeError(env)

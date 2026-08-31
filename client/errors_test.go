@@ -97,6 +97,53 @@ func TestTypedErrors(t *testing.T) {
 	assertTyped[*client.AuthError](t, err, client.CodeAuthExpired)
 }
 
+func TestHTTPErrorStatusWithEnvelope(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	s.Handle("/test/http-error", func(w http.ResponseWriter, r *http.Request) {
+		s.ErrorWithStatus(w, http.StatusBadRequest, client.CodeValidation, "Parameter error!")
+	})
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	// An HTTP error status that still carries an error envelope must
+	// surface the envelope's typed error, not a generic *Error with the
+	// HTTP status as code.
+	err := c.Get(context.Background(), "/test/http-error", nil, nil)
+	var ve *client.ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("error = %T (%v), want *client.ValidationError", err, err)
+	}
+	if ve.Code != client.CodeValidation {
+		t.Errorf("Code = %d, want %d", ve.Code, client.CodeValidation)
+	}
+}
+
+func TestHTTPErrorStatusWithoutEnvelope(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	s.Handle("/test/http-error", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("boom"))
+	})
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	// A non-envelope body falls back to the bare HTTP status.
+	err := c.Get(context.Background(), "/test/http-error", nil, nil)
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != http.StatusInternalServerError {
+		t.Errorf("Code = %d, want %d", ugosErr.Code, http.StatusInternalServerError)
+	}
+}
+
 func TestErrorDebugField(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
