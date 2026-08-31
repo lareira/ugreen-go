@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/rsa"
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
@@ -47,8 +48,8 @@ func (e *Error) Error() string {
 }
 
 // Client is a UGOS Pro API client: base URL handling, the standard request
-// headers, the response envelope, and pagination. Authentication (login,
-// token sealing) lands with issue #5.
+// headers, the response envelope, pagination, and authentication (login,
+// per-request token sealing).
 type Client struct {
 	baseURL string
 	http    *http.Client
@@ -60,6 +61,10 @@ type Client struct {
 
 	pinMu sync.Mutex
 	pin   string // hex SHA-256 fingerprint of the pinned cert, "" = unpinned
+
+	authMu  sync.Mutex
+	session *Session       // current login session, nil until Login
+	sealKey *rsa.PublicKey // parsed session public key, used to seal the token
 }
 
 // Option configures a Client.
@@ -233,13 +238,36 @@ func normalizeBaseURL(raw string, complete bool) (string, error) {
 }
 
 // Do performs a request against the base URL with the standard headers and
-// decodes the response envelope. On success (code 200) the envelope's data
-// is decoded into out, which may be nil. On error the returned error is
-// *Error carrying the envelope's code, msg, and debug.
+// the session's auth headers, and decodes the response envelope. On success
+// (code 200) the envelope's data is decoded into out, which may be nil. On
+// error the returned error is *Error carrying the envelope's code, msg, and
+// debug.
 func (c *Client) Do(ctx context.Context, method, path string, body any, query url.Values, out any) error {
+	env, _, err := c.do(ctx, method, path, body, query, true)
+	if err != nil {
+		return err
+	}
+	if err := envelopeError(env); err != nil {
+		return err
+	}
+	if out != nil {
+		if err := json.Unmarshal(env.Data, out); err != nil {
+			return requestError(method, path, fmt.Errorf("decode data: %w", err))
+		}
+	}
+	return nil
+}
+
+// do performs a request against the base URL with the standard headers and,
+// when seal is true, the session's auth headers, and returns the decoded
+// envelope and response headers. Envelope error codes are returned as-is;
+// callers check env.Code (see envelopeError). The login handshake passes
+// seal=false: it is pre-auth and carries no session headers, matching the
+// web UI's wire traffic.
+func (c *Client) do(ctx context.Context, method, path string, body any, query url.Values, seal bool) (envelope, http.Header, error) {
 	u, err := url.Parse(c.baseURL + strings.TrimPrefix(path, "/"))
 	if err != nil {
-		return fmt.Errorf("client: parse request URL: %w", err)
+		return envelope{}, nil, fmt.Errorf("client: parse request URL: %w", err)
 	}
 	if len(query) > 0 {
 		u.RawQuery = query.Encode()
@@ -248,36 +276,41 @@ func (c *Client) Do(ctx context.Context, method, path string, body any, query ur
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
-			return fmt.Errorf("client: marshal request body: %w", err)
+			return envelope{}, nil, fmt.Errorf("client: marshal request body: %w", err)
 		}
 		rdr = bytes.NewReader(b)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), rdr)
 	if err != nil {
-		return fmt.Errorf("client: new request: %w", err)
+		return envelope{}, nil, fmt.Errorf("client: new request: %w", err)
 	}
 	c.setStandardHeaders(req)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if seal {
+		if err := c.sealRequest(req); err != nil {
+			return envelope{}, nil, err
+		}
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return requestError(method, u.Path, err)
+		return envelope{}, nil, requestError(method, u.Path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	env, err := decodeEnvelope(resp.Body)
 	if err != nil {
-		return requestError(method, u.Path, fmt.Errorf("decode envelope (HTTP %d): %w", resp.StatusCode, err))
+		return envelope{}, nil, requestError(method, u.Path, fmt.Errorf("decode envelope (HTTP %d): %w", resp.StatusCode, err))
 	}
-	if env.Code != 200 {
-		return &Error{Code: env.Code, Msg: env.Msg, Debug: env.Debug}
+	return env, resp.Header, nil
+}
+
+// envelopeError returns the *Error for a non-200 envelope code, or nil.
+func envelopeError(env envelope) error {
+	if env.Code == 200 {
+		return nil
 	}
-	if out != nil {
-		if err := json.Unmarshal(env.Data, out); err != nil {
-			return requestError(method, u.Path, fmt.Errorf("decode data: %w", err))
-		}
-	}
-	return nil
+	return &Error{Code: env.Code, Msg: env.Msg, Debug: env.Debug}
 }
 
 // requestError wraps err with the request context (method and path).
@@ -316,12 +349,13 @@ func (c *Client) Delete(ctx context.Context, path string, query url.Values, out 
 
 // envelope is the UGOS response envelope: {code, msg, data, time}, with an
 // optional debug field on errors. The HTTP status is always 200; the code
-// lives in the envelope.
+// lives in the envelope. Time is the server's per-request elapsed time in
+// seconds (a float, as captured from the real NAS).
 type envelope struct {
 	Code  int             `json:"code"`
 	Msg   string          `json:"msg"`
 	Data  json.RawMessage `json:"data"`
-	Time  int64           `json:"time"`
+	Time  float64         `json:"time"`
 	Debug string          `json:"debug,omitempty"`
 }
 

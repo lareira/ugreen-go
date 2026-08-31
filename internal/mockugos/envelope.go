@@ -3,31 +3,32 @@ package mockugos
 import (
 	"encoding/json"
 	"net/http"
-	"time"
 )
 
 // envelope is the UGOS response envelope: {code, msg, data, time}, with an
 // optional debug field on errors. Every response from the mock uses it, and
 // the HTTP status is always 200 — the code lives in the envelope.
 //
-// Provisional until captured: time is Unix seconds, and error envelopes
-// carry data: null.
+// Time is the per-request elapsed time in seconds, a float — as captured
+// from the real NAS (e.g. 0.000471424). The mock stands in with the seconds
+// since the server started; error envelopes carry data: null.
 type envelope struct {
 	Code  int             `json:"code"`
 	Msg   string          `json:"msg"`
 	Data  json.RawMessage `json:"data"`
-	Time  int64           `json:"time"`
+	Time  float64         `json:"time"`
 	Debug string          `json:"debug,omitempty"`
 }
 
-// writeEnvelope writes an envelope with the given code, message, and data.
-func writeEnvelope(w http.ResponseWriter, code int, msg string, data any) {
-	writeEnvelopeDebug(w, code, msg, data, "")
+// writeEnvelope writes an envelope with the given code, message, data, and
+// elapsed time in seconds.
+func writeEnvelope(w http.ResponseWriter, code int, msg string, data any, elapsed float64) {
+	writeEnvelopeDebug(w, code, msg, data, "", elapsed)
 }
 
 // writeEnvelopeDebug writes an envelope with the given code, message, data,
-// and debug field.
-func writeEnvelopeDebug(w http.ResponseWriter, code int, msg string, data any, debug string) {
+// debug field, and elapsed time in seconds.
+func writeEnvelopeDebug(w http.ResponseWriter, code int, msg string, data any, debug string, elapsed float64) {
 	var raw json.RawMessage
 	if data != nil {
 		b, err := json.Marshal(data)
@@ -37,7 +38,7 @@ func writeEnvelopeDebug(w http.ResponseWriter, code int, msg string, data any, d
 			raw = b
 		}
 	}
-	env := envelope{Code: code, Msg: msg, Data: raw, Time: time.Now().Unix(), Debug: debug}
+	env := envelope{Code: code, Msg: msg, Data: raw, Time: elapsed, Debug: debug}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(env)

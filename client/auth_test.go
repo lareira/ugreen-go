@@ -1,0 +1,225 @@
+package client_test
+
+// Auth tests for the client package's login handshake and per-request token
+// sealing (issue #5), run against the mock UGOS server — the single test
+// seam of the SDK (docs/testing.md). The mock validates the seal internally
+// (requireAuth decrypts x-ugreen-token with its private key), so a request
+// reaching a protected route proves the client sealed with the right key.
+
+import (
+	"context"
+	"crypto/md5"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"testing"
+
+	"github.com/lareira/ugreen-go/client"
+	"github.com/lareira/ugreen-go/internal/mockugos"
+)
+
+// echoOK registers a protected route that responds with {"ok": true}.
+func echoOK(s *mockugos.Server) {
+	s.Handle("/test/echo", func(w http.ResponseWriter, r *http.Request) {
+		s.Success(w, map[string]any{"ok": true})
+	})
+}
+
+func TestLogin(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+
+	sess, err := c.Login(context.Background(), "admin", "hunter2")
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if sess.Token == "" {
+		t.Error("Token empty")
+	}
+	// The spec (docs/api.md) pins token_id as the 32-hex MD5 of the token.
+	sum := md5.Sum([]byte(sess.Token))
+	if want := hex.EncodeToString(sum[:]); sess.TokenID != want {
+		t.Errorf("TokenID = %q, want md5 hex of token (%q)", sess.TokenID, want)
+	}
+	if sess.PublicKey == "" {
+		t.Error("PublicKey empty")
+	}
+	if sess.AuthType != "header" {
+		t.Errorf("AuthType = %q, want header", sess.AuthType)
+	}
+}
+
+func TestLoginBadCredentials(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+
+	_, err := c.Login(context.Background(), "admin", "wrong-password")
+	if err == nil {
+		t.Fatal("Login: want error, got nil")
+	}
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != 1003 {
+		t.Errorf("Code = %d, want 1003 (bad credentials)", ugosErr.Code)
+	}
+}
+
+func TestFailedLoginWithoutSession(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	echoOK(s)
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "wrong-password"); err == nil {
+		t.Fatal("Login: want error, got nil")
+	}
+	// A failed login must not leave a session behind: the next request
+	// still goes out unsealed.
+	err := c.Get(context.Background(), "/test/echo", nil, nil)
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != 1010 {
+		t.Errorf("Code = %d, want 1010 (token empty)", ugosErr.Code)
+	}
+}
+
+func TestFailedReloginKeepsSession(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	echoOK(s)
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	// A failed re-login must not destroy the working session.
+	if _, err := c.Login(context.Background(), "admin", "wrong-password"); err == nil {
+		t.Fatal("second Login: want error, got nil")
+	}
+	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+		t.Fatalf("Get after failed re-login: %v", err)
+	}
+}
+
+func TestAuthenticatedRequest(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	echoOK(s)
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	// The route is protected: reaching it proves the sealed token passed
+	// the mock's auth validation.
+	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+}
+
+func TestSealedHeaders(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	var tokens, keys []string
+	s.Handle("/test/seal", func(w http.ResponseWriter, r *http.Request) {
+		tokens = append(tokens, r.Header.Get("x-ugreen-token"))
+		keys = append(keys, r.Header.Get("x-ugreen-security-key"))
+		s.Success(w, map[string]any{"ok": true})
+	})
+	c := newTestClient(t, s)
+
+	sess, err := c.Login(context.Background(), "admin", "hunter2")
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := c.Get(context.Background(), "/test/seal", nil, nil); err != nil {
+			t.Fatalf("Get %d: %v", i, err)
+		}
+	}
+	if len(tokens) != 2 || len(keys) != 2 {
+		t.Fatalf("captured %d tokens / %d keys, want 2/2", len(tokens), len(keys))
+	}
+	for i, key := range keys {
+		if key != sess.TokenID {
+			t.Errorf("security-key %d = %q, want %q", i, key, sess.TokenID)
+		}
+	}
+	// PKCS1v1.5 is randomized: every request must carry a fresh seal.
+	if tokens[0] == tokens[1] {
+		t.Error("x-ugreen-token identical across requests, want a fresh seal per request")
+	}
+}
+
+func TestRequestWithoutLogin(t *testing.T) {
+	s := mockugos.New(t)
+	echoOK(s)
+	c := newTestClient(t, s)
+
+	err := c.Get(context.Background(), "/test/echo", nil, nil)
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != 1010 {
+		t.Errorf("Code = %d, want 1010 (token empty)", ugosErr.Code)
+	}
+}
+
+func TestSessionExpired(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	echoOK(s)
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	s.ExpireSessions()
+
+	err := c.Get(context.Background(), "/test/echo", nil, nil)
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != 1024 {
+		t.Errorf("Code = %d, want 1024 (auth expired)", ugosErr.Code)
+	}
+}
+
+func TestRelogin(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	var keys []string
+	s.Handle("/test/seal", func(w http.ResponseWriter, r *http.Request) {
+		keys = append(keys, r.Header.Get("x-ugreen-security-key"))
+		s.Success(w, map[string]any{"ok": true})
+	})
+	c := newTestClient(t, s)
+
+	first, err := c.Login(context.Background(), "admin", "hunter2")
+	if err != nil {
+		t.Fatalf("first Login: %v", err)
+	}
+	second, err := c.Login(context.Background(), "admin", "hunter2")
+	if err != nil {
+		t.Fatalf("second Login: %v", err)
+	}
+	// Each login issues a fresh session on the server.
+	if first.TokenID == second.TokenID {
+		t.Error("re-login returned the same token_id, want a fresh session")
+	}
+	// Subsequent requests seal with the new session.
+	if err := c.Get(context.Background(), "/test/seal", nil, nil); err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if len(keys) != 1 || keys[0] != second.TokenID {
+		t.Errorf("security-key = %v, want [%q]", keys, second.TokenID)
+	}
+}

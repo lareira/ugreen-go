@@ -13,15 +13,11 @@ import (
 	"time"
 )
 
-// loginRequest is the body of POST /verify/login. Keepalive, OTP, and
-// IsSimple are part of the wire request shape (docs/api.md); the mock
-// accepts any values.
+// loginRequest is the body of POST /verify/login, as captured from the web
+// UI: only the username and the RSA-encrypted password.
 type loginRequest struct {
-	Username  string `json:"username"`
-	Password  string `json:"password"` // base64(RSA-PKCS1v1.5(password))
-	Keepalive bool   `json:"keepalive"`
-	OTP       bool   `json:"otp"`
-	IsSimple  bool   `json:"is_simple"`
+	Username string `json:"username"`
+	Password string `json:"password"` // base64(RSA-PKCS1v1.5(password))
 }
 
 // handleCheck serves POST /verify/check: it returns the RSA-2048 public key
@@ -32,7 +28,7 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Rsa-Token", s.publicKeyPEM())
-	writeEnvelope(w, 200, "success", map[string]any{})
+	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())
 }
 
 // handleLogin serves POST /verify/login: it decrypts the RSA-encrypted
@@ -73,7 +69,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"token_id":   sess.tokenID,
 		"public_key": s.publicKeyPEM(),
 		"auth_type":  "header",
-	})
+	}, s.elapsed())
 }
 
 // requireAuth validates the x-ugreen-token / x-ugreen-security-key headers
@@ -113,13 +109,15 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*session, 
 }
 
 // publicKeyPEM returns the base64-encoded PEM of the mock's RSA public key,
-// as carried by the X-Rsa-Token header and the login response.
+// as carried by the X-Rsa-Token header and the login response. The PEM
+// label is "RSA PUBLIC KEY" with PKIX DER inside, matching the real NAS
+// (captured from UGOS Pro 1.17.0.0095).
 func (s *Server) publicKeyPEM() string {
 	der, err := x509.MarshalPKIXPublicKey(&s.key.PublicKey)
 	if err != nil {
 		panic(err)
 	}
-	block := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
+	block := pem.EncodeToMemory(&pem.Block{Type: "RSA PUBLIC KEY", Bytes: der})
 	return base64.StdEncoding.EncodeToString(block)
 }
 

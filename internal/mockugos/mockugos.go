@@ -30,11 +30,11 @@
 //	GET  /test/task/status   polls a task's status
 //
 // Tests register additional endpoints with Handle (auth required) or
-// HandlePublic (no auth — for transport tests that run before the client has
-// auth, issue #4). The response shapes of the paginated and task endpoints
-// are the mock's contract — they are provisional until the real shapes are
-// captured and verified (S1+), at which point the mock is updated as the
-// single source of wire-protocol truth.
+// HandlePublic (no auth — for transport tests that don't need a session,
+// such as TLS and header tests). The response shapes of the paginated and
+// task endpoints are the mock's contract — they are provisional until the
+// real shapes are captured and verified (S1+), at which point the mock is
+// updated as the single source of wire-protocol truth.
 package mockugos
 
 import (
@@ -69,6 +69,7 @@ type Server struct {
 	srv *httptest.Server
 
 	mu             sync.Mutex
+	started        time.Time
 	key            *rsa.PrivateKey
 	users          map[string]string // username -> password
 	sessions       map[string]*session
@@ -98,6 +99,7 @@ func New(t *testing.T) *Server {
 	}
 	s := &Server{
 		t:              t,
+		started:        time.Now(),
 		key:            key,
 		users:          make(map[string]string),
 		sessions:       make(map[string]*session),
@@ -155,9 +157,9 @@ func (s *Server) Handle(path string, h http.HandlerFunc) {
 }
 
 // HandlePublic registers a handler for a path relative to the base URL that
-// skips auth validation. It exists for transport tests that run before the
-// client has auth (issue #4); the real NAS has no public routes beyond the
-// verify endpoints.
+// skips auth validation. It exists for transport tests that don't need a
+// session (TLS, headers, envelope); the real NAS has no public routes
+// beyond the verify endpoints.
 func (s *Server) HandlePublic(path string, h http.HandlerFunc) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -166,19 +168,25 @@ func (s *Server) HandlePublic(path string, h http.HandlerFunc) {
 
 // Error writes an error envelope with the given UGOS error code and message.
 func (s *Server) Error(w http.ResponseWriter, code int, msg string) {
-	writeEnvelope(w, code, msg, nil)
+	writeEnvelope(w, code, msg, nil, s.elapsed())
 }
 
 // ErrorDebug writes an error envelope with the given UGOS error code,
 // message, and debug field.
 func (s *Server) ErrorDebug(w http.ResponseWriter, code int, msg, debug string) {
-	writeEnvelopeDebug(w, code, msg, nil, debug)
+	writeEnvelopeDebug(w, code, msg, nil, debug, s.elapsed())
 }
 
 // Success writes a success envelope (code 200, msg "success") with the given
 // data. Handlers registered with Handle use it to respond.
 func (s *Server) Success(w http.ResponseWriter, data any) {
-	writeEnvelope(w, 200, "success", data)
+	writeEnvelope(w, 200, "success", data, s.elapsed())
+}
+
+// elapsed returns the seconds since the server started, the mock's stand-in
+// for the real NAS's per-request elapsed time (a float, as captured).
+func (s *Server) elapsed() float64 {
+	return time.Since(s.started).Seconds()
 }
 
 // serveHTTP routes requests. Paths must carry the /ugreen/v1/ prefix, as the

@@ -4,7 +4,7 @@ package client_test
 // mock UGOS server (internal/mockugos) — the single test seam of the SDK
 // (docs/testing.md). These cover issue #4: base URL handling, the standard
 // request headers, envelope parsing, TLS options, and pagination. Auth
-// (login, token sealing) lands with issue #5.
+// (login, token sealing) is covered by auth_test.go (issue #5).
 
 import (
 	"context"
