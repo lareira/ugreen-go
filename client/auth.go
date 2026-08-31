@@ -13,14 +13,6 @@ import (
 	"net/http"
 )
 
-// UGOS protocol error codes (docs/api.md). Match *Error.Code against these
-// to branch on specific failures (e.g. re-auth on CodeAuthExpired).
-const (
-	CodeBadCredentials = 1003
-	CodeTokenEmpty     = 1010
-	CodeAuthExpired    = 1024
-)
-
 // Session is an issued login session, as returned by Login. PublicKey is the
 // base64 PEM RSA public key from the login response, used to seal the token
 // on every subsequent request.
@@ -62,6 +54,9 @@ type loginResponse struct {
 // A failed login (e.g. bad credentials, code 1003) returns *Error. An
 // existing session is left untouched: a failed re-login keeps the previous
 // session active.
+//
+// The credentials are retained on the client for the automatic re-auth on
+// auth expiry (1024, see reauth) and cleared by a successful Logout.
 func (c *Client) Login(ctx context.Context, username, password string) (*Session, error) {
 	// 1. Fetch the RSA public key from the X-Rsa-Token response header.
 	// The handshake is pre-auth: no session headers are attached.
@@ -115,24 +110,89 @@ func (c *Client) Login(ctx context.Context, username, password string) (*Session
 
 	// 3. Store the session; every request from now on carries the seal. The
 	// stored copy is independent of the returned one, so callers mutating
-	// the returned Session cannot corrupt the client's internal state.
+	// the returned Session cannot corrupt the client's internal state. The
+	// credentials are kept for the automatic re-auth on auth expiry (1024,
+	// see reauth).
 	sess := &Session{Token: out.Token, TokenID: out.TokenID, PublicKey: out.PublicKey, AuthType: out.AuthType}
 	cp := *sess
 	c.authMu.Lock()
 	c.session = &cp
 	c.sealKey = sealKey
+	c.username = username
+	c.password = password
 	c.authMu.Unlock()
 	return sess, nil
 }
 
+// reauthFlight is one in-flight re-login attempt. Waiters read err after
+// done closes; the close happens-before the read, so the result is safe
+// without a lock and is never confused with a later flight's result.
+type reauthFlight struct {
+	done chan struct{}
+	err  error
+}
+
+// reauth re-authenticates with the credentials from the last Login,
+// single-flight: concurrent callers share one login attempt instead of
+// stampeding /verify/login. It returns nil on success, or the login error.
+// A failed attempt is not cached: the next caller starts a fresh flight.
+//
+// The shared login runs with the first caller's context detached
+// (context.WithoutCancel) and bounded by the client's re-auth timeout
+// (WithReauthTimeout, default 30s): a caller canceling mid-flight must not
+// kill the re-login the other callers are waiting on, and a hung login
+// endpoint must not block the flight leader indefinitely.
+func (c *Client) reauth(ctx context.Context) error {
+	c.reauthMu.Lock()
+	if c.flight != nil {
+		f := c.flight
+		c.reauthMu.Unlock()
+		select {
+		case <-f.done:
+			return f.err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	f := &reauthFlight{done: make(chan struct{})}
+	c.flight = f
+	c.reauthMu.Unlock()
+
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.reauthTimeout)
+	f.err = c.relogin(rctx)
+	cancel()
+	close(f.done)
+
+	c.reauthMu.Lock()
+	c.flight = nil
+	c.reauthMu.Unlock()
+	return f.err
+}
+
+// relogin performs the re-login with the credentials stored by the last
+// Login. It fails when Login was never called: there is nothing to
+// re-authenticate with.
+func (c *Client) relogin(ctx context.Context) error {
+	c.authMu.Lock()
+	username, password := c.username, c.password
+	c.authMu.Unlock()
+	if username == "" {
+		return errors.New("client: re-auth: no credentials, call Login first")
+	}
+	_, err := c.Login(ctx, username, password)
+	return err
+}
+
 // Logout ends the current session: PUT /verify/logout with the sealed
 // token, then clears the client's session state (token, token_id, seal
-// key). After a successful logout every request goes out unsealed and the
-// server rejects it with 1010 (token empty) until the next Login.
+// key) and the stored login credentials. After a successful logout every
+// request goes out unsealed and the server rejects it with 1010 (token
+// empty) until the next Login.
 //
 // A failed logout (e.g. the session already expired, code 1024) returns
-// *Error and keeps the session, so the caller can decide whether to retry
-// or re-login. Logout without a session returns 1010 (token empty).
+// *Error and keeps the session and credentials, so the caller can decide
+// whether to retry or re-login. Logout without a session returns 1010
+// (token empty).
 func (c *Client) Logout(ctx context.Context) error {
 	env, _, err := c.do(ctx, http.MethodPut, "/verify/logout", nil, nil, true)
 	if err != nil {
@@ -144,6 +204,8 @@ func (c *Client) Logout(ctx context.Context) error {
 	c.authMu.Lock()
 	c.session = nil
 	c.sealKey = nil
+	c.username = ""
+	c.password = ""
 	c.authMu.Unlock()
 	return nil
 }
@@ -152,11 +214,11 @@ func (c *Client) Logout(ctx context.Context) error {
 // /verify/is_login with the sealed token. It returns true for a valid
 // session, and false with a nil error when the session is missing (1010
 // token empty) or no longer valid (1024 auth expired) — the two states
-// that mean "not logged in". An expired session is dropped: the client
-// stops sealing with the revoked token, so the next request goes out
-// unsealed. Any other envelope error is returned as *Error. The response's
-// profile data (wallpaper, avatar, ...) is ignored; only the envelope code
-// matters.
+// that mean "not logged in". An expired session is kept: the next
+// operation re-seals with the revoked token, hits 1024, and recovers via
+// the automatic re-auth (see reauth). Any other envelope error is
+// returned as *Error. The response's profile data (wallpaper, avatar,
+// ...) is ignored; only the envelope code matters.
 func (c *Client) IsLoggedIn(ctx context.Context) (bool, error) {
 	env, _, err := c.do(ctx, http.MethodGet, "/verify/is_login", nil, nil, true)
 	if err != nil {
@@ -168,12 +230,10 @@ func (c *Client) IsLoggedIn(ctx context.Context) (bool, error) {
 	case CodeTokenEmpty:
 		return false, nil
 	case CodeAuthExpired:
-		// The session is dead server-side; drop it so the client does not
-		// keep sealing with a revoked token.
-		c.authMu.Lock()
-		c.session = nil
-		c.sealKey = nil
-		c.authMu.Unlock()
+		// The session is dead server-side, but it is kept: dropping it
+		// would make the next request go out unsealed and fail with 1010,
+		// which does not trigger the automatic re-auth. Keeping it lets
+		// the next operation re-seal, hit 1024, and recover.
 		return false, nil
 	}
 	return false, envelopeError(env)
