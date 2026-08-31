@@ -4,7 +4,7 @@ Base URL: `https://<host>:9443/ugreen/v1/`
 
 Response envelope: `{"code": 200, "msg": "success", "data": {...}, "time": ...}`,
 with an optional `debug` field on errors. `time` is the server's per-request
-elapsed time in **seconds (a float**, e.g. `0.000471424`), not a Unix
+elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
 > **Status: auth captured and verified (S1).** The auth endpoints below were
