@@ -72,7 +72,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	var req loginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		s.Error(w, client.CodeBadCredentials, "bad credentials")
+		// The real NAS answers a malformed login body with 1005 "Parameter
+		// error!" (captured from UGOS Pro 1.17.0.0095).
+		s.Error(w, client.CodeValidation, "Parameter error!")
 		return
 	}
 	password, err := s.rsaDecrypt(req.Password)

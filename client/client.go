@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Version is the SDK version, sent as the client-version request header.
@@ -24,10 +25,11 @@ const Version = "0.1.0"
 // value captured from the web UI; the others are the SDK's own identifiers
 // and can be overridden with options.
 const (
-	defaultClientID = "ugreen-go"
-	defaultUAgent   = "PC/WEB"
-	defaultLanguage = "en-US"
-	defaultPort     = "9443"
+	defaultClientID      = "ugreen-go"
+	defaultUAgent        = "PC/WEB"
+	defaultLanguage      = "en-US"
+	defaultPort          = "9443"
+	defaultReauthTimeout = 30 * time.Second
 )
 
 // Client is a UGOS Pro API client: base URL handling, the standard request
@@ -53,8 +55,9 @@ type Client struct {
 
 	// reauthMu guards the single-flight re-login state (see reauth in
 	// auth.go).
-	reauthMu sync.Mutex
-	flight   *reauthFlight // in-flight re-login, nil when idle
+	reauthMu      sync.Mutex
+	flight        *reauthFlight // in-flight re-login, nil when idle
+	reauthTimeout time.Duration // bound for the automatic re-login
 }
 
 // Option configures a Client.
@@ -69,6 +72,7 @@ type options struct {
 	clientVersion      string
 	ugAgent            string
 	language           string
+	reauthTimeout      time.Duration
 }
 
 // WithBaseURL sets the base URL verbatim (scheme, host, port, and path).
@@ -131,6 +135,15 @@ func WithLanguage(lang string) Option {
 	return func(o *options) { o.language = lang }
 }
 
+// WithReauthTimeout bounds the automatic re-login on auth expiry (1024,
+// see reauth in auth.go). The re-login runs detached from the caller's
+// context, so without a bound a hung login endpoint would block the caller
+// that triggered it indefinitely. The default is 30s; values <= 0 fall
+// back to the default.
+func WithReauthTimeout(d time.Duration) Option {
+	return func(o *options) { o.reauthTimeout = d }
+}
+
 // New returns a client for the given host, e.g. "192.168.20.20" or
 // "https://nas.local:9443". The base URL is https://<host>:9443/ugreen/v1/.
 func New(host string, opts ...Option) (*Client, error) {
@@ -162,6 +175,10 @@ func New(host string, opts ...Option) (*Client, error) {
 		ugAgent:       o.ugAgent,
 		language:      o.language,
 		pin:           o.pin,
+		reauthTimeout: o.reauthTimeout,
+	}
+	if c.reauthTimeout <= 0 {
+		c.reauthTimeout = defaultReauthTimeout
 	}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if o.insecureSkipVerify || o.pinEnabled {
@@ -317,6 +334,13 @@ func (c *Client) do(ctx context.Context, method, path string, body any, query ur
 		return envelope{}, nil, requestError(method, u.Path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		// The real NAS answers unknown routes with a bare HTTP 404 and an
+		// empty body — no envelope (captured from UGOS Pro 1.17.0.0095).
+		// Map the status to a typed error so NotFoundError is real; other
+		// statuses become a generic *Error carrying the status as code.
+		return envelope{}, nil, requestError(method, u.Path, classifyError(resp.StatusCode, http.StatusText(resp.StatusCode), ""))
+	}
 	env, err := decodeEnvelope(resp.Body)
 	if err != nil {
 		return envelope{}, nil, requestError(method, u.Path, fmt.Errorf("decode envelope (HTTP %d): %w", resp.StatusCode, err))

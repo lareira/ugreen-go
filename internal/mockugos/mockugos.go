@@ -51,8 +51,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/lareira/ugreen-go/client"
 )
 
 // basePath is the API prefix of the real NAS: https://<host>:9443/ugreen/v1/.
@@ -279,11 +277,13 @@ func (s *Server) elapsed() float64 {
 }
 
 // serveHTTP routes requests. Paths must carry the /ugreen/v1/ prefix, as the
-// real NAS requires.
+// real NAS requires. Unknown paths answer with a bare HTTP 404 and an empty
+// body, mirroring the real NAS (captured from UGOS Pro 1.17.0.0095): the
+// envelope is not used for routing failures.
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, basePath)
 	if path == r.URL.Path {
-		s.Error(w, client.CodeNotFound, "not found")
+		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	switch path {
@@ -330,7 +330,9 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRoute dispatches to a registered handler, a paginated dataset, or
-// 404. All routes except the verify endpoints require a valid session.
+// a bare HTTP 404 (mirroring the real NAS, which answers unknown routes
+// with HTTP 404 and no envelope). All routes except the verify endpoints
+// require a valid session.
 func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request, path string) {
 	s.mu.Lock()
 	h, ok := s.routes[path]
@@ -346,7 +348,7 @@ func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request, path string
 		s.handlePaginated(w, r, path)
 		return
 	}
-	s.Error(w, client.CodeNotFound, "not found")
+	w.WriteHeader(http.StatusNotFound)
 }
 
 // Task returns the handle of a task created via POST /test/task, or nil if

@@ -54,6 +54,9 @@ type loginResponse struct {
 // A failed login (e.g. bad credentials, code 1003) returns *Error. An
 // existing session is left untouched: a failed re-login keeps the previous
 // session active.
+//
+// The credentials are retained on the client for the automatic re-auth on
+// auth expiry (1024, see reauth) and cleared by a successful Logout.
 func (c *Client) Login(ctx context.Context, username, password string) (*Session, error) {
 	// 1. Fetch the RSA public key from the X-Rsa-Token response header.
 	// The handshake is pre-auth: no session headers are attached.
@@ -135,8 +138,10 @@ type reauthFlight struct {
 // A failed attempt is not cached: the next caller starts a fresh flight.
 //
 // The shared login runs with the first caller's context detached
-// (context.WithoutCancel): a caller canceling mid-flight must not kill the
-// re-login the other callers are waiting on.
+// (context.WithoutCancel) and bounded by the client's re-auth timeout
+// (WithReauthTimeout, default 30s): a caller canceling mid-flight must not
+// kill the re-login the other callers are waiting on, and a hung login
+// endpoint must not block the flight leader indefinitely.
 func (c *Client) reauth(ctx context.Context) error {
 	c.reauthMu.Lock()
 	if c.flight != nil {
@@ -153,7 +158,9 @@ func (c *Client) reauth(ctx context.Context) error {
 	c.flight = f
 	c.reauthMu.Unlock()
 
-	f.err = c.relogin(context.WithoutCancel(ctx))
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.reauthTimeout)
+	f.err = c.relogin(rctx)
+	cancel()
 	close(f.done)
 
 	c.reauthMu.Lock()
@@ -178,12 +185,14 @@ func (c *Client) relogin(ctx context.Context) error {
 
 // Logout ends the current session: PUT /verify/logout with the sealed
 // token, then clears the client's session state (token, token_id, seal
-// key). After a successful logout every request goes out unsealed and the
-// server rejects it with 1010 (token empty) until the next Login.
+// key) and the stored login credentials. After a successful logout every
+// request goes out unsealed and the server rejects it with 1010 (token
+// empty) until the next Login.
 //
 // A failed logout (e.g. the session already expired, code 1024) returns
-// *Error and keeps the session, so the caller can decide whether to retry
-// or re-login. Logout without a session returns 1010 (token empty).
+// *Error and keeps the session and credentials, so the caller can decide
+// whether to retry or re-login. Logout without a session returns 1010
+// (token empty).
 func (c *Client) Logout(ctx context.Context) error {
 	env, _, err := c.do(ctx, http.MethodPut, "/verify/logout", nil, nil, true)
 	if err != nil {
@@ -195,6 +204,8 @@ func (c *Client) Logout(ctx context.Context) error {
 	c.authMu.Lock()
 	c.session = nil
 	c.sealKey = nil
+	c.username = ""
+	c.password = ""
 	c.authMu.Unlock()
 	return nil
 }

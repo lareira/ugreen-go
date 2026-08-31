@@ -8,6 +8,7 @@ package client_test
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -199,5 +200,27 @@ func TestRetryableNetworkErrors(t *testing.T) {
 	opErr = &net.OpError{Op: "read", Net: "tcp", Err: errors.New("protocol botch")}
 	if client.Retryable(opErr) {
 		t.Errorf("Retryable(bare protocol error) = true, want false")
+	}
+
+	// A certificate/pin mismatch is deterministic: retrying cannot fix it.
+	urlErr = &url.Error{Op: "Get", URL: "https://nas", Err: &tls.CertificateVerificationError{Err: errors.New("pin mismatch")}}
+	if client.Retryable(urlErr) {
+		t.Errorf("Retryable(certificate/pin mismatch) = true, want false")
+	}
+
+	// A malformed-response protocol error is not retryable.
+	urlErr = &url.Error{Op: "Get", URL: "https://nas", Err: errors.New("malformed HTTP response")}
+	if client.Retryable(urlErr) {
+		t.Errorf("Retryable(protocol error) = true, want false")
+	}
+
+	// DNS not-found is deterministic; a DNS timeout is transient.
+	dnsErr := &net.DNSError{Err: "no such host", Name: "nas.local", IsNotFound: true}
+	if client.Retryable(dnsErr) {
+		t.Errorf("Retryable(DNS not-found) = true, want false")
+	}
+	dnsErr = &net.DNSError{Err: "i/o timeout", Name: "nas.local", IsTimeout: true}
+	if !client.Retryable(dnsErr) {
+		t.Errorf("Retryable(DNS timeout) = false, want true")
 	}
 }

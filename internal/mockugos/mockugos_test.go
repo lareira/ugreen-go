@@ -526,6 +526,43 @@ func TestAsyncTasks(t *testing.T) {
 	}
 }
 
+func TestUnknownRouteBareHTTP404(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newClient(t, s)
+	sess, err := c.Login(context.Background(), "admin", "hunter2")
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	// The real NAS answers unknown routes with a bare HTTP 404 and an
+	// empty body — no envelope (captured from UGOS Pro 1.17.0.0095). The
+	// mock mirrors that, so the client's HTTP-status mapping is exercised.
+	// The mock requires auth before routing unknown paths, so the request
+	// carries a valid seal.
+	req, err := http.NewRequest(http.MethodGet, s.URL()+"no/such/route", nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("x-ugreen-token", sealWith(t, sess.PublicKey, sess.Token))
+	req.Header.Set("x-ugreen-security-key", sess.TokenID)
+	resp, err := s.Client().Do(req)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusNotFound)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	if len(body) != 0 {
+		t.Errorf("body = %q, want empty", body)
+	}
+}
+
 func TestPublicRoutes(t *testing.T) {
 	s := mockugos.New(t)
 	s.HandlePublic("/test/public", func(w http.ResponseWriter, r *http.Request) {

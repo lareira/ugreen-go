@@ -41,6 +41,36 @@ func TestReauthOnExpiredSession(t *testing.T) {
 	}
 }
 
+func TestReauthTimeout(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	echoOK(s)
+	s.SetLoginDelay(500 * time.Millisecond)
+	c := newTestClient(t, s, client.WithReauthTimeout(100*time.Millisecond))
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	s.ExpireSessions()
+
+	// The re-login hangs server-side; the bounded re-auth must give up
+	// instead of blocking the caller indefinitely.
+	start := time.Now()
+	err := c.Get(context.Background(), "/test/echo", nil, nil)
+	if err == nil {
+		t.Fatal("Get: want error, got nil")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("error = %v, want context.DeadlineExceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("Get took %v, want the re-auth bound to fire promptly", elapsed)
+	}
+	if got := s.LoginCount(); got != 2 {
+		t.Errorf("LoginCount = %d, want 2 (initial + one timed-out re-login)", got)
+	}
+}
+
 func TestReauthRetriesWithBody(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")

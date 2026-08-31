@@ -1,7 +1,6 @@
 package client
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -10,15 +9,19 @@ import (
 )
 
 // UGOS protocol error codes (docs/api.md). Match *Error.Code against these
-// to branch on specific failures (e.g. re-auth on CodeAuthExpired). The
-// not-found, validation, and task-failed codes are the mock's contract,
-// provisional until captured from the real NAS (ADR-0001).
+// to branch on specific failures (e.g. re-auth on CodeAuthExpired).
+//
+// 404 and 1005 are captured from the real NAS (UGOS Pro 1.17.0.0095):
+// unknown routes answer with a bare HTTP 404 and an empty body (no
+// envelope), and malformed requests answer 1005 "Parameter error!". The
+// task-failed code (5000) is the mock's contract, provisional until
+// captured (ADR-0001).
 const (
 	CodeBadCredentials = 1003
 	CodeTokenEmpty     = 1010
 	CodeAuthExpired    = 1024
 	CodeNotFound       = 404
-	CodeValidation     = 400
+	CodeValidation     = 1005
 	CodeTaskFailed     = 5000
 )
 
@@ -58,15 +61,18 @@ type AuthError struct{ *ugosError }
 func (e *AuthError) Unwrap() error { return e.ugosError }
 
 // NotFoundError is a UGOS not-found error (404): the requested resource
-// does not exist. Match with errors.As.
+// does not exist. The real NAS answers unknown routes with a bare HTTP 404
+// and an empty body (no envelope), which the client maps to this type.
+// Match with errors.As.
 type NotFoundError struct{ *ugosError }
 
 // Unwrap exposes the embedded base so errors.As matches both NotFoundError
 // and the generic Error.
 func (e *NotFoundError) Unwrap() error { return e.ugosError }
 
-// ValidationError is a UGOS validation error (400, provisional): the
-// request was rejected for invalid input. Match with errors.As.
+// ValidationError is a UGOS validation error (1005 "Parameter error!",
+// captured from the real NAS): the request was rejected for invalid input.
+// Match with errors.As.
 type ValidationError struct{ *ugosError }
 
 // Unwrap exposes the embedded base so errors.As matches both
@@ -82,17 +88,20 @@ type TaskFailedError struct{ *ugosError }
 func (e *TaskFailedError) Unwrap() error { return e.ugosError }
 
 // Retryable reports whether err is worth retrying: a UGOS auth-expired
-// error (1024) or a network-level failure (connection refused, reset,
-// unreachable, timeout). Errors from the client's own requests are
-// *url.Error-wrapped transport failures and are retryable unless the
-// request was explicitly canceled (context.Canceled).
+// error (1024) or a transient network failure — a timeout or a
+// connection-level failure (connection refused, reset, unreachable).
+// Deterministic failures (certificate or pin mismatch, protocol errors,
+// DNS not-found) and explicit cancellation (context.Canceled) are not
+// retryable.
 func Retryable(err error) bool {
 	if isAuthExpired(err) {
 		return true
 	}
+	// The client's own transport failures arrive as *url.Error; classify
+	// the wrapped error, not the wrapper.
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
-		return !errors.Is(urlErr.Err, context.Canceled)
+		err = urlErr.Err
 	}
 	var netErr net.Error
 	if errors.As(err, &netErr) {
@@ -121,9 +130,10 @@ func envelopeError(env envelope) error {
 }
 
 // classifyError maps a UGOS envelope code to its typed error. Codes
-// without a dedicated type return *Error. The not-found, validation, and
-// task-failed codes are the mock's contract, provisional until captured
-// from the real NAS (ADR-0001).
+// without a dedicated type return *Error. It is also used for bare HTTP
+// statuses (the real NAS answers unknown routes with HTTP 404 and no
+// envelope). The task-failed code (5000) is the mock's contract,
+// provisional until captured from the real NAS (ADR-0001).
 func classifyError(code int, msg, debug string) error {
 	e := &ugosError{Code: code, Msg: msg, Debug: debug}
 	switch code {

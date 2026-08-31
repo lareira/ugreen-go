@@ -57,35 +57,42 @@ fail with 1024.
 | 1003 | Bad credentials |
 | 1010 | Token empty |
 | 1024 | Auth expired |
-| 404 | Not found (provisional — mock contract, not yet captured) |
-| 400 | Validation (provisional — mock contract, not yet captured) |
+| 1005 | Parameter error (captured from UGOS Pro 1.17.0.0095) |
+| 404 | Not found — the real NAS answers unknown routes with a **bare HTTP 404 and an empty body** (no envelope), captured from UGOS Pro 1.17.0.0095 |
 | 5000 | Task failed (provisional — mock contract, not yet captured) |
 | 3000 / 3002 / 3037 | VM-family errors |
 
 ## Typed errors
 
-The client maps envelope codes to typed errors, all preserving the raw code
-and matchable with `errors.As` (both the specific type and the generic
-`*client.Error`):
+The client maps envelope codes — and bare HTTP statuses, which the real
+NAS uses for routing failures — to typed errors, all preserving the raw
+code and matchable with `errors.As` (both the specific type and the
+generic `*client.Error`):
 
 | Type | Codes |
 | --- | --- |
 | `*client.AuthError` | 1003, 1010, 1024 |
-| `*client.NotFoundError` | 404 |
-| `*client.ValidationError` | 400 |
-| `*client.TaskFailedError` | 5000 |
+| `*client.NotFoundError` | 404 (HTTP status) |
+| `*client.ValidationError` | 1005 |
+| `*client.TaskFailedError` | 5000 (provisional) |
 | `*client.Error` | any other code |
 
 Every error carries the envelope's `code`, `msg`, and optional `debug`
 field. `client.Retryable(err)` reports whether an error is worth retrying:
-auth expiry (1024) or a network-level failure (connection refused, DNS, TLS
-handshake, timeout); explicit cancellation is not retryable.
+auth expiry (1024) or a transient network failure — timeouts and
+connection-level failures (connection refused, reset, unreachable). DNS
+timeouts are retryable; deterministic failures (certificate or pin
+mismatch, protocol errors, DNS not-found) and explicit cancellation are
+not.
 
 On 1024, `Do`-based operations re-authenticate automatically with the
 credentials from the last `Login` — single-flight, so concurrent requests
 (e.g. Terraform) share one re-login instead of stampeding `/verify/login` —
-and retry the request once. `Login`, `Logout`, and `IsLoggedIn` do not
-re-authenticate: they surface the raw error (or report the session state).
+and retry the request once. The re-login runs detached from the caller's
+context and is bounded by `WithReauthTimeout` (default 30s), so a hung
+login endpoint cannot block the caller that triggered it indefinitely.
+`Login`, `Logout`, and `IsLoggedIn` do not re-authenticate: they surface
+the raw error (or report the session state).
 
 ## Domains
 
