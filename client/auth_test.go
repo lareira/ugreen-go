@@ -209,10 +209,9 @@ func TestRequestWithoutLogin(t *testing.T) {
 	}
 }
 
-func TestSessionExpired(t *testing.T) {
+func TestLogoutExpiredSession(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
-	echoOK(s)
 	c := newTestClient(t, s)
 
 	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
@@ -220,7 +219,9 @@ func TestSessionExpired(t *testing.T) {
 	}
 	s.ExpireSessions()
 
-	err := c.Get(context.Background(), "/test/echo", nil, nil)
+	// Logout does not re-authenticate (issue #6 re-auth is for operations
+	// via Do): an expired session surfaces the raw 1024.
+	err := c.Logout(context.Background())
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)

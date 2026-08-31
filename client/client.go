@@ -30,23 +30,6 @@ const (
 	defaultPort     = "9443"
 )
 
-// Error is a UGOS API error: the envelope's code, msg, and optional debug
-// field. The raw code is preserved so callers can match on specific
-// failures (e.g. 1024 auth expired, 1003 bad credentials).
-type Error struct {
-	Code  int
-	Msg   string
-	Debug string
-}
-
-// Error implements the error interface.
-func (e *Error) Error() string {
-	if e.Debug != "" {
-		return fmt.Sprintf("ugos error %d: %s (debug: %s)", e.Code, e.Msg, e.Debug)
-	}
-	return fmt.Sprintf("ugos error %d: %s", e.Code, e.Msg)
-}
-
 // Client is a UGOS Pro API client: base URL handling, the standard request
 // headers, the response envelope, pagination, and authentication (login,
 // per-request token sealing).
@@ -62,9 +45,16 @@ type Client struct {
 	pinMu sync.Mutex
 	pin   string // hex SHA-256 fingerprint of the pinned cert, "" = unpinned
 
-	authMu  sync.Mutex
-	session *Session       // current login session, nil until Login
-	sealKey *rsa.PublicKey // parsed session public key, used to seal the token
+	authMu   sync.Mutex
+	session  *Session       // current login session, nil until Login
+	sealKey  *rsa.PublicKey // parsed session public key, used to seal the token
+	username string         // last login username, kept for automatic re-auth
+	password string         // last login password, kept for automatic re-auth
+
+	// reauthMu guards the single-flight re-login state (see reauth in
+	// auth.go).
+	reauthMu sync.Mutex
+	flight   *reauthFlight // in-flight re-login, nil when idle
 }
 
 // Option configures a Client.
@@ -240,14 +230,17 @@ func normalizeBaseURL(raw string, complete bool) (string, error) {
 // Do performs a request against the base URL with the standard headers and
 // the session's auth headers, and decodes the response envelope. On success
 // (code 200) the envelope's data is decoded into out, which may be nil. On
-// error the returned error is *Error carrying the envelope's code, msg, and
-// debug.
+// error the returned error is a typed *Error (see errors.go) carrying the
+// envelope's code, msg, and debug.
+//
+// When the session expired (1024), Do re-authenticates automatically with
+// the credentials from the last Login — single-flight, so concurrent
+// requests share one re-login — and retries the request once. If the
+// re-login fails, the returned error is the re-login's error wrapped with
+// the request context.
 func (c *Client) Do(ctx context.Context, method, path string, body any, query url.Values, out any) error {
-	env, _, err := c.do(ctx, method, path, body, query, true)
+	env, err := c.doWithReauth(ctx, method, path, body, query)
 	if err != nil {
-		return err
-	}
-	if err := envelopeError(env); err != nil {
 		return err
 	}
 	if out != nil {
@@ -256,6 +249,32 @@ func (c *Client) Do(ctx context.Context, method, path string, body any, query ur
 		}
 	}
 	return nil
+}
+
+// doWithReauth performs a sealed request, retrying once after an automatic
+// re-login when the session expired (1024). The retry is not repeated: a
+// second 1024 is returned as-is, so a broken re-login cannot loop.
+func (c *Client) doWithReauth(ctx context.Context, method, path string, body any, query url.Values) (envelope, error) {
+	env, _, err := c.do(ctx, method, path, body, query, true)
+	if err != nil {
+		return envelope{}, err
+	}
+	if err := envelopeError(env); err != nil {
+		if !isAuthExpired(err) {
+			return envelope{}, err
+		}
+		if rerr := c.reauth(ctx); rerr != nil {
+			return envelope{}, requestError(method, path, fmt.Errorf("re-auth: %w", rerr))
+		}
+		env, _, err = c.do(ctx, method, path, body, query, true)
+		if err != nil {
+			return envelope{}, err
+		}
+		if err := envelopeError(env); err != nil {
+			return envelope{}, err
+		}
+	}
+	return env, nil
 }
 
 // do performs a request against the base URL with the standard headers and,
@@ -303,14 +322,6 @@ func (c *Client) do(ctx context.Context, method, path string, body any, query ur
 		return envelope{}, nil, requestError(method, u.Path, fmt.Errorf("decode envelope (HTTP %d): %w", resp.StatusCode, err))
 	}
 	return env, resp.Header, nil
-}
-
-// envelopeError returns the *Error for a non-200 envelope code, or nil.
-func envelopeError(env envelope) error {
-	if env.Code == 200 {
-		return nil
-	}
-	return &Error{Code: env.Code, Msg: env.Msg, Debug: env.Debug}
 }
 
 // requestError wraps err with the request context (method and path).

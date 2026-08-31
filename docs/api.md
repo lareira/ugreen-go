@@ -57,7 +57,35 @@ fail with 1024.
 | 1003 | Bad credentials |
 | 1010 | Token empty |
 | 1024 | Auth expired |
+| 404 | Not found (provisional — mock contract, not yet captured) |
+| 400 | Validation (provisional — mock contract, not yet captured) |
+| 5000 | Task failed (provisional — mock contract, not yet captured) |
 | 3000 / 3002 / 3037 | VM-family errors |
+
+## Typed errors
+
+The client maps envelope codes to typed errors, all preserving the raw code
+and matchable with `errors.As` (both the specific type and the generic
+`*client.Error`):
+
+| Type | Codes |
+| --- | --- |
+| `*client.AuthError` | 1003, 1010, 1024 |
+| `*client.NotFoundError` | 404 |
+| `*client.ValidationError` | 400 |
+| `*client.TaskFailedError` | 5000 |
+| `*client.Error` | any other code |
+
+Every error carries the envelope's `code`, `msg`, and optional `debug`
+field. `client.Retryable(err)` reports whether an error is worth retrying:
+auth expiry (1024) or a network-level failure (connection refused, DNS, TLS
+handshake, timeout); explicit cancellation is not retryable.
+
+On 1024, `Do`-based operations re-authenticate automatically with the
+credentials from the last `Login` — single-flight, so concurrent requests
+(e.g. Terraform) share one re-login instead of stampeding `/verify/login` —
+and retry the request once. `Login`, `Logout`, and `IsLoggedIn` do not
+re-authenticate: they surface the raw error (or report the session state).
 
 ## Domains
 

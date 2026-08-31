@@ -9,7 +9,9 @@
 > covered by `client/auth_test.go`. The heartbeat connectivity probe landed
 > with issue #50 and is covered by `client/heartbeat_test.go`. The auth
 > lifecycle — logout and session check — landed with issue #49 and is
-> covered by `client/auth_test.go`.
+> covered by `client/auth_test.go`. Typed errors and automatic single-flight
+> re-auth landed with issue #6 and are covered by `client/errors_test.go`
+> and `client/reauth_test.go`.
 
 ## Single test seam
 
@@ -62,11 +64,17 @@ exception to the single seam: a few cases the client cannot express (raw
 envelope access, custom auth headers) use a local `doRaw` helper against the
 mock directly. Everything else goes through the client.
 
+`client/errors_test.go`'s `TestRetryableNetworkErrors` is a second, narrow
+exception: the mock cannot produce network-level failures (connection
+refused, timeouts), so that test exercises `Retryable` against a real
+closed port and hand-built `net.Error` values. Everything else in the
+client tests goes through the mock.
+
 ## What is tested
 
 | Module | Coverage |
 | --- | --- |
-| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth, task polling land with #6–#7 |
+| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); task polling lands with #7 |
 | Domain packages | per-domain request/response semantics |
 | `cmd/ugreen` | command output against the mock |
 | `cmd/ugreen-mcp` | tool registration and invocation against the mock |

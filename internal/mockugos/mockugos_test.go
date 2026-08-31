@@ -295,18 +295,16 @@ func TestAuthExpired(t *testing.T) {
 		t.Fatalf("wrong security key: code = %d, want %d", env.Code, client.CodeAuthExpired)
 	}
 
-	// An expired session → 1024.
+	// An expired session → 1024. Raw request: the client re-authenticates
+	// automatically on 1024 (issue #6), so the envelope is asserted
+	// directly.
 	s.ExpireSessions()
-	err = c.Get(context.Background(), "/test/echo", nil, nil)
-	if err == nil {
-		t.Fatal("Get: want error, got nil")
-	}
-	var ugosErr *client.Error
-	if !errors.As(err, &ugosErr) {
-		t.Fatalf("error = %T, want *client.Error", err)
-	}
-	if ugosErr.Code != client.CodeAuthExpired {
-		t.Fatalf("expired session: code = %d, want %d", ugosErr.Code, client.CodeAuthExpired)
+	env, _ = doRaw(t, s, http.MethodGet, "/test/echo", nil, map[string]string{
+		"x-ugreen-token":        sealWith(t, sess.PublicKey, sess.Token),
+		"x-ugreen-security-key": sess.TokenID,
+	})
+	if env.Code != client.CodeAuthExpired {
+		t.Fatalf("expired session: code = %d, want %d", env.Code, client.CodeAuthExpired)
 	}
 }
 

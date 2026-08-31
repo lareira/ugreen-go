@@ -51,19 +51,18 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lareira/ugreen-go/client"
 )
 
 // basePath is the API prefix of the real NAS: https://<host>:9443/ugreen/v1/.
 const basePath = "/ugreen/v1/"
 
-// The mock's own codes for unknown routes and wrong methods. The UGOS
-// protocol error codes (1003, 1010, 1024) are the client package's
-// exported constants (client.CodeBadCredentials, client.CodeTokenEmpty,
-// client.CodeAuthExpired).
-const (
-	codeNotFound         = 404
-	codeMethodNotAllowed = 405
-)
+// The mock's own code for wrong methods. The UGOS protocol error codes
+// (1003, 1010, 1024, 404) are the client package's exported constants
+// (client.CodeBadCredentials, client.CodeTokenEmpty,
+// client.CodeAuthExpired, client.CodeNotFound).
+const codeMethodNotAllowed = 405
 
 // Server is an httptest-based mock of the UGOS Pro API.
 type Server struct {
@@ -92,6 +91,9 @@ type Server struct {
 	isLoginErrMsg  string
 	logoutErrCode  int // when != 0, /verify/logout fails with this code
 	logoutErrMsg   string
+
+	loginCount int           // /verify/login requests served
+	loginDelay time.Duration // /verify/login response delay
 }
 
 // session is an issued login session.
@@ -224,6 +226,24 @@ func (s *Server) SetLogoutError(code int, msg string) {
 	s.logoutErrMsg = msg
 }
 
+// LoginCount returns how many /verify/login requests the mock has served.
+// Re-auth tests use it to assert single-flight: N concurrent requests
+// after an expiry must share one re-login.
+func (s *Server) LoginCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loginCount
+}
+
+// SetLoginDelay makes /verify/login take the given time before responding.
+// Re-auth tests use it to keep a re-login in flight while concurrent
+// requests arrive.
+func (s *Server) SetLoginDelay(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loginDelay = d
+}
+
 // Error writes an error envelope with the given UGOS error code and message.
 func (s *Server) Error(w http.ResponseWriter, code int, msg string) {
 	writeEnvelope(w, code, msg, nil, s.elapsed())
@@ -263,7 +283,7 @@ func (s *Server) elapsed() float64 {
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, basePath)
 	if path == r.URL.Path {
-		s.Error(w, codeNotFound, "not found")
+		s.Error(w, client.CodeNotFound, "not found")
 		return
 	}
 	switch path {
@@ -326,7 +346,7 @@ func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request, path string
 		s.handlePaginated(w, r, path)
 		return
 	}
-	s.Error(w, codeNotFound, "not found")
+	s.Error(w, client.CodeNotFound, "not found")
 }
 
 // Task returns the handle of a task created via POST /test/task, or nil if

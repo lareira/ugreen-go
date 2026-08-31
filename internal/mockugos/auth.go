@@ -56,10 +56,19 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 
 // handleLogin serves POST /verify/login: it decrypts the RSA-encrypted
 // password, checks it against the registered users, and issues a session.
+// SetLoginDelay makes the handshake take the given time, for re-auth
+// single-flight tests.
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		s.Error(w, codeMethodNotAllowed, "method not allowed")
 		return
+	}
+	s.mu.Lock()
+	s.loginCount++
+	delay := s.loginDelay
+	s.mu.Unlock()
+	if delay > 0 {
+		time.Sleep(delay)
 	}
 	var req loginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

@@ -13,14 +13,6 @@ import (
 	"net/http"
 )
 
-// UGOS protocol error codes (docs/api.md). Match *Error.Code against these
-// to branch on specific failures (e.g. re-auth on CodeAuthExpired).
-const (
-	CodeBadCredentials = 1003
-	CodeTokenEmpty     = 1010
-	CodeAuthExpired    = 1024
-)
-
 // Session is an issued login session, as returned by Login. PublicKey is the
 // base64 PEM RSA public key from the login response, used to seal the token
 // on every subsequent request.
@@ -115,14 +107,73 @@ func (c *Client) Login(ctx context.Context, username, password string) (*Session
 
 	// 3. Store the session; every request from now on carries the seal. The
 	// stored copy is independent of the returned one, so callers mutating
-	// the returned Session cannot corrupt the client's internal state.
+	// the returned Session cannot corrupt the client's internal state. The
+	// credentials are kept for the automatic re-auth on auth expiry (1024,
+	// see reauth).
 	sess := &Session{Token: out.Token, TokenID: out.TokenID, PublicKey: out.PublicKey, AuthType: out.AuthType}
 	cp := *sess
 	c.authMu.Lock()
 	c.session = &cp
 	c.sealKey = sealKey
+	c.username = username
+	c.password = password
 	c.authMu.Unlock()
 	return sess, nil
+}
+
+// reauthFlight is one in-flight re-login attempt. Waiters read err after
+// done closes; the close happens-before the read, so the result is safe
+// without a lock and is never confused with a later flight's result.
+type reauthFlight struct {
+	done chan struct{}
+	err  error
+}
+
+// reauth re-authenticates with the credentials from the last Login,
+// single-flight: concurrent callers share one login attempt instead of
+// stampeding /verify/login. It returns nil on success, or the login error.
+// A failed attempt is not cached: the next caller starts a fresh flight.
+//
+// The shared login runs with the first caller's context detached
+// (context.WithoutCancel): a caller canceling mid-flight must not kill the
+// re-login the other callers are waiting on.
+func (c *Client) reauth(ctx context.Context) error {
+	c.reauthMu.Lock()
+	if c.flight != nil {
+		f := c.flight
+		c.reauthMu.Unlock()
+		select {
+		case <-f.done:
+			return f.err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	f := &reauthFlight{done: make(chan struct{})}
+	c.flight = f
+	c.reauthMu.Unlock()
+
+	f.err = c.relogin(context.WithoutCancel(ctx))
+	close(f.done)
+
+	c.reauthMu.Lock()
+	c.flight = nil
+	c.reauthMu.Unlock()
+	return f.err
+}
+
+// relogin performs the re-login with the credentials stored by the last
+// Login. It fails when Login was never called: there is nothing to
+// re-authenticate with.
+func (c *Client) relogin(ctx context.Context) error {
+	c.authMu.Lock()
+	username, password := c.username, c.password
+	c.authMu.Unlock()
+	if username == "" {
+		return errors.New("client: re-auth: no credentials, call Login first")
+	}
+	_, err := c.Login(ctx, username, password)
+	return err
 }
 
 // Logout ends the current session: PUT /verify/logout with the sealed
