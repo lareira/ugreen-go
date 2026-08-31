@@ -1,0 +1,39 @@
+name: opencode-review
+
+on:
+    pull_request:
+        types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+    group: opencode-review-${{ github.event.pull_request.number }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+    pull-requests: write
+    issues: read
+
+jobs:
+    review:
+        if: github.event.pull_request.draft == false
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: anomalyco/opencode/github@latest
+              env:
+                  OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              with:
+                  model: opencode-go/deepseek-v4-flash
+                  agent: code-reviewer
+                  use_github_token: true
+                  prompt: |
+                      Review this pull request against the repo's conventions and the issue it references.
+
+                      Spec axis: read the PR description for the issue reference (`closes #N` / `related to #N`); check the diff implements what the issue asks. Flag missing or partial requirements and scope creep.
+
+                      Standards axis: check against AGENTS.md, docs/agents/git.md (conventional-commit PR title, issue reference, closed scope list), and Go idioms (error handling, naming, no panics, context propagation). Skip anything CI already enforces (build, tests, golangci-lint).
+
+                      Output: findings only, each tagged [critical]/[warning]/[info] with file:line and a one-line fix suggestion. End with a 3-line summary: verdict, top issue, count per severity. If nothing worth flagging, say so in one line. Advisory — do not block.

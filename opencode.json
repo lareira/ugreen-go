@@ -1,0 +1,14 @@
+{
+    "$schema": "https://opencode.ai/config.json",
+    "agent": {
+        "code-reviewer": {
+            "description": "Review-only agent for PR reviews. Cannot edit files or run commands.",
+            "prompt": "You are a code reviewer. Review-only: never edit files, never run git commands, never push, never create branches or pull requests.",
+            "tools": {
+                "write": false,
+                "edit": false,
+                "bash": false
+            }
+        }
+    }
+}
