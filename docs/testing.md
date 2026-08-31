@@ -40,7 +40,7 @@ built-in test endpoints are:
 | --- | --- | --- |
 | POST | `/verify/check` | RSA public key handshake (`X-Rsa-Token` header) |
 | POST | `/verify/login` | credential check, issues a session |
-| GET | `/verify/heartbeat` | public connectivity probe (no auth; records request headers, see `HeartbeatHeaders`) |
+| GET | `/verify/heartbeat` | public connectivity probe (no auth; records request headers) |
 | GET | `/test/paginated` | paginated dataset (see `SetPaginatedData`) |
 | POST | `/test/task` | creates an async task |
 | GET | `/test/task/status` | polls a task's status |

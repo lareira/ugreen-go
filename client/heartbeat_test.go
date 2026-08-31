@@ -16,10 +16,14 @@ import (
 )
 
 // assertNoAuthHeaders fails the test if the recorded heartbeat request
-// carried any auth headers.
+// carried any auth headers. It also fails if no heartbeat request was
+// recorded, so the check cannot pass vacuously.
 func assertNoAuthHeaders(t *testing.T, s *mockugos.Server) {
 	t.Helper()
 	hdr := s.HeartbeatHeaders()
+	if hdr == nil {
+		t.Fatal("no heartbeat request recorded")
+	}
 	if got := hdr.Get("x-ugreen-token"); got != "" {
 		t.Errorf("x-ugreen-token header sent on a public request: %q", got)
 	}
