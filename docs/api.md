@@ -7,12 +7,12 @@ with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth captured and verified (S1).** The auth endpoints below were
-> captured from the web UI and verified against a real NAS (UGOS Pro
-> 1.17.0.0095) with the client's login handshake. The rest of the inventory
-> is populated as endpoints are captured and verified; each entry is added
-> together with its delivery slice and its per-domain doc in
-> [docs/domains/](domains/).
+> **Status: auth captured (S1).** The auth endpoints below were captured from
+> the web UI; `/verify/check` and `/verify/login` are additionally verified
+> against a real NAS (UGOS Pro 1.17.0.0095) with the client's login
+> handshake. The rest of the inventory is populated as endpoints are
+> captured and verified; each entry is added together with its delivery
+> slice and its per-domain doc in [docs/domains/](domains/).
 
 ## Auth
 
