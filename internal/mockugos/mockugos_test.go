@@ -1,16 +1,40 @@
 package mockugos_test
 
+// Tests for the mock UGOS server itself. Most behavior is exercised through
+// the client seam (the real client package against the mock), as
+// docs/testing.md prescribes; doRaw exists for the few mock-internal cases
+// the client cannot express (raw envelope access, custom auth headers).
+
 import (
+	"bytes"
+	"context"
 	"crypto/md5"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"io"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 
+	"github.com/lareira/ugreen-go/client"
 	"github.com/lareira/ugreen-go/internal/mockugos"
-	"github.com/lareira/ugreen-go/internal/testclient"
 )
+
+// envelope mirrors the wire contract for raw requests.
+type envelope struct {
+	Code  int             `json:"code"`
+	Msg   string          `json:"msg"`
+	Data  json.RawMessage `json:"data"`
+	Time  float64         `json:"time"`
+	Debug string          `json:"debug,omitempty"`
+}
 
 // echoHandler is a protected test endpoint.
 func echoHandler(s *mockugos.Server) http.HandlerFunc {
@@ -19,9 +43,79 @@ func echoHandler(s *mockugos.Server) http.HandlerFunc {
 	}
 }
 
+// newClient returns a client pointed at the mock with TLS verification
+// skipped (the mock's certificate is self-signed).
+func newClient(t *testing.T, s *mockugos.Server) *client.Client {
+	t.Helper()
+	c, err := client.New("", client.WithBaseURL(s.URL()), client.WithInsecureSkipVerify())
+	if err != nil {
+		t.Fatalf("client.New: %v", err)
+	}
+	return c
+}
+
+// doRaw performs a request with explicit headers and returns the decoded
+// envelope and response headers. It exists for mock-internal tests the
+// client cannot express (raw envelope access, custom auth headers).
+func doRaw(t *testing.T, s *mockugos.Server, method, path string, body any, headers map[string]string) (envelope, http.Header) {
+	t.Helper()
+	var rdr io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatalf("marshal body: %v", err)
+		}
+		rdr = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, s.URL()+strings.TrimPrefix(path, "/"), rdr)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := s.Client().Do(req)
+	if err != nil {
+		t.Fatalf("do request: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var env envelope
+	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
+		t.Fatalf("decode envelope: %v", err)
+	}
+	return env, resp.Header
+}
+
+// sealWith RSA-encrypts plaintext with a base64 PEM public key, as the
+// client does for the login password and the per-request token seal.
+func sealWith(t *testing.T, pubKeyB64, plaintext string) string {
+	t.Helper()
+	der, err := base64.StdEncoding.DecodeString(pubKeyB64)
+	if err != nil {
+		t.Fatalf("decode public key: %v", err)
+	}
+	block, _ := pem.Decode(der)
+	if block == nil {
+		t.Fatal("public key is not PEM")
+	}
+	pub, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		t.Fatalf("parse public key: %v", err)
+	}
+	rsaPub, ok := pub.(*rsa.PublicKey)
+	if !ok {
+		t.Fatalf("public key is %T, want *rsa.PublicKey", pub)
+	}
+	ciphertext, err := rsa.EncryptPKCS1v15(rand.Reader, rsaPub, []byte(plaintext))
+	if err != nil {
+		t.Fatalf("rsa encrypt: %v", err)
+	}
+	return base64.StdEncoding.EncodeToString(ciphertext)
+}
+
 func TestEnvelopeShape(t *testing.T) {
 	s := mockugos.New(t)
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodPost, "/verify/check", map[string]any{"username": "admin"}, nil))
+	env, _ := doRaw(t, s, http.MethodPost, "/verify/check", map[string]any{"username": "admin"}, nil)
 	if env.Code != 200 {
 		t.Errorf("code = %d, want 200", env.Code)
 	}
@@ -41,67 +135,66 @@ func TestLoginHandshake(t *testing.T) {
 	s.SetUser("admin", "hunter2")
 
 	// /verify/check returns the RSA public key in the X-Rsa-Token header.
-	pubKey := testclient.Check(t, s)
-
-	// /verify/login accepts an RSA-PKCS1v1.5-encrypted password and issues
-	// a session.
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodPost, "/verify/login", map[string]any{
-		"username":  "admin",
-		"password":  testclient.RSAEncrypt(t, pubKey, "hunter2"),
-		"keepalive": false,
-		"otp":       true,
-		"is_simple": true,
-	}, nil))
+	env, hdr := doRaw(t, s, http.MethodPost, "/verify/check", map[string]any{"username": "admin"}, nil)
 	if env.Code != 200 {
-		t.Fatalf("login: code = %d, msg %q", env.Code, env.Msg)
+		t.Fatalf("check: code = %d, want 200", env.Code)
 	}
-	var data struct {
-		Token     string `json:"token"`
-		TokenID   string `json:"token_id"`
-		PublicKey string `json:"public_key"`
-		AuthType  string `json:"auth_type"`
+	pubKey := hdr.Get("X-Rsa-Token")
+	if pubKey == "" {
+		t.Fatal("missing X-Rsa-Token header")
 	}
-	if err := json.Unmarshal(env.Data, &data); err != nil {
-		t.Fatalf("decode login data: %v", err)
+
+	// The client performs the full handshake — key fetch, RSA-encrypted
+	// password, session issue.
+	sess, err := newClient(t, s).Login(context.Background(), "admin", "hunter2")
+	if err != nil {
+		t.Fatalf("Login: %v", err)
 	}
-	if data.Token == "" {
+	if sess.Token == "" {
 		t.Error("token empty")
 	}
 	// The spec (docs/api.md) pins token_id as the 32-hex MD5 of the token.
-	sum := md5.Sum([]byte(data.Token))
-	if want := hex.EncodeToString(sum[:]); data.TokenID != want {
-		t.Errorf("token_id = %q, want md5 hex of token (%q)", data.TokenID, want)
+	sum := md5.Sum([]byte(sess.Token))
+	if want := hex.EncodeToString(sum[:]); sess.TokenID != want {
+		t.Errorf("token_id = %q, want md5 hex of token (%q)", sess.TokenID, want)
 	}
-	if data.PublicKey != pubKey {
+	if sess.PublicKey != pubKey {
 		t.Error("public_key differs from the X-Rsa-Token header")
 	}
-	if data.AuthType != "header" {
-		t.Errorf("auth_type = %q, want header", data.AuthType)
+	if sess.AuthType != "header" {
+		t.Errorf("auth_type = %q, want header", sess.AuthType)
 	}
 }
 
 func TestLoginBadCredentials(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
-	pubKey := testclient.Check(t, s)
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodPost, "/verify/login", map[string]any{
-		"username":  "admin",
-		"password":  testclient.RSAEncrypt(t, pubKey, "wrong-password"),
-		"keepalive": false,
-		"otp":       true,
-		"is_simple": true,
-	}, nil))
-	if env.Code != 1003 {
-		t.Fatalf("code = %d, want 1003 (bad credentials)", env.Code)
+	_, err := newClient(t, s).Login(context.Background(), "admin", "wrong-password")
+	if err == nil {
+		t.Fatal("Login: want error, got nil")
+	}
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != 1003 {
+		t.Fatalf("code = %d, want 1003 (bad credentials)", ugosErr.Code)
 	}
 }
 
 func TestTokenEmpty(t *testing.T) {
 	s := mockugos.New(t)
 	s.Handle("/test/echo", echoHandler(s))
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/echo", nil, nil))
-	if env.Code != 1010 {
-		t.Fatalf("code = %d, want 1010 (token empty)", env.Code)
+	err := newClient(t, s).Get(context.Background(), "/test/echo", nil, nil)
+	if err == nil {
+		t.Fatal("Get: want error, got nil")
+	}
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != 1010 {
+		t.Fatalf("code = %d, want 1010 (token empty)", ugosErr.Code)
 	}
 }
 
@@ -109,32 +202,42 @@ func TestAuthExpired(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
 	s.Handle("/test/echo", echoHandler(s))
-	pubKey := testclient.Check(t, s)
 
 	// A token that does not unseal → 1024.
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/echo", nil, map[string]string{
+	env, _ := doRaw(t, s, http.MethodGet, "/test/echo", nil, map[string]string{
 		"x-ugreen-token":        base64.StdEncoding.EncodeToString([]byte("garbage")),
 		"x-ugreen-security-key": "00000000000000000000000000000000",
-	}))
+	})
 	if env.Code != 1024 {
 		t.Fatalf("unsealable token: code = %d, want 1024", env.Code)
 	}
 
 	// A valid session with the wrong security key → 1024.
-	sess := testclient.Login(t, s, "admin", "hunter2")
-	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/echo", nil, map[string]string{
-		"x-ugreen-token":        testclient.RSAEncrypt(t, pubKey, sess.Token),
+	c := newClient(t, s)
+	sess, err := c.Login(context.Background(), "admin", "hunter2")
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	env, _ = doRaw(t, s, http.MethodGet, "/test/echo", nil, map[string]string{
+		"x-ugreen-token":        sealWith(t, sess.PublicKey, sess.Token),
 		"x-ugreen-security-key": "00000000000000000000000000000000",
-	}))
+	})
 	if env.Code != 1024 {
 		t.Fatalf("wrong security key: code = %d, want 1024", env.Code)
 	}
 
 	// An expired session → 1024.
 	s.ExpireSessions()
-	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/echo", nil, testclient.AuthHeaders(t, s, sess)))
-	if env.Code != 1024 {
-		t.Fatalf("expired session: code = %d, want 1024", env.Code)
+	err = c.Get(context.Background(), "/test/echo", nil, nil)
+	if err == nil {
+		t.Fatal("Get: want error, got nil")
+	}
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != 1024 {
+		t.Fatalf("expired session: code = %d, want 1024", ugosErr.Code)
 	}
 }
 
@@ -142,10 +245,12 @@ func TestAuthenticatedRequest(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
 	s.Handle("/test/echo", echoHandler(s))
-	sess := testclient.Login(t, s, "admin", "hunter2")
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/echo", nil, testclient.AuthHeaders(t, s, sess)))
-	if env.Code != 200 {
-		t.Fatalf("code = %d, want 200 (msg %q)", env.Code, env.Msg)
+	c := newClient(t, s)
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+		t.Fatalf("Get: %v", err)
 	}
 }
 
@@ -155,34 +260,39 @@ func TestErrorDebug(t *testing.T) {
 	s.Handle("/test/debug", func(w http.ResponseWriter, r *http.Request) {
 		s.ErrorDebug(w, 1003, "bad credentials", "detail from the server")
 	})
-	sess := testclient.Login(t, s, "admin", "hunter2")
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/debug", nil, testclient.AuthHeaders(t, s, sess)))
-	if env.Code != 1003 {
-		t.Fatalf("code = %d, want 1003", env.Code)
+	c := newClient(t, s)
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
 	}
-	if env.Debug != "detail from the server" {
-		t.Errorf("debug = %q, want detail from the server", env.Debug)
+	err := c.Get(context.Background(), "/test/debug", nil, nil)
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != 1003 {
+		t.Fatalf("code = %d, want 1003", ugosErr.Code)
+	}
+	if ugosErr.Debug != "detail from the server" {
+		t.Errorf("debug = %q, want detail from the server", ugosErr.Debug)
 	}
 }
 
 func TestPagination(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
-	sess := testclient.Login(t, s, "admin", "hunter2")
-	h := testclient.AuthHeaders(t, s, sess)
 	s.SetPaginatedData("/test/paginated", []any{"a", "b", "c", "d", "e"})
+	c := newClient(t, s)
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
 
 	// page 1, page_size 2 → first two items, total 5.
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/paginated?page=1&page_size=2", nil, h))
-	if env.Code != 200 {
-		t.Fatalf("code = %d, want 200", env.Code)
-	}
 	var data struct {
 		List  []string `json:"list"`
 		Total int      `json:"total"`
 	}
-	if err := json.Unmarshal(env.Data, &data); err != nil {
-		t.Fatalf("decode paginated data: %v", err)
+	if err := c.Get(context.Background(), "/test/paginated", url.Values{"page": {"1"}, "page_size": {"2"}}, &data); err != nil {
+		t.Fatalf("Get: %v", err)
 	}
 	if data.Total != 5 {
 		t.Errorf("total = %d, want 5", data.Total)
@@ -192,18 +302,16 @@ func TestPagination(t *testing.T) {
 	}
 
 	// page 3, page_size 2 → the last item.
-	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/paginated?page=3&page_size=2", nil, h))
-	if err := json.Unmarshal(env.Data, &data); err != nil {
-		t.Fatalf("decode paginated data: %v", err)
+	if err := c.Get(context.Background(), "/test/paginated", url.Values{"page": {"3"}, "page_size": {"2"}}, &data); err != nil {
+		t.Fatalf("Get: %v", err)
 	}
 	if len(data.List) != 1 || data.List[0] != "e" {
 		t.Errorf("list = %v, want [e]", data.List)
 	}
 
 	// Out-of-range page → empty list, total unchanged.
-	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/paginated?page=99&page_size=2", nil, h))
-	if err := json.Unmarshal(env.Data, &data); err != nil {
-		t.Fatalf("decode paginated data: %v", err)
+	if err := c.Get(context.Background(), "/test/paginated", url.Values{"page": {"99"}, "page_size": {"2"}}, &data); err != nil {
+		t.Fatalf("Get: %v", err)
 	}
 	if len(data.List) != 0 {
 		t.Errorf("list = %v, want empty", data.List)
@@ -213,9 +321,8 @@ func TestPagination(t *testing.T) {
 	}
 
 	// No params → page 1, page_size 20 → everything.
-	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/paginated", nil, h))
-	if err := json.Unmarshal(env.Data, &data); err != nil {
-		t.Fatalf("decode paginated data: %v", err)
+	if err := c.Get(context.Background(), "/test/paginated", nil, &data); err != nil {
+		t.Fatalf("Get: %v", err)
 	}
 	if len(data.List) != 5 {
 		t.Errorf("list = %v, want all 5 items", data.List)
@@ -225,32 +332,30 @@ func TestPagination(t *testing.T) {
 func TestPaginationOverflow(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
-	sess := testclient.Login(t, s, "admin", "hunter2")
-	h := testclient.AuthHeaders(t, s, sess)
 	s.SetPaginatedData("/test/paginated", []any{"a", "b"})
+	c := newClient(t, s)
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
 
 	// Extreme page/page_size values must not overflow into a panic; they
 	// are just out-of-range pages → empty list, total unchanged.
-	for _, q := range []string{
-		"page=9223372036854775807&page_size=9223372036854775807", // (page-1)*page_size wraps negative
-		"page=2&page_size=9223372036854775807",                   // start+page_size wraps negative
+	for _, q := range []url.Values{
+		{"page": {"9223372036854775807"}, "page_size": {"9223372036854775807"}}, // (page-1)*page_size wraps negative
+		{"page": {"2"}, "page_size": {"9223372036854775807"}},                   // start+page_size wraps negative
 	} {
-		env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/paginated?"+q, nil, h))
-		if env.Code != 200 {
-			t.Fatalf("%s: code = %d, want 200", q, env.Code)
-		}
 		var data struct {
 			List  []string `json:"list"`
 			Total int      `json:"total"`
 		}
-		if err := json.Unmarshal(env.Data, &data); err != nil {
-			t.Fatalf("%s: decode paginated data: %v", q, err)
+		if err := c.Get(context.Background(), "/test/paginated", q, &data); err != nil {
+			t.Fatalf("%v: Get: %v", q, err)
 		}
 		if len(data.List) != 0 {
-			t.Errorf("%s: list = %v, want empty", q, data.List)
+			t.Errorf("%v: list = %v, want empty", q, data.List)
 		}
 		if data.Total != 2 {
-			t.Errorf("%s: total = %d, want 2", q, data.Total)
+			t.Errorf("%v: total = %d, want 2", q, data.Total)
 		}
 	}
 }
@@ -258,33 +363,30 @@ func TestPaginationOverflow(t *testing.T) {
 func TestAsyncTasks(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
-	sess := testclient.Login(t, s, "admin", "hunter2")
-	h := testclient.AuthHeaders(t, s, sess)
+	c := newClient(t, s)
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
 
 	// Creating a task returns its id.
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodPost, "/test/task", map[string]any{"name": "reindex"}, h))
-	if env.Code != 200 {
-		t.Fatalf("create: code = %d, want 200", env.Code)
-	}
 	var created struct {
 		TaskID string `json:"task_id"`
 	}
-	if err := json.Unmarshal(env.Data, &created); err != nil {
-		t.Fatalf("decode task data: %v", err)
+	if err := c.Post(context.Background(), "/test/task", map[string]any{"name": "reindex"}, &created); err != nil {
+		t.Fatalf("create: %v", err)
 	}
 	if created.TaskID == "" {
 		t.Fatal("task_id empty")
 	}
 
 	// A fresh task is running.
-	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/task/status?task_id="+created.TaskID, nil, h))
 	var status struct {
 		TaskID   string `json:"task_id"`
 		Status   string `json:"status"`
 		Progress int    `json:"progress"`
 	}
-	if err := json.Unmarshal(env.Data, &status); err != nil {
-		t.Fatalf("decode task status: %v", err)
+	if err := c.Get(context.Background(), "/test/task/status", url.Values{"task_id": {created.TaskID}}, &status); err != nil {
+		t.Fatalf("status: %v", err)
 	}
 	if status.TaskID != created.TaskID {
 		t.Errorf("task_id = %q, want %q", status.TaskID, created.TaskID)
@@ -299,15 +401,14 @@ func TestAsyncTasks(t *testing.T) {
 		t.Fatalf("task %q not found", created.TaskID)
 	}
 	task.Complete(map[string]any{"done": true})
-	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/task/status?task_id="+created.TaskID, nil, h))
 	var done struct {
 		TaskID   string          `json:"task_id"`
 		Status   string          `json:"status"`
 		Progress int             `json:"progress"`
 		Result   json.RawMessage `json:"result"`
 	}
-	if err := json.Unmarshal(env.Data, &done); err != nil {
-		t.Fatalf("decode task status: %v", err)
+	if err := c.Get(context.Background(), "/test/task/status", url.Values{"task_id": {created.TaskID}}, &done); err != nil {
+		t.Fatalf("status: %v", err)
 	}
 	if done.Status != "success" {
 		t.Errorf("status = %q, want success", done.Status)
@@ -326,18 +427,16 @@ func TestAsyncTasks(t *testing.T) {
 	}
 
 	// Failing a task surfaces failure and the message.
-	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodPost, "/test/task", nil, h))
-	if err := json.Unmarshal(env.Data, &created); err != nil {
-		t.Fatalf("decode task data: %v", err)
+	if err := c.Post(context.Background(), "/test/task", nil, &created); err != nil {
+		t.Fatalf("create: %v", err)
 	}
 	s.Task(created.TaskID).Fail("disk full")
-	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/task/status?task_id="+created.TaskID, nil, h))
 	var failed struct {
 		Status string `json:"status"`
 		Msg    string `json:"msg"`
 	}
-	if err := json.Unmarshal(env.Data, &failed); err != nil {
-		t.Fatalf("decode task status: %v", err)
+	if err := c.Get(context.Background(), "/test/task/status", url.Values{"task_id": {created.TaskID}}, &failed); err != nil {
+		t.Fatalf("status: %v", err)
 	}
 	if failed.Status != "failed" {
 		t.Errorf("status = %q, want failed", failed.Status)
@@ -347,9 +446,16 @@ func TestAsyncTasks(t *testing.T) {
 	}
 
 	// Unknown task → 404.
-	env = testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/task/status?task_id=nope", nil, h))
-	if env.Code != 404 {
-		t.Errorf("unknown task: code = %d, want 404", env.Code)
+	err := c.Get(context.Background(), "/test/task/status", url.Values{"task_id": {"nope"}}, nil)
+	if err == nil {
+		t.Fatal("Get: want error, got nil")
+	}
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != 404 {
+		t.Errorf("unknown task: code = %d, want 404", ugosErr.Code)
 	}
 }
 
@@ -360,9 +466,8 @@ func TestPublicRoutes(t *testing.T) {
 	})
 
 	// No auth headers needed: the route is reachable without a session.
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/public", nil, nil))
-	if env.Code != 200 {
-		t.Fatalf("code = %d, want 200 (msg %q)", env.Code, env.Msg)
+	if err := newClient(t, s).Get(context.Background(), "/test/public", nil, nil); err != nil {
+		t.Fatalf("Get: %v", err)
 	}
 }
 
@@ -371,16 +476,12 @@ func TestPublicPaginatedData(t *testing.T) {
 	s.SetPublicPaginatedData("/test/public-paginated", []any{"a", "b", "c"})
 
 	// No auth headers needed; page / page_size slicing works as usual.
-	env := testclient.DecodeEnvelope(t, testclient.DoJSON(t, s, http.MethodGet, "/test/public-paginated?page=2&page_size=2", nil, nil))
-	if env.Code != 200 {
-		t.Fatalf("code = %d, want 200", env.Code)
-	}
 	var data struct {
 		List  []string `json:"list"`
 		Total int      `json:"total"`
 	}
-	if err := json.Unmarshal(env.Data, &data); err != nil {
-		t.Fatalf("decode paginated data: %v", err)
+	if err := newClient(t, s).Get(context.Background(), "/test/public-paginated", url.Values{"page": {"2"}, "page_size": {"2"}}, &data); err != nil {
+		t.Fatalf("Get: %v", err)
 	}
 	if data.Total != 3 {
 		t.Errorf("total = %d, want 3", data.Total)

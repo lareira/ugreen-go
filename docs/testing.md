@@ -1,11 +1,12 @@
 # Testing
 
-> **Status: transport landed (S1 in progress).** The mock UGOS server in
+> **Status: auth landed (S1 in progress).** The mock UGOS server in
 > `internal/mockugos` is in place and exercised end-to-end by
 > `client/mock_test.go`. The client package's transport — base URL, standard
 > headers, envelope parsing, TLS options, pagination — landed with issue #4
-> and is covered by `client/transport_test.go`. Auth (login, token sealing)
-> lands with issue #5.
+> and is covered by `client/transport_test.go`. Auth — the RSA login
+> handshake and per-request token sealing — landed with issue #5 and is
+> covered by `client/auth_test.go`.
 
 ## Single test seam
 
@@ -42,17 +43,22 @@ built-in test endpoints are:
 | GET | `/test/task/status` | polls a task's status |
 
 Tests register additional endpoints with `Handle` (auth required) or
-`HandlePublic` (no auth — for transport tests that run before the client has
-auth, issue #4) and respond with `Success` or `Error`. The paginated and
-task response shapes are the mock's contract, provisional until the real
-shapes are captured and verified (S1+). See the package docs for the full
-API.
+`HandlePublic` (no auth — for transport tests that don't need a session,
+such as TLS and header tests) and respond with `Success` or `Error`. The
+paginated and task response shapes are the mock's contract, provisional
+until the real shapes are captured and verified (S1+). See the package docs
+for the full API.
+
+The mock's own tests (`internal/mockugos/mockugos_test.go`) are the one
+exception to the single seam: a few cases the client cannot express (raw
+envelope access, custom auth headers) use a local `doRaw` helper against the
+mock directly. Everything else goes through the client.
 
 ## What is tested
 
 | Module | Coverage |
 | --- | --- |
-| `client` | transport, envelope, pagination, TLS (issue #4); auth, errors, re-auth, task polling land with #5–#7 |
+| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth, task polling land with #6–#7 |
 | Domain packages | per-domain request/response semantics |
 | `cmd/ugreen` | command output against the mock |
 | `cmd/ugreen-mcp` | tool registration and invocation against the mock |

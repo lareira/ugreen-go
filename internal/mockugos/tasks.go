@@ -57,7 +57,7 @@ func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	t := &Task{s: s, id: id, status: taskRunning}
 	s.tasks[id] = t
 	s.mu.Unlock()
-	writeEnvelope(w, 200, "success", map[string]any{"task_id": id})
+	writeEnvelope(w, 200, "success", map[string]any{"task_id": id}, s.elapsed())
 }
 
 // handleTaskStatus serves GET /test/task/status?task_id=...: it returns
@@ -88,5 +88,5 @@ func (s *Server) handleTaskStatus(w http.ResponseWriter, r *http.Request) {
 		data["msg"] = t.errMsg
 	}
 	s.mu.Unlock()
-	writeEnvelope(w, 200, "success", data)
+	writeEnvelope(w, 200, "success", data, s.elapsed())
 }

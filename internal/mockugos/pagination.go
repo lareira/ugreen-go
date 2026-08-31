@@ -63,7 +63,7 @@ func (s *Server) handlePaginated(w http.ResponseWriter, r *http.Request, path st
 	writeEnvelope(w, 200, "success", map[string]any{
 		"list":  items[start:end],
 		"total": total,
-	})
+	}, s.elapsed())
 }
 
 // parsePagination reads the page / page_size query params, defaulting to
