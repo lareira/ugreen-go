@@ -64,8 +64,8 @@ func TestLoginBadCredentials(t *testing.T) {
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
 	}
-	if ugosErr.Code != 1003 {
-		t.Errorf("Code = %d, want 1003 (bad credentials)", ugosErr.Code)
+	if ugosErr.Code != client.CodeBadCredentials {
+		t.Errorf("Code = %d, want %d (bad credentials)", ugosErr.Code, client.CodeBadCredentials)
 	}
 }
 
@@ -121,8 +121,8 @@ func TestFailedLoginWithoutSession(t *testing.T) {
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
 	}
-	if ugosErr.Code != 1010 {
-		t.Errorf("Code = %d, want 1010 (token empty)", ugosErr.Code)
+	if ugosErr.Code != client.CodeTokenEmpty {
+		t.Errorf("Code = %d, want %d (token empty)", ugosErr.Code, client.CodeTokenEmpty)
 	}
 }
 
@@ -204,8 +204,8 @@ func TestRequestWithoutLogin(t *testing.T) {
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
 	}
-	if ugosErr.Code != 1010 {
-		t.Errorf("Code = %d, want 1010 (token empty)", ugosErr.Code)
+	if ugosErr.Code != client.CodeTokenEmpty {
+		t.Errorf("Code = %d, want %d (token empty)", ugosErr.Code, client.CodeTokenEmpty)
 	}
 }
 
@@ -225,8 +225,8 @@ func TestSessionExpired(t *testing.T) {
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
 	}
-	if ugosErr.Code != 1024 {
-		t.Errorf("Code = %d, want 1024 (auth expired)", ugosErr.Code)
+	if ugosErr.Code != client.CodeAuthExpired {
+		t.Errorf("Code = %d, want %d (auth expired)", ugosErr.Code, client.CodeAuthExpired)
 	}
 }
 
@@ -280,8 +280,8 @@ func TestLogout(t *testing.T) {
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
 	}
-	if ugosErr.Code != 1010 {
-		t.Errorf("Code = %d, want 1010 (token empty)", ugosErr.Code)
+	if ugosErr.Code != client.CodeTokenEmpty {
+		t.Errorf("Code = %d, want %d (token empty)", ugosErr.Code, client.CodeTokenEmpty)
 	}
 }
 
@@ -294,8 +294,8 @@ func TestLogoutWithoutSession(t *testing.T) {
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
 	}
-	if ugosErr.Code != 1010 {
-		t.Errorf("Code = %d, want 1010 (token empty)", ugosErr.Code)
+	if ugosErr.Code != client.CodeTokenEmpty {
+		t.Errorf("Code = %d, want %d (token empty)", ugosErr.Code, client.CodeTokenEmpty)
 	}
 }
 
@@ -343,6 +343,7 @@ func TestIsLoggedIn(t *testing.T) {
 func TestIsLoggedInExpired(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
+	echoOK(s)
 	c := newTestClient(t, s)
 
 	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
@@ -355,6 +356,16 @@ func TestIsLoggedInExpired(t *testing.T) {
 	}
 	if ok {
 		t.Error("IsLoggedIn = true, want false for an expired session")
+	}
+	// The expired session is dropped: the next request goes out unsealed
+	// and the mock rejects it with 1010 (token empty).
+	err = c.Get(context.Background(), "/test/echo", nil, nil)
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != client.CodeTokenEmpty {
+		t.Errorf("Code = %d, want %d (token empty)", ugosErr.Code, client.CodeTokenEmpty)
 	}
 }
 

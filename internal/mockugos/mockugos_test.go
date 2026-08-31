@@ -177,8 +177,8 @@ func TestLoginBadCredentials(t *testing.T) {
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
 	}
-	if ugosErr.Code != 1003 {
-		t.Fatalf("code = %d, want 1003 (bad credentials)", ugosErr.Code)
+	if ugosErr.Code != client.CodeBadCredentials {
+		t.Fatalf("code = %d, want %d (bad credentials)", ugosErr.Code, client.CodeBadCredentials)
 	}
 }
 
@@ -193,8 +193,8 @@ func TestTokenEmpty(t *testing.T) {
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
 	}
-	if ugosErr.Code != 1010 {
-		t.Fatalf("code = %d, want 1010 (token empty)", ugosErr.Code)
+	if ugosErr.Code != client.CodeTokenEmpty {
+		t.Fatalf("code = %d, want %d (token empty)", ugosErr.Code, client.CodeTokenEmpty)
 	}
 }
 
@@ -251,8 +251,8 @@ func TestLogoutRevokesSession(t *testing.T) {
 	// The revoked token is rejected afterwards, as on the real NAS (1024
 	// auth expired).
 	env, _ = doRaw(t, s, http.MethodGet, "/verify/is_login", nil, auth)
-	if env.Code != 1024 {
-		t.Fatalf("is_login after logout: code = %d, want 1024 (auth expired)", env.Code)
+	if env.Code != client.CodeAuthExpired {
+		t.Fatalf("is_login after logout: code = %d, want %d (auth expired)", env.Code, client.CodeAuthExpired)
 	}
 }
 
@@ -262,8 +262,8 @@ func TestLogoutErrorRequiresAuth(t *testing.T) {
 	// Auth semantics win over the failure knob: without a session the
 	// request is rejected with 1010, not the knob's error.
 	env, _ := doRaw(t, s, http.MethodPut, "/verify/logout", nil, nil)
-	if env.Code != 1010 {
-		t.Fatalf("code = %d, want 1010 (token empty)", env.Code)
+	if env.Code != client.CodeTokenEmpty {
+		t.Fatalf("code = %d, want %d (token empty)", env.Code, client.CodeTokenEmpty)
 	}
 }
 
@@ -277,8 +277,8 @@ func TestAuthExpired(t *testing.T) {
 		"x-ugreen-token":        base64.StdEncoding.EncodeToString([]byte("garbage")),
 		"x-ugreen-security-key": "00000000000000000000000000000000",
 	})
-	if env.Code != 1024 {
-		t.Fatalf("unsealable token: code = %d, want 1024", env.Code)
+	if env.Code != client.CodeAuthExpired {
+		t.Fatalf("unsealable token: code = %d, want %d", env.Code, client.CodeAuthExpired)
 	}
 
 	// A valid session with the wrong security key → 1024.
@@ -291,8 +291,8 @@ func TestAuthExpired(t *testing.T) {
 		"x-ugreen-token":        sealWith(t, sess.PublicKey, sess.Token),
 		"x-ugreen-security-key": "00000000000000000000000000000000",
 	})
-	if env.Code != 1024 {
-		t.Fatalf("wrong security key: code = %d, want 1024", env.Code)
+	if env.Code != client.CodeAuthExpired {
+		t.Fatalf("wrong security key: code = %d, want %d", env.Code, client.CodeAuthExpired)
 	}
 
 	// An expired session → 1024.
@@ -305,8 +305,8 @@ func TestAuthExpired(t *testing.T) {
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
 	}
-	if ugosErr.Code != 1024 {
-		t.Fatalf("expired session: code = %d, want 1024", ugosErr.Code)
+	if ugosErr.Code != client.CodeAuthExpired {
+		t.Fatalf("expired session: code = %d, want %d", ugosErr.Code, client.CodeAuthExpired)
 	}
 }
 
@@ -327,7 +327,7 @@ func TestErrorDebug(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
 	s.Handle("/test/debug", func(w http.ResponseWriter, r *http.Request) {
-		s.ErrorDebug(w, 1003, "bad credentials", "detail from the server")
+		s.ErrorDebug(w, client.CodeBadCredentials, "bad credentials", "detail from the server")
 	})
 	c := newClient(t, s)
 	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
@@ -338,8 +338,8 @@ func TestErrorDebug(t *testing.T) {
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
 	}
-	if ugosErr.Code != 1003 {
-		t.Fatalf("code = %d, want 1003", ugosErr.Code)
+	if ugosErr.Code != client.CodeBadCredentials {
+		t.Fatalf("code = %d, want %d", ugosErr.Code, client.CodeBadCredentials)
 	}
 	if ugosErr.Debug != "detail from the server" {
 		t.Errorf("debug = %q, want detail from the server", ugosErr.Debug)

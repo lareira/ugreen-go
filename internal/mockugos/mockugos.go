@@ -56,12 +56,11 @@ import (
 // basePath is the API prefix of the real NAS: https://<host>:9443/ugreen/v1/.
 const basePath = "/ugreen/v1/"
 
-// UGOS error codes from the wire contract (docs/api.md). The 404/405 codes
-// are the mock's own for unknown routes and wrong methods.
+// The mock's own codes for unknown routes and wrong methods. The UGOS
+// protocol error codes (1003, 1010, 1024) are the client package's
+// exported constants (client.CodeBadCredentials, client.CodeTokenEmpty,
+// client.CodeAuthExpired).
 const (
-	codeBadCredentials   = 1003
-	codeTokenEmpty       = 1010
-	codeAuthExpired      = 1024
 	codeNotFound         = 404
 	codeMethodNotAllowed = 405
 )

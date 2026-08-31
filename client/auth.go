@@ -13,10 +13,12 @@ import (
 	"net/http"
 )
 
-// UGOS error codes the auth lifecycle matches on (docs/api.md).
+// UGOS protocol error codes (docs/api.md). Match *Error.Code against these
+// to branch on specific failures (e.g. re-auth on CodeAuthExpired).
 const (
-	codeTokenEmpty  = 1010
-	codeAuthExpired = 1024
+	CodeBadCredentials = 1003
+	CodeTokenEmpty     = 1010
+	CodeAuthExpired    = 1024
 )
 
 // Session is an issued login session, as returned by Login. PublicKey is the
@@ -150,9 +152,11 @@ func (c *Client) Logout(ctx context.Context) error {
 // /verify/is_login with the sealed token. It returns true for a valid
 // session, and false with a nil error when the session is missing (1010
 // token empty) or no longer valid (1024 auth expired) — the two states
-// that mean "not logged in". Any other envelope error is returned as
-// *Error. The response's profile data (wallpaper, avatar, ...) is
-// ignored; only the envelope code matters.
+// that mean "not logged in". An expired session is dropped: the client
+// stops sealing with the revoked token, so the next request goes out
+// unsealed. Any other envelope error is returned as *Error. The response's
+// profile data (wallpaper, avatar, ...) is ignored; only the envelope code
+// matters.
 func (c *Client) IsLoggedIn(ctx context.Context) (bool, error) {
 	env, _, err := c.do(ctx, http.MethodGet, "/verify/is_login", nil, nil, true)
 	if err != nil {
@@ -161,7 +165,15 @@ func (c *Client) IsLoggedIn(ctx context.Context) (bool, error) {
 	switch env.Code {
 	case 200:
 		return true, nil
-	case codeTokenEmpty, codeAuthExpired:
+	case CodeTokenEmpty:
+		return false, nil
+	case CodeAuthExpired:
+		// The session is dead server-side; drop it so the client does not
+		// keep sealing with a revoked token.
+		c.authMu.Lock()
+		c.session = nil
+		c.sealKey = nil
+		c.authMu.Unlock()
 		return false, nil
 	}
 	return false, envelopeError(env)

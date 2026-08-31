@@ -11,6 +11,8 @@ import (
 	"encoding/pem"
 	"net/http"
 	"time"
+
+	"github.com/lareira/ugreen-go/client"
 )
 
 // loginRequest is the body of POST /verify/login, as captured from the web
@@ -61,19 +63,19 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	var req loginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		s.Error(w, codeBadCredentials, "bad credentials")
+		s.Error(w, client.CodeBadCredentials, "bad credentials")
 		return
 	}
 	password, err := s.rsaDecrypt(req.Password)
 	if err != nil {
-		s.Error(w, codeBadCredentials, "bad credentials")
+		s.Error(w, client.CodeBadCredentials, "bad credentials")
 		return
 	}
 	s.mu.Lock()
 	want, ok := s.users[req.Username]
 	s.mu.Unlock()
 	if !ok || password != want {
-		s.Error(w, codeBadCredentials, "bad credentials")
+		s.Error(w, client.CodeBadCredentials, "bad credentials")
 		return
 	}
 	token := randomHex(16)
@@ -157,7 +159,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*session, bool) {
 	sealed := r.Header.Get("x-ugreen-token")
 	if sealed == "" {
-		s.Error(w, codeTokenEmpty, "token empty")
+		s.Error(w, client.CodeTokenEmpty, "token empty")
 		return nil, false
 	}
 	// The token is sealed exactly like the login password: base64 of an
@@ -167,22 +169,22 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*session, 
 		// The real NAS's code for an unsealable token is unverified; 1024
 		// is the pragmatic choice because it triggers client re-login.
 		// Provisional until captured.
-		s.Error(w, codeAuthExpired, "auth expired")
+		s.Error(w, client.CodeAuthExpired, "auth expired")
 		return nil, false
 	}
 	s.mu.Lock()
 	sess, ok := s.sessions[token]
 	s.mu.Unlock()
 	if !ok {
-		s.Error(w, codeAuthExpired, "auth expired")
+		s.Error(w, client.CodeAuthExpired, "auth expired")
 		return nil, false
 	}
 	if r.Header.Get("x-ugreen-security-key") != sess.tokenID {
-		s.Error(w, codeAuthExpired, "auth expired")
+		s.Error(w, client.CodeAuthExpired, "auth expired")
 		return nil, false
 	}
 	if time.Now().After(sess.expires) {
-		s.Error(w, codeAuthExpired, "auth expired")
+		s.Error(w, client.CodeAuthExpired, "auth expired")
 		return nil, false
 	}
 	return sess, true
