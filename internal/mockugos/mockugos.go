@@ -56,14 +56,11 @@ import (
 // basePath is the API prefix of the real NAS: https://<host>:9443/ugreen/v1/.
 const basePath = "/ugreen/v1/"
 
-// The mock's own codes for unknown routes and wrong methods. The UGOS
-// protocol error codes (1003, 1010, 1024) are the client package's
-// exported constants (client.CodeBadCredentials, client.CodeTokenEmpty,
-// client.CodeAuthExpired).
-const (
-	codeNotFound         = 404
-	codeMethodNotAllowed = 405
-)
+// The mock's own code for wrong methods. The UGOS protocol error codes
+// (1003, 1010, 1024, 404) are the client package's exported constants
+// (client.CodeBadCredentials, client.CodeTokenEmpty,
+// client.CodeAuthExpired, client.CodeNotFound).
+const codeMethodNotAllowed = 405
 
 // Server is an httptest-based mock of the UGOS Pro API.
 type Server struct {
@@ -92,6 +89,12 @@ type Server struct {
 	isLoginErrMsg  string
 	logoutErrCode  int // when != 0, /verify/logout fails with this code
 	logoutErrMsg   string
+
+	loginCount int             // /verify/login requests served
+	loginDelay time.Duration   // /verify/login response delay
+	loginBlock <-chan struct{} // when != nil, /verify/login waits on it before responding
+
+	authExpiredCount int // requests rejected with 1024
 }
 
 // session is an issued login session.
@@ -224,9 +227,55 @@ func (s *Server) SetLogoutError(code int, msg string) {
 	s.logoutErrMsg = msg
 }
 
+// LoginCount returns how many /verify/login requests the mock has served.
+// Re-auth tests use it to assert single-flight: N concurrent requests
+// after an expiry must share one re-login.
+func (s *Server) LoginCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loginCount
+}
+
+// AuthExpiredCount returns how many requests were rejected with 1024 (auth
+// expired). Re-auth single-flight tests use it to wait until every
+// concurrent request has hit the expired session before releasing the
+// held re-login.
+func (s *Server) AuthExpiredCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.authExpiredCount
+}
+
+// SetLoginDelay makes /verify/login take the given time before responding.
+// Re-auth tests use it to keep a re-login in flight while concurrent
+// requests arrive.
+func (s *Server) SetLoginDelay(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loginDelay = d
+}
+
+// SetLoginBlock makes /verify/login wait on the given channel before
+// responding. Re-auth single-flight tests use it to hold a re-login in
+// flight deterministically — no timing window — and release it by closing
+// the channel.
+func (s *Server) SetLoginBlock(block <-chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loginBlock = block
+}
+
 // Error writes an error envelope with the given UGOS error code and message.
 func (s *Server) Error(w http.ResponseWriter, code int, msg string) {
 	writeEnvelope(w, code, msg, nil, s.elapsed())
+}
+
+// ErrorWithStatus writes an error envelope with the given HTTP status,
+// code, and message. The real NAS normally answers HTTP 200 with the code
+// in the envelope; this exists for the client's defensive handling of HTTP
+// error statuses that still carry an envelope (e.g. HTTP 400 + code 1005).
+func (s *Server) ErrorWithStatus(w http.ResponseWriter, httpStatus, code int, msg string) {
+	writeEnvelopeStatus(w, httpStatus, code, msg, nil, "", s.elapsed())
 }
 
 // ErrorDebug writes an error envelope with the given UGOS error code,
@@ -259,11 +308,13 @@ func (s *Server) elapsed() float64 {
 }
 
 // serveHTTP routes requests. Paths must carry the /ugreen/v1/ prefix, as the
-// real NAS requires.
+// real NAS requires. Unknown paths answer with a bare HTTP 404 and an empty
+// body, mirroring the real NAS (captured from UGOS Pro 1.17.0.0095): the
+// envelope is not used for routing failures.
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, basePath)
 	if path == r.URL.Path {
-		s.Error(w, codeNotFound, "not found")
+		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	switch path {
@@ -310,7 +361,9 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRoute dispatches to a registered handler, a paginated dataset, or
-// 404. All routes except the verify endpoints require a valid session.
+// a bare HTTP 404 (mirroring the real NAS, which answers unknown routes
+// with HTTP 404 and no envelope). All routes except the verify endpoints
+// require a valid session.
 func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request, path string) {
 	s.mu.Lock()
 	h, ok := s.routes[path]
@@ -326,7 +379,7 @@ func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request, path string
 		s.handlePaginated(w, r, path)
 		return
 	}
-	s.Error(w, codeNotFound, "not found")
+	w.WriteHeader(http.StatusNotFound)
 }
 
 // Task returns the handle of a task created via POST /test/task, or nil if

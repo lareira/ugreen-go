@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Version is the SDK version, sent as the client-version request header.
@@ -24,28 +25,12 @@ const Version = "0.1.0"
 // value captured from the web UI; the others are the SDK's own identifiers
 // and can be overridden with options.
 const (
-	defaultClientID = "ugreen-go"
-	defaultUAgent   = "PC/WEB"
-	defaultLanguage = "en-US"
-	defaultPort     = "9443"
+	defaultClientID      = "ugreen-go"
+	defaultUAgent        = "PC/WEB"
+	defaultLanguage      = "en-US"
+	defaultPort          = "9443"
+	defaultReauthTimeout = 30 * time.Second
 )
-
-// Error is a UGOS API error: the envelope's code, msg, and optional debug
-// field. The raw code is preserved so callers can match on specific
-// failures (e.g. 1024 auth expired, 1003 bad credentials).
-type Error struct {
-	Code  int
-	Msg   string
-	Debug string
-}
-
-// Error implements the error interface.
-func (e *Error) Error() string {
-	if e.Debug != "" {
-		return fmt.Sprintf("ugos error %d: %s (debug: %s)", e.Code, e.Msg, e.Debug)
-	}
-	return fmt.Sprintf("ugos error %d: %s", e.Code, e.Msg)
-}
 
 // Client is a UGOS Pro API client: base URL handling, the standard request
 // headers, the response envelope, pagination, and authentication (login,
@@ -62,9 +47,17 @@ type Client struct {
 	pinMu sync.Mutex
 	pin   string // hex SHA-256 fingerprint of the pinned cert, "" = unpinned
 
-	authMu  sync.Mutex
-	session *Session       // current login session, nil until Login
-	sealKey *rsa.PublicKey // parsed session public key, used to seal the token
+	authMu   sync.Mutex
+	session  *Session       // current login session, nil until Login
+	sealKey  *rsa.PublicKey // parsed session public key, used to seal the token
+	username string         // last login username, kept for automatic re-auth
+	password string         // last login password, kept for automatic re-auth
+
+	// reauthMu guards the single-flight re-login state (see reauth in
+	// auth.go).
+	reauthMu      sync.Mutex
+	flight        *reauthFlight // in-flight re-login, nil when idle
+	reauthTimeout time.Duration // bound for the automatic re-login
 }
 
 // Option configures a Client.
@@ -79,6 +72,7 @@ type options struct {
 	clientVersion      string
 	ugAgent            string
 	language           string
+	reauthTimeout      time.Duration
 }
 
 // WithBaseURL sets the base URL verbatim (scheme, host, port, and path).
@@ -141,6 +135,15 @@ func WithLanguage(lang string) Option {
 	return func(o *options) { o.language = lang }
 }
 
+// WithReauthTimeout bounds the automatic re-login on auth expiry (1024,
+// see reauth in auth.go). The re-login runs detached from the caller's
+// context, so without a bound a hung login endpoint would block the caller
+// that triggered it indefinitely. The default is 30s; values <= 0 fall
+// back to the default.
+func WithReauthTimeout(d time.Duration) Option {
+	return func(o *options) { o.reauthTimeout = d }
+}
+
 // New returns a client for the given host, e.g. "192.168.20.20" or
 // "https://nas.local:9443". The base URL is https://<host>:9443/ugreen/v1/.
 func New(host string, opts ...Option) (*Client, error) {
@@ -172,6 +175,10 @@ func New(host string, opts ...Option) (*Client, error) {
 		ugAgent:       o.ugAgent,
 		language:      o.language,
 		pin:           o.pin,
+		reauthTimeout: o.reauthTimeout,
+	}
+	if c.reauthTimeout <= 0 {
+		c.reauthTimeout = defaultReauthTimeout
 	}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if o.insecureSkipVerify || o.pinEnabled {
@@ -240,14 +247,17 @@ func normalizeBaseURL(raw string, complete bool) (string, error) {
 // Do performs a request against the base URL with the standard headers and
 // the session's auth headers, and decodes the response envelope. On success
 // (code 200) the envelope's data is decoded into out, which may be nil. On
-// error the returned error is *Error carrying the envelope's code, msg, and
-// debug.
+// error the returned error is a typed *Error (see errors.go) carrying the
+// envelope's code, msg, and debug.
+//
+// When the session expired (1024), Do re-authenticates automatically with
+// the credentials from the last Login — single-flight, so concurrent
+// requests share one re-login — and retries the request once. If the
+// re-login fails, the returned error is the re-login's error wrapped with
+// the request context.
 func (c *Client) Do(ctx context.Context, method, path string, body any, query url.Values, out any) error {
-	env, _, err := c.do(ctx, method, path, body, query, true)
+	env, err := c.doWithReauth(ctx, method, path, body, query)
 	if err != nil {
-		return err
-	}
-	if err := envelopeError(env); err != nil {
 		return err
 	}
 	if out != nil {
@@ -256,6 +266,32 @@ func (c *Client) Do(ctx context.Context, method, path string, body any, query ur
 		}
 	}
 	return nil
+}
+
+// doWithReauth performs a sealed request, retrying once after an automatic
+// re-login when the session expired (1024). The retry is not repeated: a
+// second 1024 is returned as-is, so a broken re-login cannot loop.
+func (c *Client) doWithReauth(ctx context.Context, method, path string, body any, query url.Values) (envelope, error) {
+	env, _, err := c.do(ctx, method, path, body, query, true)
+	if err != nil {
+		return envelope{}, err
+	}
+	if err := envelopeError(env); err != nil {
+		if !isAuthExpired(err) {
+			return envelope{}, err
+		}
+		if rerr := c.reauth(ctx); rerr != nil {
+			return envelope{}, requestError(method, path, fmt.Errorf("re-auth: %w", rerr))
+		}
+		env, _, err = c.do(ctx, method, path, body, query, true)
+		if err != nil {
+			return envelope{}, err
+		}
+		if err := envelopeError(env); err != nil {
+			return envelope{}, err
+		}
+	}
+	return env, nil
 }
 
 // do performs a request against the base URL with the standard headers and,
@@ -298,19 +334,24 @@ func (c *Client) do(ctx context.Context, method, path string, body any, query ur
 		return envelope{}, nil, requestError(method, u.Path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		// The real NAS answers unknown routes with a bare HTTP 404 and an
+		// empty body — no envelope (captured from UGOS Pro 1.17.0.0095).
+		// Other errors may pair an HTTP error status with an error
+		// envelope (e.g. HTTP 400 + code 1005), so parse the body first
+		// and fall back to the bare status when there is no envelope.
+		if env, err := decodeEnvelope(resp.Body); err == nil && env.Code != 0 {
+			if e := envelopeError(env); e != nil {
+				return envelope{}, nil, requestError(method, u.Path, e)
+			}
+		}
+		return envelope{}, nil, requestError(method, u.Path, classifyError(resp.StatusCode, http.StatusText(resp.StatusCode), ""))
+	}
 	env, err := decodeEnvelope(resp.Body)
 	if err != nil {
 		return envelope{}, nil, requestError(method, u.Path, fmt.Errorf("decode envelope (HTTP %d): %w", resp.StatusCode, err))
 	}
 	return env, resp.Header, nil
-}
-
-// envelopeError returns the *Error for a non-200 envelope code, or nil.
-func envelopeError(env envelope) error {
-	if env.Code == 200 {
-		return nil
-	}
-	return &Error{Code: env.Code, Msg: env.Msg, Debug: env.Debug}
 }
 
 // requestError wraps err with the request context (method and path).

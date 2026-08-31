@@ -23,12 +23,18 @@ type envelope struct {
 // writeEnvelope writes an envelope with the given code, message, data, and
 // elapsed time in seconds.
 func writeEnvelope(w http.ResponseWriter, code int, msg string, data any, elapsed float64) {
-	writeEnvelopeDebug(w, code, msg, data, "", elapsed)
+	writeEnvelopeStatus(w, http.StatusOK, code, msg, data, "", elapsed)
 }
 
 // writeEnvelopeDebug writes an envelope with the given code, message, data,
 // debug field, and elapsed time in seconds.
 func writeEnvelopeDebug(w http.ResponseWriter, code int, msg string, data any, debug string, elapsed float64) {
+	writeEnvelopeStatus(w, http.StatusOK, code, msg, data, debug, elapsed)
+}
+
+// writeEnvelopeStatus writes an envelope with the given HTTP status, code,
+// message, data, debug field, and elapsed time in seconds.
+func writeEnvelopeStatus(w http.ResponseWriter, httpStatus, code int, msg string, data any, debug string, elapsed float64) {
 	var raw json.RawMessage
 	if data != nil {
 		b, err := json.Marshal(data)
@@ -40,6 +46,6 @@ func writeEnvelopeDebug(w http.ResponseWriter, code int, msg string, data any, d
 	}
 	env := envelope{Code: code, Msg: msg, Data: raw, Time: elapsed, Debug: debug}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(httpStatus)
 	_ = json.NewEncoder(w).Encode(env)
 }

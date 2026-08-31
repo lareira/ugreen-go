@@ -3,6 +3,8 @@ package mockugos
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/lareira/ugreen-go/client"
 )
 
 // Task statuses.
@@ -73,7 +75,7 @@ func (s *Server) handleTaskStatus(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.tasks[id]
 	if !ok {
 		s.mu.Unlock()
-		s.Error(w, codeNotFound, "task not found")
+		s.Error(w, client.CodeNotFound, "task not found")
 		return
 	}
 	data := map[string]any{

@@ -209,10 +209,9 @@ func TestRequestWithoutLogin(t *testing.T) {
 	}
 }
 
-func TestSessionExpired(t *testing.T) {
+func TestLogoutExpiredSession(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
-	echoOK(s)
 	c := newTestClient(t, s)
 
 	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
@@ -220,7 +219,9 @@ func TestSessionExpired(t *testing.T) {
 	}
 	s.ExpireSessions()
 
-	err := c.Get(context.Background(), "/test/echo", nil, nil)
+	// Logout does not re-authenticate (issue #6 re-auth is for operations
+	// via Do): an expired session surfaces the raw 1024.
+	err := c.Logout(context.Background())
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
@@ -357,15 +358,13 @@ func TestIsLoggedInExpired(t *testing.T) {
 	if ok {
 		t.Error("IsLoggedIn = true, want false for an expired session")
 	}
-	// The expired session is dropped: the next request goes out unsealed
-	// and the mock rejects it with 1010 (token empty).
-	err = c.Get(context.Background(), "/test/echo", nil, nil)
-	var ugosErr *client.Error
-	if !errors.As(err, &ugosErr) {
-		t.Fatalf("error = %T, want *client.Error", err)
+	// The expired session is kept: the next request re-seals with the
+	// revoked token, hits 1024, and recovers via the automatic re-auth.
+	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+		t.Fatalf("Get after IsLoggedIn: %v", err)
 	}
-	if ugosErr.Code != client.CodeTokenEmpty {
-		t.Errorf("Code = %d, want %d (token empty)", ugosErr.Code, client.CodeTokenEmpty)
+	if got := s.LoginCount(); got != 2 {
+		t.Errorf("LoginCount = %d, want 2 (initial + one re-login)", got)
 	}
 }
 

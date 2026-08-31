@@ -71,13 +71,24 @@ func TestMockErrorCodes(t *testing.T) {
 		}
 	}
 
-	// 1024: expired session.
+	// 1024: expired session. The client re-authenticates automatically
+	// (issue #6), so the operation succeeds; the raw 1024 surfaces via
+	// Logout, which does not re-authenticate.
 	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
 		t.Fatalf("Login: %v", err)
 	}
 	s.ExpireSessions()
-	if err := c.Get(context.Background(), "/test/echo", nil, nil); err == nil {
-		t.Fatal("Get: want error, got nil")
+	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+		t.Fatalf("Get after expiry: %v", err)
+	}
+	// Three logins total: the failed 1003 attempt, the successful login,
+	// and the automatic re-login.
+	if got := s.LoginCount(); got != 3 {
+		t.Errorf("LoginCount = %d, want 3 (failed attempt + login + re-login)", got)
+	}
+	s.ExpireSessions()
+	if err := c.Logout(context.Background()); err == nil {
+		t.Fatal("Logout: want error, got nil")
 	} else {
 		var ugosErr *client.Error
 		if !errors.As(err, &ugosErr) || ugosErr.Code != client.CodeAuthExpired {
