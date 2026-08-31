@@ -14,7 +14,7 @@
 //     an RSA-PKCS1v1.5-encrypted password and returns {token, token_id,
 //     public_key, auth_type: "header"};
 //   - x-ugreen-token / x-ugreen-security-key header validation on every
-//     endpoint except the two verify routes;
+//     endpoint except the verify routes;
 //   - error codes 1003 (bad credentials), 1010 (token empty), 1024 (auth
 //     expired);
 //   - pagination via page / page_size query params;
@@ -25,6 +25,7 @@
 //
 //	POST /verify/check       RSA public key handshake
 //	POST /verify/login       credential check, issues a session
+//	GET  /verify/heartbeat   public connectivity probe (no auth)
 //	GET  /test/paginated     paginated dataset (see SetPaginatedData)
 //	POST /test/task          creates an async task
 //	GET  /test/task/status   polls a task's status
@@ -81,6 +82,10 @@ type Server struct {
 	publicDatasets map[string][]json.RawMessage
 	tasks          map[string]*Task
 	taskSeq        int
+
+	heartbeatHdr     http.Header // headers of the last /verify/heartbeat request
+	heartbeatErrCode int         // when != 0, /verify/heartbeat fails with this code
+	heartbeatErrMsg  string
 }
 
 // session is an issued login session.
@@ -176,6 +181,24 @@ func (s *Server) HandlePublic(path string, h http.HandlerFunc) {
 	s.publicRoutes[strings.TrimPrefix(path, "/")] = h
 }
 
+// HeartbeatHeaders returns the request headers of the last
+// /verify/heartbeat request, for tests asserting the probe carries no auth
+// headers. Returns nil if no heartbeat request was made.
+func (s *Server) HeartbeatHeaders() http.Header {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.heartbeatHdr.Clone()
+}
+
+// SetHeartbeatError makes /verify/heartbeat fail with the given UGOS error
+// code and message. Pass code 0 to restore success.
+func (s *Server) SetHeartbeatError(code int, msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.heartbeatErrCode = code
+	s.heartbeatErrMsg = msg
+}
+
 // Error writes an error envelope with the given UGOS error code and message.
 func (s *Server) Error(w http.ResponseWriter, code int, msg string) {
 	writeEnvelope(w, code, msg, nil, s.elapsed())
@@ -213,6 +236,9 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "verify/login":
 		s.handleLogin(w, r)
+		return
+	case "verify/heartbeat":
+		s.handleHeartbeat(w, r)
 		return
 	}
 	s.mu.Lock()

@@ -1,12 +1,13 @@
 # Testing
 
-> **Status: auth landed (S1 in progress).** The mock UGOS server in
+> **Status: auth + heartbeat landed (S1 in progress).** The mock UGOS server in
 > `internal/mockugos` is in place and exercised end-to-end by
 > `client/mock_test.go`. The client package's transport — base URL, standard
 > headers, envelope parsing, TLS options, pagination — landed with issue #4
 > and is covered by `client/transport_test.go`. Auth — the RSA login
 > handshake and per-request token sealing — landed with issue #5 and is
-> covered by `client/auth_test.go`.
+> covered by `client/auth_test.go`. The heartbeat connectivity probe landed
+> with issue #50 and is covered by `client/heartbeat_test.go`.
 
 ## Single test seam
 
@@ -19,6 +20,7 @@ the real API semantics:
 - the `{code, msg, data, time}` response envelope;
 - `x-ugreen-token` / `x-ugreen-security-key` header validation;
 - the RSA login handshake (`/verify/check` → `/verify/login`);
+- the public heartbeat probe (`/verify/heartbeat`, no auth);
 - error codes (1003 bad credentials, 1024 auth expired, 1010 token empty);
 - pagination (`page` / `page_size`);
 - async task endpoints.
@@ -38,6 +40,7 @@ built-in test endpoints are:
 | --- | --- | --- |
 | POST | `/verify/check` | RSA public key handshake (`X-Rsa-Token` header) |
 | POST | `/verify/login` | credential check, issues a session |
+| GET | `/verify/heartbeat` | public connectivity probe (no auth; records request headers, see `HeartbeatHeaders`) |
 | GET | `/test/paginated` | paginated dataset (see `SetPaginatedData`) |
 | POST | `/test/task` | creates an async task |
 | GET | `/test/task/status` | polls a task's status |

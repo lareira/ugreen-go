@@ -198,6 +198,16 @@ func TestTokenEmpty(t *testing.T) {
 	}
 }
 
+func TestHeartbeatMethodNotAllowed(t *testing.T) {
+	s := mockugos.New(t)
+	// The probe is GET-only; the client cannot express the wrong method, so
+	// this is asserted raw.
+	env, _ := doRaw(t, s, http.MethodPost, "/verify/heartbeat", nil, nil)
+	if env.Code != 405 {
+		t.Fatalf("code = %d, want 405 (method not allowed)", env.Code)
+	}
+}
+
 func TestAuthExpired(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")

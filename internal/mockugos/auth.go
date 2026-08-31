@@ -31,6 +31,28 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())
 }
 
+// handleHeartbeat serves GET /verify/heartbeat, the one public (no-auth)
+// endpoint of the API: it answers "is the NAS reachable?" before any login.
+// The response data is empty; clients only check the envelope code. The
+// request headers are recorded (see HeartbeatHeaders) so tests can assert
+// the probe goes out without auth headers. SetHeartbeatError makes the
+// probe fail with a UGOS error envelope.
+func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		s.Error(w, codeMethodNotAllowed, "method not allowed")
+		return
+	}
+	s.mu.Lock()
+	s.heartbeatHdr = r.Header.Clone()
+	code, msg := s.heartbeatErrCode, s.heartbeatErrMsg
+	s.mu.Unlock()
+	if code != 0 {
+		s.Error(w, code, msg)
+		return
+	}
+	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())
+}
+
 // handleLogin serves POST /verify/login: it decrypts the RSA-encrypted
 // password, checks it against the registered users, and issues a session.
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
