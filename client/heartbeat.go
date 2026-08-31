@@ -5,8 +5,8 @@ import (
 	"net/http"
 )
 
-// Heartbeat probes the NAS with GET /verify/heartbeat, the one public
-// (no-auth) endpoint of the API (docs/api.md). It answers "is the NAS
+// Heartbeat probes the NAS with GET /verify/heartbeat, the no-auth
+// connectivity endpoint of the API (docs/api.md). It answers "is the NAS
 // reachable?" before any login, for CLI/MCP connectivity diagnostics.
 //
 // The request carries no auth headers and needs no prior Login: a nil

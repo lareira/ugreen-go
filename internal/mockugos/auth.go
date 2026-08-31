@@ -31,7 +31,7 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())
 }
 
-// handleHeartbeat serves GET /verify/heartbeat, the one public (no-auth)
+// handleHeartbeat serves GET /verify/heartbeat, the no-auth connectivity
 // endpoint of the API: it answers "is the NAS reachable?" before any login.
 // The response data is empty; clients only check the envelope code. The
 // request headers are recorded (see HeartbeatHeaders) so tests can assert
