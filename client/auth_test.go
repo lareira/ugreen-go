@@ -86,6 +86,25 @@ func TestLoginUnsupportedAuthType(t *testing.T) {
 	}
 }
 
+func TestLoginReturnsIndependentSession(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	echoOK(s)
+	c := newTestClient(t, s)
+
+	sess, err := c.Login(context.Background(), "admin", "hunter2")
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	// Mutating the returned session must not corrupt the client's internal
+	// copy: the next request still seals with the real token and token_id.
+	sess.Token = ""
+	sess.TokenID = ""
+	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+		t.Fatalf("Get after mutating returned session: %v", err)
+	}
+}
+
 func TestFailedLoginWithoutSession(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")

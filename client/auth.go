@@ -105,10 +105,13 @@ func (c *Client) Login(ctx context.Context, username, password string) (*Session
 		return nil, fmt.Errorf("client: login: parse session public key: %w", err)
 	}
 
-	// 3. Store the session; every request from now on carries the seal.
+	// 3. Store the session; every request from now on carries the seal. The
+	// stored copy is independent of the returned one, so callers mutating
+	// the returned Session cannot corrupt the client's internal state.
 	sess := &Session{Token: out.Token, TokenID: out.TokenID, PublicKey: out.PublicKey, AuthType: out.AuthType}
+	cp := *sess
 	c.authMu.Lock()
-	c.session = sess
+	c.session = &cp
 	c.sealKey = sealKey
 	c.authMu.Unlock()
 	return sess, nil
