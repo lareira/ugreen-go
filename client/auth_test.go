@@ -260,3 +260,135 @@ func TestRelogin(t *testing.T) {
 		t.Errorf("security-key = %v, want [%q]", keys, second.TokenID)
 	}
 }
+
+func TestLogout(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	echoOK(s)
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if err := c.Logout(context.Background()); err != nil {
+		t.Fatalf("Logout: %v", err)
+	}
+	// The session is cleared: the next request goes out unsealed and the
+	// mock rejects it with 1010 (token empty).
+	err := c.Get(context.Background(), "/test/echo", nil, nil)
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != 1010 {
+		t.Errorf("Code = %d, want 1010 (token empty)", ugosErr.Code)
+	}
+}
+
+func TestLogoutWithoutSession(t *testing.T) {
+	s := mockugos.New(t)
+	c := newTestClient(t, s)
+
+	err := c.Logout(context.Background())
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != 1010 {
+		t.Errorf("Code = %d, want 1010 (token empty)", ugosErr.Code)
+	}
+}
+
+func TestLogoutFailureKeepsSession(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	echoOK(s)
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	s.SetLogoutError(500, "internal error")
+	err := c.Logout(context.Background())
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != 500 {
+		t.Errorf("Code = %d, want 500", ugosErr.Code)
+	}
+	// A failed logout must not destroy the working session.
+	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+		t.Fatalf("Get after failed logout: %v", err)
+	}
+}
+
+func TestIsLoggedIn(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	ok, err := c.IsLoggedIn(context.Background())
+	if err != nil {
+		t.Fatalf("IsLoggedIn: %v", err)
+	}
+	if !ok {
+		t.Error("IsLoggedIn = false, want true for a valid session")
+	}
+}
+
+func TestIsLoggedInExpired(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	s.ExpireSessions()
+	ok, err := c.IsLoggedIn(context.Background())
+	if err != nil {
+		t.Fatalf("IsLoggedIn: %v", err)
+	}
+	if ok {
+		t.Error("IsLoggedIn = true, want false for an expired session")
+	}
+}
+
+func TestIsLoggedInWithoutSession(t *testing.T) {
+	s := mockugos.New(t)
+	c := newTestClient(t, s)
+
+	ok, err := c.IsLoggedIn(context.Background())
+	if err != nil {
+		t.Fatalf("IsLoggedIn: %v", err)
+	}
+	if ok {
+		t.Error("IsLoggedIn = true, want false without a session")
+	}
+}
+
+func TestIsLoggedInError(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	s.SetIsLoginError(500, "internal error")
+	_, err := c.IsLoggedIn(context.Background())
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("error = %T, want *client.Error", err)
+	}
+	if ugosErr.Code != 500 {
+		t.Errorf("Code = %d, want 500", ugosErr.Code)
+	}
+	if ugosErr.Msg != "internal error" {
+		t.Errorf("Msg = %q, want internal error", ugosErr.Msg)
+	}
+}

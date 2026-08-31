@@ -26,6 +26,8 @@
 //	POST /verify/check       RSA public key handshake
 //	POST /verify/login       credential check, issues a session
 //	GET  /verify/heartbeat   public connectivity probe (no auth)
+//	GET  /verify/is_login    session check (auth required)
+//	PUT  /verify/logout      ends the session (auth required)
 //	GET  /test/paginated     paginated dataset (see SetPaginatedData)
 //	POST /test/task          creates an async task
 //	GET  /test/task/status   polls a task's status
@@ -86,6 +88,11 @@ type Server struct {
 	heartbeatHdr     http.Header // headers of the last /verify/heartbeat request
 	heartbeatErrCode int         // when != 0, /verify/heartbeat fails with this code
 	heartbeatErrMsg  string
+
+	isLoginErrCode int // when != 0, /verify/is_login fails with this code
+	isLoginErrMsg  string
+	logoutErrCode  int // when != 0, /verify/logout fails with this code
+	logoutErrMsg   string
 }
 
 // session is an issued login session.
@@ -199,6 +206,25 @@ func (s *Server) SetHeartbeatError(code int, msg string) {
 	s.heartbeatErrMsg = msg
 }
 
+// SetIsLoginError makes /verify/is_login fail with the given UGOS error
+// code and message. Pass code 0 to restore success.
+func (s *Server) SetIsLoginError(code int, msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.isLoginErrCode = code
+	s.isLoginErrMsg = msg
+}
+
+// SetLogoutError makes /verify/logout fail with the given UGOS error code
+// and message without revoking the session. Pass code 0 to restore
+// success.
+func (s *Server) SetLogoutError(code int, msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.logoutErrCode = code
+	s.logoutErrMsg = msg
+}
+
 // Error writes an error envelope with the given UGOS error code and message.
 func (s *Server) Error(w http.ResponseWriter, code int, msg string) {
 	writeEnvelope(w, code, msg, nil, s.elapsed())
@@ -214,6 +240,17 @@ func (s *Server) ErrorDebug(w http.ResponseWriter, code int, msg, debug string) 
 // data. Handlers registered with Handle use it to respond.
 func (s *Server) Success(w http.ResponseWriter, data any) {
 	writeEnvelope(w, 200, "success", data, s.elapsed())
+}
+
+// failIfSet writes the error envelope when a failure knob is set (code !=
+// 0) and reports whether it did. The failure knobs (SetHeartbeatError,
+// SetIsLoginError, SetLogoutError) share this shape.
+func (s *Server) failIfSet(w http.ResponseWriter, code int, msg string) bool {
+	if code == 0 {
+		return false
+	}
+	s.Error(w, code, msg)
+	return true
 }
 
 // elapsed returns the seconds since the server started, the mock's stand-in
@@ -239,6 +276,12 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "verify/heartbeat":
 		s.handleHeartbeat(w, r)
+		return
+	case "verify/is_login":
+		s.handleIsLogin(w, r)
+		return
+	case "verify/logout":
+		s.handleLogout(w, r)
 		return
 	}
 	s.mu.Lock()

@@ -13,6 +13,12 @@ import (
 	"net/http"
 )
 
+// UGOS error codes the auth lifecycle matches on (docs/api.md).
+const (
+	codeTokenEmpty  = 1010
+	codeAuthExpired = 1024
+)
+
 // Session is an issued login session, as returned by Login. PublicKey is the
 // base64 PEM RSA public key from the login response, used to seal the token
 // on every subsequent request.
@@ -115,6 +121,50 @@ func (c *Client) Login(ctx context.Context, username, password string) (*Session
 	c.sealKey = sealKey
 	c.authMu.Unlock()
 	return sess, nil
+}
+
+// Logout ends the current session: PUT /verify/logout with the sealed
+// token, then clears the client's session state (token, token_id, seal
+// key). After a successful logout every request goes out unsealed and the
+// server rejects it with 1010 (token empty) until the next Login.
+//
+// A failed logout (e.g. the session already expired, code 1024) returns
+// *Error and keeps the session, so the caller can decide whether to retry
+// or re-login. Logout without a session returns 1010 (token empty).
+func (c *Client) Logout(ctx context.Context) error {
+	env, _, err := c.do(ctx, http.MethodPut, "/verify/logout", nil, nil, true)
+	if err != nil {
+		return err
+	}
+	if err := envelopeError(env); err != nil {
+		return err
+	}
+	c.authMu.Lock()
+	c.session = nil
+	c.sealKey = nil
+	c.authMu.Unlock()
+	return nil
+}
+
+// IsLoggedIn reports whether the current session is still valid, via GET
+// /verify/is_login with the sealed token. It returns true for a valid
+// session, and false with a nil error when the session is missing (1010
+// token empty) or no longer valid (1024 auth expired) — the two states
+// that mean "not logged in". Any other envelope error is returned as
+// *Error. The response's profile data (wallpaper, avatar, ...) is
+// ignored; only the envelope code matters.
+func (c *Client) IsLoggedIn(ctx context.Context) (bool, error) {
+	env, _, err := c.do(ctx, http.MethodGet, "/verify/is_login", nil, nil, true)
+	if err != nil {
+		return false, err
+	}
+	switch env.Code {
+	case 200:
+		return true, nil
+	case codeTokenEmpty, codeAuthExpired:
+		return false, nil
+	}
+	return false, envelopeError(env)
 }
 
 // sealRequest applies the session's auth headers to req: x-ugreen-token is

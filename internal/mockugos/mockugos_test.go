@@ -208,6 +208,65 @@ func TestHeartbeatMethodNotAllowed(t *testing.T) {
 	}
 }
 
+func TestIsLoginMethodNotAllowed(t *testing.T) {
+	s := mockugos.New(t)
+	// The session check is GET-only; the client cannot express the wrong
+	// method, so this is asserted raw.
+	env, _ := doRaw(t, s, http.MethodPost, "/verify/is_login", nil, nil)
+	if env.Code != 405 {
+		t.Fatalf("code = %d, want 405 (method not allowed)", env.Code)
+	}
+}
+
+func TestLogoutMethodNotAllowed(t *testing.T) {
+	s := mockugos.New(t)
+	// Logout is PUT-only; the client cannot express the wrong method, so
+	// this is asserted raw.
+	env, _ := doRaw(t, s, http.MethodGet, "/verify/logout", nil, nil)
+	if env.Code != 405 {
+		t.Fatalf("code = %d, want 405 (method not allowed)", env.Code)
+	}
+}
+
+func TestLogoutRevokesSession(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newClient(t, s)
+	sess, err := c.Login(context.Background(), "admin", "hunter2")
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	sealed := sealWith(t, sess.PublicKey, sess.Token)
+	auth := map[string]string{
+		"x-ugreen-token":        sealed,
+		"x-ugreen-security-key": sess.TokenID,
+	}
+
+	// Logout via the raw seam with the sealed token.
+	env, _ := doRaw(t, s, http.MethodPut, "/verify/logout", nil, auth)
+	if env.Code != 200 {
+		t.Fatalf("logout: code = %d, want 200", env.Code)
+	}
+
+	// The revoked token is rejected afterwards, as on the real NAS (1024
+	// auth expired).
+	env, _ = doRaw(t, s, http.MethodGet, "/verify/is_login", nil, auth)
+	if env.Code != 1024 {
+		t.Fatalf("is_login after logout: code = %d, want 1024 (auth expired)", env.Code)
+	}
+}
+
+func TestLogoutErrorRequiresAuth(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetLogoutError(500, "internal error")
+	// Auth semantics win over the failure knob: without a session the
+	// request is rejected with 1010, not the knob's error.
+	env, _ := doRaw(t, s, http.MethodPut, "/verify/logout", nil, nil)
+	if env.Code != 1010 {
+		t.Fatalf("code = %d, want 1010 (token empty)", env.Code)
+	}
+}
+
 func TestAuthExpired(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")

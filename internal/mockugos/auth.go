@@ -46,8 +46,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	s.heartbeatHdr = r.Header.Clone()
 	code, msg := s.heartbeatErrCode, s.heartbeatErrMsg
 	s.mu.Unlock()
-	if code != 0 {
-		s.Error(w, code, msg)
+	if s.failIfSet(w, code, msg) {
 		return
 	}
 	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())
@@ -96,6 +95,61 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"public_key": s.publicKeyPEM(),
 		"auth_type":  authType,
 	}, s.elapsed())
+}
+
+// handleIsLogin serves GET /verify/is_login, the session check: it answers
+// "is the current session still valid?" with the user's profile data —
+// wallpaper, avatar, need_bind, support_biometric — the shape captured
+// from the real NAS (UGOS Pro 1.17.0.0095). Clients only check the
+// envelope code; the data is informational. requireAuth rejects missing
+// or expired sessions with 1010/1024, matching the real NAS.
+// SetIsLoginError makes the check fail with a UGOS error envelope.
+func (s *Server) handleIsLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		s.Error(w, codeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if _, ok := s.requireAuth(w, r); !ok {
+		return
+	}
+	s.mu.Lock()
+	code, msg := s.isLoginErrCode, s.isLoginErrMsg
+	s.mu.Unlock()
+	if s.failIfSet(w, code, msg) {
+		return
+	}
+	writeEnvelope(w, 200, "success", map[string]any{
+		"wallpaper":         "4bcb3c629c7df7323c47e59a84c39207",
+		"avatar":            "02342e8b92cb162a058046b48e67469a",
+		"need_bind":         false,
+		"support_biometric": true,
+	}, s.elapsed())
+}
+
+// handleLogout serves PUT /verify/logout: it ends the session server-side
+// (the token is revoked) and responds with an empty data object, as
+// captured from the real NAS. Subsequent requests with the revoked token
+// fail with 1024 (auth expired). SetLogoutError makes the logout fail
+// with a UGOS error envelope without revoking the session.
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		s.Error(w, codeMethodNotAllowed, "method not allowed")
+		return
+	}
+	sess, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	code, msg := s.logoutErrCode, s.logoutErrMsg
+	s.mu.Unlock()
+	if s.failIfSet(w, code, msg) {
+		return
+	}
+	s.mu.Lock()
+	delete(s.sessions, sess.token)
+	s.mu.Unlock()
+	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())
 }
 
 // requireAuth validates the x-ugreen-token / x-ugreen-security-key headers
