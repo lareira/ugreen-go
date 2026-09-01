@@ -15,7 +15,7 @@ request/response pair:
 | Field | Meaning |
 | --- | --- |
 | `ts`, `seq` | timestamp and sequence number |
-| `method`, `url`, `path`, `query` | request line |
+| `method`, `url`, `path`, `query` | request line — `url` is origin + path (no query string); `query` holds the params, sensitive values redacted |
 | `requestHeaders` | request headers (sensitive values redacted) |
 | `requestBody` | parsed JSON body, or raw text |
 | `response.status`, `response.headers`, `response.body` | response — JSON parsed; non-JSON bodies (images, downloads) summarized with a note |

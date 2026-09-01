@@ -255,7 +255,9 @@ function makeRecorder(out, redact) {
             ts: new Date().toISOString(),
             seq: ++seq,
             method: request.method(),
-            url: request.url(),
+            // Origin + path only: the raw query string would defeat the
+            // redaction below (the redacted params live in `query`).
+            url: url.origin + url.pathname,
             path: url.pathname,
             query: redactQuery(url.searchParams, redact),
             requestHeaders: redactHeaders(request.headers(), redact),
