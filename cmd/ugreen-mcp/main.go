@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/lareira/ugreen-go/client"
+	"github.com/lareira/ugreen-go/system"
 )
 
 func main() {
@@ -45,6 +46,11 @@ func main() {
 	defer stop()
 	if _, err := c.Login(ctx, cfg.User, cfg.Password); err != nil {
 		log.Fatalf("ugreen-mcp: login: %s", client.ErrorString(err))
+	}
+	// The version contract warns, never fails: a NAS running a different
+	// UGOS build still works, but the operator should know (issue #12).
+	if w := system.CheckVersion(c.Session().SystemVersion); w != "" {
+		log.Printf("ugreen-mcp: warning: %s", w)
 	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,

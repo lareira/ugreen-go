@@ -27,7 +27,7 @@ func main() {
 // and errors to errOut, and returns the process exit code. Tests drive
 // the CLI through run against the mock UGOS server (docs/testing.md).
 func run(args []string, out, errOut io.Writer) int {
-	a := &app{out: out}
+	a := &app{out: out, errOut: errOut}
 	root := newRootCmd(a)
 	root.SetArgs(args)
 	root.SetOut(out)

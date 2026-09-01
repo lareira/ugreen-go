@@ -7,14 +7,18 @@ with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth lifecycle captured (S1).** The auth endpoints below were
+> **Status: auth + system captured (S1).** The auth endpoints below were
 > captured from the web UI; `/verify/check`, `/verify/login`,
 > `/verify/heartbeat`, `/verify/is_login`, and `/verify/logout` are
 > additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
-> client's login handshake, heartbeat probe, session check, and logout. The
-> rest of the inventory is populated as endpoints are captured and verified;
-> each entry is added together with its delivery slice and its per-domain
-> doc in [docs/domains/](domains/).
+> client's login handshake, heartbeat probe, session check, and logout.
+> The system endpoints — `/sysinfo/machine/common`, `/firmware/version/is_new`,
+> `/firmware/status`, and `/taskmgr/stat/get_all` — were captured from the
+> web UI (Control Panel and Task Manager) and verified against the same
+> NAS with the `system` package (issue #12). The rest of the inventory is
+> populated as endpoints are captured and verified; each entry is added
+> together with its delivery slice and its per-domain doc in
+> [docs/domains/](domains/).
 
 ## Auth
 
@@ -38,6 +42,72 @@ check the envelope code. A revoked or expired session answers 1024
 cannot be empty!"). `PUT /verify/logout` answers with an empty `data`
 object and revokes the session: subsequent requests with the same token
 fail with 1024.
+
+## System
+
+Read-only system operations (issue #12), captured from the web UI's
+Control Panel and Task Manager and verified against a real NAS (UGOS Pro
+1.17.0.0095). All endpoints require auth headers.
+
+| Method | Path | Slice | Notes |
+| --- | --- | --- | --- |
+| GET | `/sysinfo/machine/common?basic=1` | S1 | Device identity + hardware inventory (`common` + `hardware` sections) |
+| GET | `/firmware/version/is_new` | S1 | Current + published firmware version, `has_version` |
+| GET | `/firmware/status?check=0` | S1 | Firmware version + update process state, `remote_base` = available update |
+| GET | `/taskmgr/stat/get_all` | S1 | Live readings: CPU, memory, network, disk, volume, fans |
+
+`/sysinfo/machine/common` answers with two sections: `common` (nas_name,
+model, serial, mac, system_version, run_time, last_turn_on_time, beta,
+product_series, model_series) and `hardware` (cpu, mem, net arrays; ups,
+usb, gpu are null on the test NAS). The `basic=1` query is what the web
+UI sends.
+
+`/firmware/version/is_new` encodes versions as integers:
+`current_version` 117000095 = 1.17.0.0095, `publish_version` 119010126 =
+1.19.1.0126 (major·10⁸ + minor·10⁶ + patch·10⁴ + build; `system.VersionString`
+formats them). `has_version` reports whether an update is available.
+
+`/firmware/status` reports the current version as a string, whether an
+update is running (`running`, `process` percent), the update state
+(`current_stat`, `current_stage`, `retry`, `error_code`/`error_msg`), and
+`remote_base` — the available update (versionName, versionNo, size,
+status, desc, pubtime) or null. The `check=0` query is what the web UI
+sends.
+
+`/taskmgr/stat/get_all` answers with an `overview` snapshot (cpu
+used_percent + temp, mem used_percent, net send/recv rates, disk and
+volume used_percent + rates, cpu_fan/device_fan speeds), the memory
+`structure` (total/used/free/share/cache bytes), and per-category history
+series (series/max/avg) used by the web UI's charts. The SDK models the
+overview and the memory structure; the history series and the overview's
+gpu samples (no GPU on the test NAS) are not modeled.
+
+## Version contract
+
+The SDK is tested against a specific UGOS build and warns — never fails —
+when the NAS runs a different one (issue #12):
+
+- `system.SupportedVersion` — the tested UGOS version ("1.17.0.0095").
+- `system.CheckVersion(reported)` — returns a warning string when the
+  reported version differs, "" when it matches. Versions are compared
+  component-wise as numbers, so "1.17.0.95" equals "1.17.0.0095".
+- `system.VersionString(encoded)` — formats the integer-encoded versions
+  of `/firmware/version/is_new` as dotted strings.
+
+Consumers surface the warning without failing: the CLI prints it to
+stderr on `ugreen system info` / `ugreen system firmware`, and the MCP
+server logs it at startup (the login response carries the NAS version in
+`Session.SystemVersion`).
+
+### Tested versions
+
+| UGOS version | Verified | Notes |
+| --- | --- | --- |
+| 1.17.0.0095 | 2026-09-01 | DXP4800 Plus (SN 0123456789ABCDEF); auth + system domains |
+
+Re-validation after a NAS update is mechanical: re-run the capture
+script, diff the endpoints against this inventory, and update the mock
+and this table — see `tools/capture/README.md`.
 
 ## Request headers
 
@@ -149,7 +219,7 @@ lands in this inventory together with its domain slice.
 | Volumes / storage | `volumes` | S6 | _pending_ |
 | Apps | `apps` | S7 | _pending_ |
 | Network | `network` | S7 | _pending_ |
-| System | `system` | S1 | _pending_ |
+| System | `system` | S1 | `/sysinfo/machine/common`, `/firmware/version/is_new`, `/firmware/status`, `/taskmgr/stat/get_all` |
 | Logs | `logs` | S8 | _pending_ |
 | Snapshots | `snapshots` | S8 | _pending_ |
 | Downloads | `downloads` | S8 | _pending_ |

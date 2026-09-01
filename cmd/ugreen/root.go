@@ -8,9 +8,11 @@ import (
 
 // app carries the CLI's shared state: the output stream, resolved flags,
 // and the effective credentials (flags > env > auth.json, see
-// credentials).
+// credentials). errOut receives warnings (e.g. the version-contract
+// warning, issue #12) so stdout stays clean for -o json.
 type app struct {
-	out io.Writer
+	out    io.Writer
+	errOut io.Writer
 
 	host     string
 	user     string
@@ -59,5 +61,6 @@ can be overridden with UGREEN_CONFIG_DIR.`,
 		a.insecureSet = cmd.Flags().Changed("insecure")
 	}
 	root.AddCommand(newAuthCmd(a))
+	root.AddCommand(newSystemCmd(a))
 	return root
 }

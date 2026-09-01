@@ -16,19 +16,25 @@ from Go, a terminal, or an AI assistant.
 > decoration — landed with issue #9. The `ugreen-mcp` MCP server —
 > streamable HTTP on port 8080, `ugreen_<domain>_<action>` tools,
 > env-var configuration, optional bearer token, Docker image — landed
-> with issue #11. Domain slices (users, groups, shares, …) and their MCP
-> tools land with delivery slices S2+ (see
+> with issue #11. The system domain — hardware, firmware, live readings,
+> and the version contract (`system.SupportedVersion` /
+> `system.CheckVersion`) — landed with issue #12 as the first tracer
+> bullet through the SDK, CLI, and MCP. Domain slices (users, groups,
+> shares, …) and their MCP tools land with delivery slices S2+ (see
 > [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
 
 ## Tested versions
 
 | Component | Version | Notes |
 | --- | --- | --- |
-| UGOS Pro | 1.17.0.0095 | Verified on a DXP4800 Plus (SN 0123456789ABCDEF) |
+| UGOS Pro | 1.17.0.0095 | Verified on a DXP4800 Plus (SN 0123456789ABCDEF); `system.SupportedVersion` |
+| ugreen-go SDK | 0.1.0 | `client.Version`; tested against UGOS 1.17.0.0095 |
 | Go | 1.27+ | Module floor; see `go.mod` |
 
-Other UGOS builds may work but are unverified. Re-validation after a NAS
-update is mechanical: re-run the capture script in `tools/capture`.
+Other UGOS builds may work but are unverified; `system.CheckVersion`
+warns — never fails — when the NAS runs a different build. Re-validation
+after a NAS update is mechanical: re-run the capture script in
+`tools/capture`.
 
 ## Quickstart
 
@@ -84,13 +90,20 @@ ugreen auth logout
 
 # Mutating commands preview their request body with --dry-run.
 ugreen auth login --dry-run --host 192.0.2.20 --user admin --password hunter2
+
+# Read-only system operations (issue #12).
+ugreen system info       # hardware + identity (model, serial, UGOS version)
+ugreen system firmware   # firmware version + update status
+ugreen system stats      # live readings (CPU, memory, network, fans)
 ```
 
 Credentials can also come from the `UGREEN_HOST` / `UGREEN_USER` /
 `UGREEN_PASSWORD` environment variables, and the config directory can be
 overridden with `UGREEN_CONFIG_DIR`. Errors are decorated with their UGOS
-code (`error 1024 (auth expired): …`). Domain commands (`ugreen user
-list`, …) land with their delivery slices.
+code (`error 1024 (auth expired): …`). When the NAS runs a UGOS version
+other than the tested one, `ugreen system info` / `firmware` print a
+warning to stderr — the command still succeeds (issue #12). Domain
+commands (`ugreen user list`, …) land with their delivery slices.
 
 ### MCP server
 
@@ -108,12 +121,17 @@ configured entirely via environment variables:
 | `UGREEN_MCP_ADDR` | no | `:8080` | Listen address |
 
 The server logs in at startup — fail fast on bad credentials — and the
-client re-authenticates automatically when the session expires. The
-current tools are the auth domain, the only one captured so far (S1):
+client re-authenticates automatically when the session expires. When the
+NAS runs a UGOS version other than the tested one, the server logs a
+warning at startup (issue #12). The current tools are the auth and
+system domains, the only ones captured so far (S1):
 
 - `ugreen_auth_login` / `ugreen_auth_logout` — manage the NAS session
 - `ugreen_auth_status` — is the session logged in?
 - `ugreen_auth_heartbeat` — public connectivity probe
+- `ugreen_system_info` — hardware + identity (model, serial, UGOS version)
+- `ugreen_system_firmware` — firmware version + update status
+- `ugreen_system_stats` — live readings (CPU, memory, network, fans)
 
 Domain tools (`ugreen_users_*`, `ugreen_shares_*`, …) land with their
 delivery slices.

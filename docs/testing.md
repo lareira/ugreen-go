@@ -1,6 +1,6 @@
 # Testing
 
-> **Status: auth lifecycle landed (S1 in progress).** The mock UGOS server in
+> **Status: auth + system landed (S1).** The mock UGOS server in
 > `internal/mockugos` is in place and exercised end-to-end by
 > `client/mock_test.go`. The client package's transport — base URL, standard
 > headers, envelope parsing, TLS options, pagination — landed with issue #4
@@ -23,7 +23,12 @@
 > `client/session_test.go`. The MCP server — streamable HTTP, the
 > `ugreen_<domain>_<action>` tool set, bearer-token endpoint auth, and
 > env-var configuration — landed with issue #11 and is covered by
-> `cmd/ugreen-mcp/server_test.go`.
+> `cmd/ugreen-mcp/server_test.go`. The system domain — hardware, firmware,
+> live readings, and the version contract — landed with issue #12 and is
+> covered by `system/system_test.go`, `system/version_test.go`,
+> `cmd/ugreen/system_test.go`, and the system tools in
+> `cmd/ugreen-mcp/server_test.go`; the build-tagged integration tests live
+> in `system/integration_test.go`.
 
 ## Single test seam
 
@@ -60,6 +65,10 @@ built-in test endpoints are:
 | GET | `/verify/heartbeat` | public connectivity probe (no auth) |
 | GET | `/verify/is_login` | session check (auth required) |
 | PUT | `/verify/logout` | ends the session (auth required) |
+| GET | `/sysinfo/machine/common` | device identity + hardware (auth required) |
+| GET | `/firmware/version/is_new` | firmware version check (auth required) |
+| GET | `/firmware/status` | firmware update state (auth required) |
+| GET | `/taskmgr/stat/get_all` | live system readings (auth required) |
 | GET | `/test/paginated` | paginated dataset (see `SetPaginatedData`) |
 | POST | `/test/task` | creates an async task |
 | GET | `/test/task/status` | polls a task's status |
@@ -105,11 +114,12 @@ against the mock.
 
 | Module | Coverage |
 | --- | --- |
-| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login and New's conditional host (issue #8); session restore, session getter, error-code names, auth-expired classification (issue #9) |
+| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login and New's conditional host (issue #8); session restore, session getter, error-code names, auth-expired classification, login system-version capture (issues #9, #12) |
 | `validate` | required-field and conditional checks, error aggregation (issue #8) |
+| `system` | machine info, firmware version/status, live readings, error paths, version contract (CheckVersion/VersionString) (issue #12) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command structure, auth commands (login/logout/status), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issue #9) |
-| `cmd/ugreen-mcp` | tool registration and invocation, bearer-token endpoint auth, env-var configuration — all against the mock (issue #11) |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #12) |
+| `cmd/ugreen-mcp` | tool registration and invocation (auth + system), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12) |
 
 ## Running unit tests
 
@@ -128,6 +138,12 @@ UGREEN_USER=agent \
 UGREEN_PASSWORD=... \
 go test -tags=integration ./...
 ```
+
+The system domain's integration tests (`system/integration_test.go`,
+issue #12) are read-only: they fetch machine info, firmware state, and
+live readings, cross-check the encoded firmware version against the
+machine's system_version, and exercise the version contract against the
+reported UGOS version (logging the warning, never failing).
 
 ### Integration hygiene
 
