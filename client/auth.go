@@ -79,7 +79,7 @@ func (c *Client) Login(ctx context.Context, username, password string) (*Session
 	}
 	// 1. Fetch the RSA public key from the X-Rsa-Token response header.
 	// The handshake is pre-auth: no session headers are attached.
-	env, hdr, err := c.do(ctx, http.MethodPost, "/verify/check", checkRequest{Username: username}, nil, false)
+	env, hdr, err := c.do(ctx, http.MethodPost, "/verify/check", checkRequest{Username: username}, nil, false, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +103,7 @@ func (c *Client) Login(ctx context.Context, username, password string) (*Session
 	env, _, err = c.do(ctx, http.MethodPost, "/verify/login", loginRequest{
 		Username: username,
 		Password: sealed,
-	}, nil, false)
+	}, nil, false, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +199,45 @@ func (c *Client) Session() *Session {
 // credentials) fall back to a full Login in that case.
 var ErrNoCredentials = errors.New("client: re-auth: no credentials, call Login first")
 
+// SealPassword RSA-encrypts a password and base64-encodes it — the same
+// sealing the login handshake applies to the password. Operations that
+// require the current user's password (e.g. volume deletion, which sends
+// it in the X-CurPass-Token and X-Cloud-Token headers, as captured from
+// the web UI) use it.
+//
+// The password is sealed with a fresh key from POST /verify/check, not
+// the session's public key: the web UI re-fetches the key per operation,
+// and the NAS rejects a password sealed with the session key (1006
+// "Password decryption failed!", captured from UGOS Pro 1.17.0.0095).
+// The check is pre-auth (no session headers), like the login handshake.
+// ctx bounds the check round trip. Returns an error when the client has
+// no stored username (Login was never called, or a successful Logout
+// cleared it).
+func (c *Client) SealPassword(ctx context.Context, password string) (string, error) {
+	c.authMu.Lock()
+	username := c.username
+	c.authMu.Unlock()
+	if username == "" {
+		return "", errors.New("client: seal password: no session, call Login first")
+	}
+	env, hdr, err := c.do(ctx, http.MethodPost, "/verify/check", checkRequest{Username: username}, nil, false, nil)
+	if err != nil {
+		return "", err
+	}
+	if err := envelopeError(env); err != nil {
+		return "", err
+	}
+	pubKey := hdr.Get("X-Rsa-Token")
+	if pubKey == "" {
+		return "", errors.New("client: seal password: missing X-Rsa-Token header")
+	}
+	key, err := parsePublicKey(pubKey)
+	if err != nil {
+		return "", fmt.Errorf("client: seal password: parse public key: %w", err)
+	}
+	return rsaSeal(key, password)
+}
+
 // reauthFlight is one in-flight re-login attempt. Waiters read err after
 // done closes; the close happens-before the read, so the result is safe
 // without a lock and is never confused with a later flight's result.
@@ -280,7 +319,7 @@ func (c *Client) relogin(ctx context.Context) error {
 // whether to retry or re-login. Logout without a session returns 1010
 // (token empty).
 func (c *Client) Logout(ctx context.Context) error {
-	env, _, err := c.do(ctx, http.MethodPut, "/verify/logout", nil, nil, true)
+	env, _, err := c.do(ctx, http.MethodPut, "/verify/logout", nil, nil, true, nil)
 	if err != nil {
 		return err
 	}
@@ -306,7 +345,7 @@ func (c *Client) Logout(ctx context.Context) error {
 // returned as *Error. The response's profile data (wallpaper, avatar,
 // ...) is ignored; only the envelope code matters.
 func (c *Client) IsLoggedIn(ctx context.Context) (bool, error) {
-	env, _, err := c.do(ctx, http.MethodGet, "/verify/is_login", nil, nil, true)
+	env, _, err := c.do(ctx, http.MethodGet, "/verify/is_login", nil, nil, true, nil)
 	if err != nil {
 		return false, err
 	}

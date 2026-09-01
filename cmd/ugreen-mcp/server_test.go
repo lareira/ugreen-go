@@ -93,6 +93,10 @@ func TestToolRegistration(t *testing.T) {
 		"ugreen_system_info",
 		"ugreen_system_firmware",
 		"ugreen_system_stats",
+		"ugreen_volumes_list",
+		"ugreen_volumes_create",
+		"ugreen_volumes_delete",
+		"ugreen_volumes_usage",
 	}
 	for _, name := range want {
 		if !got[name] {
@@ -269,6 +273,127 @@ func callToolJSON(t *testing.T, cs *mcp.ClientSession, name string) map[string]a
 		t.Fatalf("CallTool(%s): result is not JSON: %v (%q)", name, err, text)
 	}
 	return got
+}
+
+// callToolArgs invokes a tool with JSON arguments and returns its text
+// content.
+func callToolArgs(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) string {
+	t.Helper()
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("CallTool(%s): %v", name, err)
+	}
+	if res.IsError {
+		t.Fatalf("CallTool(%s): unexpected tool error: %v", name, res.Content)
+	}
+	if len(res.Content) != 1 {
+		t.Fatalf("CallTool(%s): got %d content blocks, want 1", name, len(res.Content))
+	}
+	tc, ok := res.Content[0].(*mcp.TextContent)
+	if !ok {
+		t.Fatalf("CallTool(%s): content is %T, want *TextContent", name, res.Content[0])
+	}
+	return tc.Text
+}
+
+// TestVolumeTools drives the volume tools through the MCP client against
+// the mock, asserting the JSON text results (issue #17).
+func TestVolumeTools(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser(testUser, testPassword)
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), testUser, testPassword); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	cs := connectClient(t, newHandler(c, testUser, testPassword, ""))
+
+	// ugreen_volumes_list: the default volume.
+	list := callToolJSON(t, cs, "ugreen_volumes_list")
+	vols, ok := list["result"].([]any)
+	if !ok || len(vols) != 1 {
+		t.Fatalf("volumes_list = %v, want one volume", list)
+	}
+	v := vols[0].(map[string]any)
+	if v["name"] != "volume1" || v["filesystem"] != "ext4" || v["poolname"] != "pool1" {
+		t.Errorf("volume = %v, want volume1/ext4/pool1", v)
+	}
+
+	// ugreen_volumes_create: creates a second volume.
+	var created map[string]any
+	if err := json.Unmarshal([]byte(callToolArgs(t, cs, "ugreen_volumes_create", map[string]any{
+		"pool": "pool1", "size": "17GB", "filesystem": "ext4",
+	})), &created); err != nil {
+		t.Fatalf("volumes_create result is not JSON: %v", err)
+	}
+	if created["created"] != true {
+		t.Errorf("volumes_create = %v, want created:true", created)
+	}
+	if got := s.VolumeCount(); got != 2 {
+		t.Errorf("volume count = %d, want 2", got)
+	}
+
+	// ugreen_volumes_usage: the space usage breakdown.
+	var usage map[string]any
+	if err := json.Unmarshal([]byte(callToolArgs(t, cs, "ugreen_volumes_usage", map[string]any{
+		"pool": "pool1", "volume": "volume1",
+	})), &usage); err != nil {
+		t.Fatalf("volumes_usage result is not JSON: %v", err)
+	}
+	if usage["finished"] != true {
+		t.Errorf("volumes_usage = %v, want finished:true", usage)
+	}
+	if usage["total"].(float64) <= 0 {
+		t.Errorf("volumes_usage total = %v, want > 0", usage["total"])
+	}
+
+	// ugreen_volumes_delete: deletes the created volume with the
+	// configured password.
+	var deleted map[string]any
+	if err := json.Unmarshal([]byte(callToolArgs(t, cs, "ugreen_volumes_delete", map[string]any{
+		"device": "/dev/mapper/ug_A5AB5F_1765636904_pool1-volume2",
+	})), &deleted); err != nil {
+		t.Fatalf("volumes_delete result is not JSON: %v", err)
+	}
+	if deleted["deleted"] != true {
+		t.Errorf("volumes_delete = %v, want deleted:true", deleted)
+	}
+	if got := s.VolumeCount(); got != 1 {
+		t.Errorf("volume count = %d, want 1", got)
+	}
+}
+
+// TestVolumeDeleteWrongPassword verifies that a wrong password surfaces
+// as a tool error with the 1115 incorrect-password code.
+func TestVolumeDeleteWrongPassword(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser(testUser, testPassword)
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), testUser, testPassword); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	cs := connectClient(t, newHandler(c, testUser, testPassword, ""))
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "ugreen_volumes_delete",
+		Arguments: map[string]any{
+			"device":   "/dev/mapper/ug_A5AB5F_1765636904_pool1-volume1",
+			"password": "wrong-password",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(ugreen_volumes_delete): %v", err)
+	}
+	if !res.IsError {
+		t.Fatal("ugreen_volumes_delete with wrong password: want a tool error")
+	}
+	text := res.Content[0].(*mcp.TextContent).Text
+	if !strings.Contains(text, "1115") {
+		t.Errorf("error text = %q, want the 1115 incorrect-password code", text)
+	}
+	if got := s.VolumeCount(); got != 1 {
+		t.Errorf("volume count = %d, want 1 (delete must not succeed)", got)
+	}
 }
 
 // TestToolError verifies that a failed operation surfaces as a tool error
