@@ -71,6 +71,13 @@ func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 // is left alone: re-login issues a new session without invalidating the
 // old one, so unconditional re-login would accumulate sessions on the NAS.
 // The mutex makes the check-then-act atomic against concurrent calls.
+//
+// The re-login joins the client's single-flight re-auth (client.Reauth),
+// so an explicit login never races the automatic 1024 recovery — both
+// would otherwise hit /verify/login and accumulate two sessions. After a
+// logout the stored credentials are gone (Logout clears them), so Reauth
+// fails with ErrNoCredentials and the tool falls back to a full Login
+// with the configured credentials.
 func (u *ugreenServer) login(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 	u.loginMu.Lock()
 	defer u.loginMu.Unlock()
@@ -81,8 +88,13 @@ func (u *ugreenServer) login(ctx context.Context, _ *mcp.CallToolRequest, _ stru
 	if ok {
 		return textResult(`{"logged_in":true}`), nil, nil
 	}
-	if _, err := u.c.Login(ctx, u.user, u.pass); err != nil {
-		return nil, nil, errors.New(client.ErrorString(err))
+	if err := u.c.Reauth(ctx); err != nil {
+		if !errors.Is(err, client.ErrNoCredentials) {
+			return nil, nil, errors.New(client.ErrorString(err))
+		}
+		if _, lerr := u.c.Login(ctx, u.user, u.pass); lerr != nil {
+			return nil, nil, errors.New(client.ErrorString(lerr))
+		}
 	}
 	return textResult(`{"logged_in":true}`), nil, nil
 }

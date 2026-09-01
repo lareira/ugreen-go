@@ -186,6 +186,12 @@ func (c *Client) Session() *Session {
 	return &cp
 }
 
+// ErrNoCredentials is returned by Reauth when no credentials are stored:
+// Login was never called, or a successful Logout cleared them. Callers
+// that hold their own credentials (e.g. the MCP server's configured
+// credentials) fall back to a full Login in that case.
+var ErrNoCredentials = errors.New("client: re-auth: no credentials, call Login first")
+
 // reauthFlight is one in-flight re-login attempt. Waiters read err after
 // done closes; the close happens-before the read, so the result is safe
 // without a lock and is never confused with a later flight's result.
@@ -231,15 +237,26 @@ func (c *Client) reauth(ctx context.Context) error {
 	return f.err
 }
 
+// Reauth re-authenticates with the credentials from the last Login,
+// sharing the automatic re-auth's single-flight (see reauth): concurrent
+// callers — automatic 1024 recovery and explicit re-logins — share one
+// /verify/login attempt instead of stampeding it. It returns nil on
+// success, the login error, or ErrNoCredentials when no credentials are
+// stored (Login was never called, or a successful Logout cleared them).
+func (c *Client) Reauth(ctx context.Context) error {
+	return c.reauth(ctx)
+}
+
 // relogin performs the re-login with the credentials stored by the last
-// Login. It fails when Login was never called: there is nothing to
+// Login. It fails with ErrNoCredentials when Login was never called (or a
+// successful Logout cleared the credentials): there is nothing to
 // re-authenticate with.
 func (c *Client) relogin(ctx context.Context) error {
 	c.authMu.Lock()
 	username, password := c.username, c.password
 	c.authMu.Unlock()
 	if username == "" {
-		return errors.New("client: re-auth: no credentials, call Login first")
+		return ErrNoCredentials
 	}
 	_, err := c.Login(ctx, username, password)
 	return err
