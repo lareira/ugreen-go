@@ -28,6 +28,10 @@
 //	GET  /verify/heartbeat   public connectivity probe (no auth)
 //	GET  /verify/is_login    session check (auth required)
 //	PUT  /verify/logout      ends the session (auth required)
+//	GET  /sysinfo/machine/common   device identity and hardware (auth required)
+//	GET  /firmware/version/is_new  firmware version check (auth required)
+//	GET  /firmware/status          firmware update state (auth required)
+//	GET  /taskmgr/stat/get_all     live system readings (auth required)
 //	GET  /test/paginated     paginated dataset (see SetPaginatedData)
 //	POST /test/task          creates an async task
 //	GET  /test/task/status   polls a task's status
@@ -82,6 +86,19 @@ type Server struct {
 	taskSeq         int
 	taskStatusCount int // /test/task/status requests served
 
+	systemVersion string // UGOS version reported by the system endpoints, default "1.17.0.0095"
+
+	firmwareVersion map[string]any // /firmware/version/is_new data, default the captured shape
+
+	machineInfoErrCode     int // when != 0, /sysinfo/machine/common fails with this code
+	machineInfoErrMsg      string
+	firmwareVersionErrCode int // when != 0, /firmware/version/is_new fails with this code
+	firmwareVersionErrMsg  string
+	firmwareStatusErrCode  int // when != 0, /firmware/status fails with this code
+	firmwareStatusErrMsg   string
+	liveStatsErrCode       int // when != 0, /taskmgr/stat/get_all fails with this code
+	liveStatsErrMsg        string
+
 	heartbeatHdr     http.Header // headers of the last /verify/heartbeat request
 	heartbeatErrCode int         // when != 0, /verify/heartbeat fails with this code
 	heartbeatErrMsg  string
@@ -116,17 +133,19 @@ func New(t *testing.T) *Server {
 		t.Fatalf("mockugos: generate RSA key: %v", err)
 	}
 	s := &Server{
-		t:              t,
-		started:        time.Now(),
-		key:            key,
-		users:          make(map[string]string),
-		sessions:       make(map[string]*session),
-		ttl:            time.Hour,
-		routes:         make(map[string]http.HandlerFunc),
-		publicRoutes:   make(map[string]http.HandlerFunc),
-		datasets:       make(map[string][]json.RawMessage),
-		publicDatasets: make(map[string][]json.RawMessage),
-		tasks:          make(map[string]*Task),
+		t:               t,
+		started:         time.Now(),
+		key:             key,
+		users:           make(map[string]string),
+		sessions:        make(map[string]*session),
+		ttl:             time.Hour,
+		routes:          make(map[string]http.HandlerFunc),
+		publicRoutes:    make(map[string]http.HandlerFunc),
+		datasets:        make(map[string][]json.RawMessage),
+		publicDatasets:  make(map[string][]json.RawMessage),
+		tasks:           make(map[string]*Task),
+		systemVersion:   systemVersion,
+		firmwareVersion: firmwareVersionData,
 	}
 	s.srv = httptest.NewTLSServer(http.HandlerFunc(s.serveHTTP))
 	t.Cleanup(s.Close)
@@ -228,6 +247,66 @@ func (s *Server) SetLogoutError(code int, msg string) {
 	defer s.mu.Unlock()
 	s.logoutErrCode = code
 	s.logoutErrMsg = msg
+}
+
+// SetSystemVersion overrides the UGOS version reported by the system
+// endpoints (default "1.17.0.0095", mirroring system.SupportedVersion).
+// Version-contract tests use it to simulate a NAS running a different
+// build.
+func (s *Server) SetSystemVersion(v string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.systemVersion = v
+}
+
+// SetFirmwareVersion overrides the /firmware/version/is_new data
+// (default: the captured shape — current 117000095, publish 119010126,
+// has_version true). Tests use it to simulate a NAS without an available
+// update.
+func (s *Server) SetFirmwareVersion(current, publish int, has bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.firmwareVersion = map[string]any{
+		"current_version": current,
+		"publish_version": publish,
+		"has_version":     has,
+	}
+}
+
+// SetMachineInfoError makes /sysinfo/machine/common fail with the given
+// UGOS error code and message. Pass code 0 to restore success.
+func (s *Server) SetMachineInfoError(code int, msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.machineInfoErrCode = code
+	s.machineInfoErrMsg = msg
+}
+
+// SetFirmwareVersionError makes /firmware/version/is_new fail with the
+// given UGOS error code and message. Pass code 0 to restore success.
+func (s *Server) SetFirmwareVersionError(code int, msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.firmwareVersionErrCode = code
+	s.firmwareVersionErrMsg = msg
+}
+
+// SetFirmwareStatusError makes /firmware/status fail with the given UGOS
+// error code and message. Pass code 0 to restore success.
+func (s *Server) SetFirmwareStatusError(code int, msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.firmwareStatusErrCode = code
+	s.firmwareStatusErrMsg = msg
+}
+
+// SetLiveStatsError makes /taskmgr/stat/get_all fail with the given UGOS
+// error code and message. Pass code 0 to restore success.
+func (s *Server) SetLiveStatsError(code int, msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.liveStatsErrCode = code
+	s.liveStatsErrMsg = msg
 }
 
 // LoginCount returns how many /verify/login requests the mock has served.
@@ -370,6 +449,18 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "test/task/status":
 		s.handleTaskStatus(w, r)
+		return
+	case "sysinfo/machine/common":
+		s.handleMachineCommon(w, r)
+		return
+	case "firmware/version/is_new":
+		s.handleFirmwareVersion(w, r)
+		return
+	case "firmware/status":
+		s.handleFirmwareStatus(w, r)
+		return
+	case "taskmgr/stat/get_all":
+		s.handleLiveStats(w, r)
 		return
 	}
 	s.handleRoute(w, r, path)

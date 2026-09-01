@@ -17,13 +17,17 @@ import (
 
 // Session is an issued login session, as returned by Login. PublicKey is the
 // base64 PEM RSA public key from the login response, used to seal the token
-// on every subsequent request. The json tags make the session directly
-// serializable, e.g. for the CLI's session cache (issue #9).
+// on every subsequent request. SystemVersion is the NAS's UGOS version
+// (e.g. "1.17.0.0095"), reported by the login response; it feeds the
+// version-support contract (system.CheckVersion, issue #12). The json tags
+// make the session directly serializable, e.g. for the CLI's session cache
+// (issue #9).
 type Session struct {
-	Token     string `json:"token"`
-	TokenID   string `json:"token_id"`
-	PublicKey string `json:"public_key"`
-	AuthType  string `json:"auth_type"`
+	Token         string `json:"token"`
+	TokenID       string `json:"token_id"`
+	PublicKey     string `json:"public_key"`
+	AuthType      string `json:"auth_type"`
+	SystemVersion string `json:"system_version,omitempty"`
 }
 
 // checkRequest is the body of POST /verify/check, as captured from the web
@@ -39,12 +43,15 @@ type loginRequest struct {
 	Password string `json:"password"` // base64(RSA-PKCS1v1.5(password))
 }
 
-// loginResponse is the data of a successful POST /verify/login.
+// loginResponse is the data of a successful POST /verify/login. The real
+// NAS sends many more fields (model, network info, flags); the client
+// decodes the ones it needs.
 type loginResponse struct {
-	Token     string `json:"token"`
-	TokenID   string `json:"token_id"`
-	PublicKey string `json:"public_key"`
-	AuthType  string `json:"auth_type"`
+	Token         string `json:"token"`
+	TokenID       string `json:"token_id"`
+	PublicKey     string `json:"public_key"`
+	AuthType      string `json:"auth_type"`
+	SystemVersion string `json:"system_version"`
 }
 
 // Login performs the RSA login handshake: POST /verify/check fetches the
@@ -125,7 +132,7 @@ func (c *Client) Login(ctx context.Context, username, password string) (*Session
 	// the returned Session cannot corrupt the client's internal state. The
 	// credentials are kept for the automatic re-auth on auth expiry (1024,
 	// see reauth).
-	sess := &Session{Token: out.Token, TokenID: out.TokenID, PublicKey: out.PublicKey, AuthType: out.AuthType}
+	sess := &Session{Token: out.Token, TokenID: out.TokenID, PublicKey: out.PublicKey, AuthType: out.AuthType, SystemVersion: out.SystemVersion}
 	c.storeSession(sess, sealKey, username, password)
 	return sess, nil
 }

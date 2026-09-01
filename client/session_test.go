@@ -82,6 +82,36 @@ func TestRestoreSessionInvalid(t *testing.T) {
 	}
 }
 
+// TestLoginCapturesSystemVersion pins the version-contract feed (issue
+// #12): the login response carries the NAS's UGOS version, and the
+// session keeps it for system.CheckVersion. A session without the field
+// (e.g. an older session.json) still restores — the field is optional.
+func TestLoginCapturesSystemVersion(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+
+	sess, err := c.Login(context.Background(), "admin", "hunter2")
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if sess.SystemVersion != "1.17.0.0095" {
+		t.Errorf("SystemVersion = %q, want 1.17.0.0095", sess.SystemVersion)
+	}
+	if got := c.Session().SystemVersion; got != sess.SystemVersion {
+		t.Errorf("Session().SystemVersion = %q, want %q", got, sess.SystemVersion)
+	}
+
+	legacy := &client.Session{Token: sess.Token, TokenID: sess.TokenID, PublicKey: sess.PublicKey, AuthType: sess.AuthType}
+	fresh := newTestClient(t, s)
+	if err := fresh.RestoreSession(legacy, "admin", "hunter2"); err != nil {
+		t.Fatalf("RestoreSession(legacy): %v", err)
+	}
+	if got := fresh.Session().SystemVersion; got != "" {
+		t.Errorf("restored SystemVersion = %q, want empty", got)
+	}
+}
+
 func TestSessionGetter(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")

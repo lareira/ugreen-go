@@ -106,11 +106,15 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if authType == "" {
 		authType = "header"
 	}
+	s.mu.Lock()
+	version := s.systemVersion
+	s.mu.Unlock()
 	writeEnvelope(w, 200, "success", map[string]any{
-		"token":      token,
-		"token_id":   sess.tokenID,
-		"public_key": s.publicKeyPEM(),
-		"auth_type":  authType,
+		"token":          token,
+		"token_id":       sess.tokenID,
+		"public_key":     s.publicKeyPEM(),
+		"auth_type":      authType,
+		"system_version": version,
 	}, s.elapsed())
 }
 

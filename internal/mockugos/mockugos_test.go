@@ -228,6 +228,33 @@ func TestLogoutMethodNotAllowed(t *testing.T) {
 	}
 }
 
+// TestSystemEndpointsMethodNotAllowed pins the system endpoints' GET-only
+// contract (issue #12): a wrong method answers 405. The endpoints are
+// auth-required, so the raw request carries a sealed session.
+func TestSystemEndpointsMethodNotAllowed(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	sess, err := newClient(t, s).Login(context.Background(), "admin", "hunter2")
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	auth := map[string]string{
+		"x-ugreen-token":        sealWith(t, sess.PublicKey, sess.Token),
+		"x-ugreen-security-key": sess.TokenID,
+	}
+	for _, path := range []string{
+		"/sysinfo/machine/common",
+		"/firmware/version/is_new",
+		"/firmware/status",
+		"/taskmgr/stat/get_all",
+	} {
+		env, _ := doRaw(t, s, http.MethodPost, path, nil, auth)
+		if env.Code != 405 {
+			t.Errorf("POST %s: code = %d, want 405 (method not allowed)", path, env.Code)
+		}
+	}
+}
+
 func TestLogoutRevokesSession(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
