@@ -62,6 +62,10 @@ fail with 1024.
 | 5000 | Task failed (provisional — mock contract, not yet captured) |
 | 3000 / 3002 / 3037 | VM-family errors |
 
+`client.CodeName(code)` returns the friendly name of the known codes
+("bad credentials", "auth expired", …) — the SDK's code→name decoration
+table, used by the CLI's error output.
+
 ## Typed errors
 
 The client maps envelope codes — and bare HTTP statuses, which the real

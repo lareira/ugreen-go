@@ -289,7 +289,7 @@ func (c *Client) doWithReauth(ctx context.Context, method, path string, body any
 		return envelope{}, err
 	}
 	if err := envelopeError(env); err != nil {
-		if !isAuthExpired(err) {
+		if !IsAuthExpired(err) {
 			return envelope{}, err
 		}
 		if rerr := c.reauth(ctx); rerr != nil {
