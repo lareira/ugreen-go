@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+
+	"github.com/lareira/ugreen-go/validate"
 )
 
 // Session is an issued login session, as returned by Login. PublicKey is the
@@ -51,6 +53,9 @@ type loginResponse struct {
 // on every subsequent request (see sealRequest); the returned Session
 // carries the token, token_id, public key, and auth type.
 //
+// Username and password are required: empty or whitespace-only values
+// return a *validate.Error before any request is sent (issue #8).
+//
 // A failed login (e.g. bad credentials, code 1003) returns *Error. An
 // existing session is left untouched: a failed re-login keeps the previous
 // session active.
@@ -58,6 +63,12 @@ type loginResponse struct {
 // The credentials are retained on the client for the automatic re-auth on
 // auth expiry (1024, see reauth) and cleared by a successful Logout.
 func (c *Client) Login(ctx context.Context, username, password string) (*Session, error) {
+	var v validate.Validator
+	v.Required("username", username)
+	v.Required("password", password)
+	if err := v.Err(); err != nil {
+		return nil, err
+	}
 	// 1. Fetch the RSA public key from the X-Rsa-Token response header.
 	// The handshake is pre-auth: no session headers are attached.
 	env, hdr, err := c.do(ctx, http.MethodPost, "/verify/check", checkRequest{Username: username}, nil, false)
