@@ -23,14 +23,43 @@ type loginRequest struct {
 }
 
 // handleCheck serves POST /verify/check: it returns the RSA-2048 public key
-// in the X-Rsa-Token header (base64 PEM).
+// in the X-Rsa-Token header (base64 PEM). SetCheckKey overrides the key,
+// for tests that simulate a password sealed with a stale key.
 func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		s.Error(w, codeMethodNotAllowed, "method not allowed")
 		return
 	}
-	w.Header().Set("X-Rsa-Token", s.publicKeyPEM())
+	w.Header().Set("X-Rsa-Token", s.checkKeyPEM())
 	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())
+}
+
+// SetCheckKey overrides the RSA key returned by /verify/check. Tests use
+// it to simulate a password sealed with a stale key: the client seals
+// with the check key, but the mock decrypts with its own key, so
+// password-protected operations answer 1006 "Password decryption
+// failed!", as the real NAS does.
+func (s *Server) SetCheckKey(key *rsa.PrivateKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.checkKey = key
+}
+
+// checkKeyPEM returns the base64-encoded PEM of the /verify/check key
+// (the override when set, the server's own key otherwise).
+func (s *Server) checkKeyPEM() string {
+	s.mu.Lock()
+	key := s.checkKey
+	s.mu.Unlock()
+	if key == nil {
+		key = s.key
+	}
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		panic(err)
+	}
+	block := pem.EncodeToMemory(&pem.Block{Type: "RSA PUBLIC KEY", Bytes: der})
+	return base64.StdEncoding.EncodeToString(block)
 }
 
 // handleHeartbeat serves GET /verify/heartbeat, the no-auth connectivity
@@ -98,6 +127,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	sess := &session{
 		token:   token,
 		tokenID: md5Hex(token),
+		user:    req.Username,
 		expires: time.Now().Add(s.ttl),
 	}
 	s.sessions[token] = sess
@@ -243,6 +273,17 @@ func (s *Server) rsaDecrypt(encrypted string) (string, error) {
 		return "", err
 	}
 	return string(plaintext), nil
+}
+
+// Decrypt base64-decodes and RSA-decrypts a value sealed with the mock's
+// public key (e.g. a client.SealPassword output), returning the
+// plaintext. Tests use it to assert the round trip.
+func (s *Server) Decrypt(encrypted string) string {
+	plaintext, err := s.rsaDecrypt(encrypted)
+	if err != nil {
+		panic(err)
+	}
+	return plaintext
 }
 
 // randomHex returns n random bytes hex-encoded.

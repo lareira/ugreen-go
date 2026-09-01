@@ -268,7 +268,17 @@ func normalizeBaseURL(raw string, complete bool) (string, error) {
 // re-login fails, the returned error is the re-login's error wrapped with
 // the request context.
 func (c *Client) Do(ctx context.Context, method, path string, body any, query url.Values, out any) error {
-	env, err := c.doWithReauth(ctx, method, path, body, query)
+	return c.DoWithHeaders(ctx, method, path, body, query, nil, out)
+}
+
+// DoWithHeaders is Do with extra request headers, e.g. the sealed-password
+// headers of password-protected operations (X-CurPass-Token and
+// X-Cloud-Token, as captured from the web UI's volume deletion). The extra
+// headers are added after the standard and auth headers, so they can
+// override them. The automatic re-auth on auth expiry (1024) applies
+// exactly as in Do: the retried request carries the same extra headers.
+func (c *Client) DoWithHeaders(ctx context.Context, method, path string, body any, query url.Values, extra http.Header, out any) error {
+	env, err := c.doWithReauth(ctx, method, path, body, query, extra)
 	if err != nil {
 		return err
 	}
@@ -283,8 +293,8 @@ func (c *Client) Do(ctx context.Context, method, path string, body any, query ur
 // doWithReauth performs a sealed request, retrying once after an automatic
 // re-login when the session expired (1024). The retry is not repeated: a
 // second 1024 is returned as-is, so a broken re-login cannot loop.
-func (c *Client) doWithReauth(ctx context.Context, method, path string, body any, query url.Values) (envelope, error) {
-	env, _, err := c.do(ctx, method, path, body, query, true)
+func (c *Client) doWithReauth(ctx context.Context, method, path string, body any, query url.Values, extra http.Header) (envelope, error) {
+	env, _, err := c.do(ctx, method, path, body, query, true, extra)
 	if err != nil {
 		return envelope{}, err
 	}
@@ -295,7 +305,7 @@ func (c *Client) doWithReauth(ctx context.Context, method, path string, body any
 		if rerr := c.reauth(ctx); rerr != nil {
 			return envelope{}, requestError(method, path, fmt.Errorf("re-auth: %w", rerr))
 		}
-		env, _, err = c.do(ctx, method, path, body, query, true)
+		env, _, err = c.do(ctx, method, path, body, query, true, extra)
 		if err != nil {
 			return envelope{}, err
 		}
@@ -311,8 +321,9 @@ func (c *Client) doWithReauth(ctx context.Context, method, path string, body any
 // envelope and response headers. Envelope error codes are returned as-is;
 // callers check env.Code (see envelopeError). The login handshake passes
 // seal=false: it is pre-auth and carries no session headers, matching the
-// web UI's wire traffic.
-func (c *Client) do(ctx context.Context, method, path string, body any, query url.Values, seal bool) (envelope, http.Header, error) {
+// web UI's wire traffic. extra headers are applied last, so they can
+// override the standard and auth headers.
+func (c *Client) do(ctx context.Context, method, path string, body any, query url.Values, seal bool, extra http.Header) (envelope, http.Header, error) {
 	u, err := url.Parse(c.baseURL + strings.TrimPrefix(path, "/"))
 	if err != nil {
 		return envelope{}, nil, fmt.Errorf("client: parse request URL: %w", err)
@@ -340,6 +351,13 @@ func (c *Client) do(ctx context.Context, method, path string, body any, query ur
 		if err := c.sealRequest(req); err != nil {
 			return envelope{}, nil, err
 		}
+	}
+	// Assign the slice directly: Set in a loop would keep only the last
+	// value per key, dropping multi-value headers. The assignment still
+	// overrides the standard and auth headers for the keys present in
+	// extra, as documented on DoWithHeaders.
+	for k, vs := range extra {
+		req.Header[k] = vs
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/lareira/ugreen-go/client"
 	"github.com/lareira/ugreen-go/system"
+	"github.com/lareira/ugreen-go/volumes"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -76,6 +77,22 @@ func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 		Name:        "ugreen_system_stats",
 		Description: "Report live system readings: CPU, memory, network, disk, volume, and fan usage.",
 	}, u.systemStats)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_volumes_list",
+		Description: "List the storage volumes: name, filesystem, mount path, and usage.",
+	}, u.volumesList)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_volumes_create",
+		Description: "Create a volume on a storage pool. The operation is synchronous; the volume appears in the list once formatting completes.",
+	}, u.volumesCreate)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_volumes_delete",
+		Description: "Delete a volume. Password-protected: the current user's password is RSA-sealed and sent in the X-CurPass-Token and X-Cloud-Token headers, as the web UI does. A wrong password fails with error 1115.",
+	}, u.volumesDelete)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_volumes_usage",
+		Description: "Report a volume's space usage breakdown: total, available, and the space consumed by shared folders, LUNs, snapshots, and system directories.",
+	}, u.volumesUsage)
 	return s
 }
 
@@ -180,6 +197,72 @@ func (u *ugreenServer) systemStats(ctx context.Context, _ *mcp.CallToolRequest, 
 		return nil, nil, errors.New(client.ErrorString(err))
 	}
 	return jsonResult(stats), nil, nil
+}
+
+// volumesList reports the storage volumes.
+func (u *ugreenServer) volumesList(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	vols, err := volumes.List(ctx, u.c)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"result": vols}), nil, nil
+}
+
+// volumesCreateArgs are the arguments of ugreen_volumes_create.
+type volumesCreateArgs struct {
+	Pool       string `json:"pool" jsonschema:"Storage pool name"`
+	Size       string `json:"size" jsonschema:"Volume size, e.g. 17GB or 1TB"`
+	Filesystem string `json:"filesystem,omitempty" jsonschema:"Filesystem: ext4 or btrfs (defaults to ext4)"`
+}
+
+// volumesCreate creates a volume on a storage pool. An omitted filesystem
+// defaults to ext4, matching the CLI (ugreen volumes create --filesystem).
+func (u *ugreenServer) volumesCreate(ctx context.Context, _ *mcp.CallToolRequest, args volumesCreateArgs) (*mcp.CallToolResult, any, error) {
+	req := volumes.CreateRequest{}
+	req.Pool = args.Pool
+	req.Storage.Size = args.Size
+	req.Storage.Filesystem = args.Filesystem
+	if req.Storage.Filesystem == "" {
+		req.Storage.Filesystem = "ext4"
+	}
+	if err := volumes.Create(ctx, u.c, req); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"created": true, "pool": args.Pool, "size": args.Size}), nil, nil
+}
+
+// volumesDeleteArgs are the arguments of ugreen_volumes_delete.
+type volumesDeleteArgs struct {
+	Device   string `json:"device" jsonschema:"Volume device path, e.g. /dev/mapper/..."`
+	Password string `json:"password,omitempty" jsonschema:"NAS password for the operation (defaults to the configured login password)"`
+}
+
+// volumesDelete deletes a volume, sealing the password into the
+// X-CurPass-Token and X-Cloud-Token headers.
+func (u *ugreenServer) volumesDelete(ctx context.Context, _ *mcp.CallToolRequest, args volumesDeleteArgs) (*mcp.CallToolResult, any, error) {
+	password := args.Password
+	if password == "" {
+		password = u.pass
+	}
+	if err := volumes.Delete(ctx, u.c, args.Device, password); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"deleted": true, "device": args.Device}), nil, nil
+}
+
+// volumesUsageArgs are the arguments of ugreen_volumes_usage.
+type volumesUsageArgs struct {
+	Pool   string `json:"pool" jsonschema:"Storage pool name"`
+	Volume string `json:"volume" jsonschema:"Volume name, e.g. volume1"`
+}
+
+// volumesUsage reports a volume's space usage breakdown.
+func (u *ugreenServer) volumesUsage(ctx context.Context, _ *mcp.CallToolRequest, args volumesUsageArgs) (*mcp.CallToolResult, any, error) {
+	usage, err := volumes.Usage(ctx, u.c, args.Pool, args.Volume)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(usage), nil, nil
 }
 
 // textResult returns a tool result carrying a single text content block.

@@ -1,6 +1,6 @@
 # Testing
 
-> **Status: auth + system landed (S1).** The mock UGOS server in
+> **Status: auth + system + volumes landed (S1/S6).** The mock UGOS server in
 > `internal/mockugos` is in place and exercised end-to-end by
 > `client/mock_test.go`. The client package's transport — base URL, standard
 > headers, envelope parsing, TLS options, pagination — landed with issue #4
@@ -28,7 +28,15 @@
 > covered by `system/system_test.go`, `system/version_test.go`,
 > `cmd/ugreen/system_test.go`, and the system tools in
 > `cmd/ugreen-mcp/server_test.go`; the build-tagged integration tests live
-> in `system/integration_test.go`.
+> in `system/integration_test.go`. The volumes domain — list, create,
+> delete, and usage — landed with issue #17 and is covered by
+> `volumes/volumes_test.go`, `client/headers_test.go` (the sealed-password
+> and extra-headers client API), `cmd/ugreen/volumes_test.go`, and the
+> volume tools in `cmd/ugreen-mcp/server_test.go`; the env-flag-gated
+> integration tests live in `volumes/integration_test.go`. The volume
+> integration tests also captured three new error codes from the real NAS
+> (1006 password decryption failed, 1115 incorrect password, 9999
+> operation failed), added to the client's code table.
 
 ## Single test seam
 
@@ -69,6 +77,11 @@ built-in test endpoints are:
 | GET | `/firmware/version/is_new` | firmware version check (auth required) |
 | GET | `/firmware/status` | firmware update state (auth required) |
 | GET | `/taskmgr/stat/get_all` | live system readings (auth required) |
+| GET | `/storage/volume/list` | volume list (auth required) |
+| GET | `/storage/volume/name` | next auto-generated volume name (auth required) |
+| POST | `/storage/volume/createWithPool` | create a volume (auth required) |
+| POST | `/storage/volume/delete` | delete a volume, password-protected (auth required) |
+| GET | `/storage/volume/spaceUsage` | volume space usage (auth required) |
 | GET | `/test/paginated` | paginated dataset (see `SetPaginatedData`) |
 | POST | `/test/task` | creates an async task |
 | GET | `/test/task/status` | polls a task's status |
@@ -144,6 +157,19 @@ issue #12) are read-only: they fetch machine info, firmware state, and
 live readings, cross-check the encoded firmware version against the
 machine's system_version, and exercise the version contract against the
 reported UGOS version (logging the warning, never failing).
+
+The volumes domain's integration tests (`volumes/integration_test.go`,
+issue #17) are gated behind `UGREEN_TEST_VOLUMES=1` — volume creation is
+the riskiest operation in the SDK, so it only runs when explicitly
+enabled, and never in CI. They create a small volume, list it, read its
+space usage, and delete it. The NAS auto-names created volumes, so the
+test identifies its volume by diffing the list before and after creation
+and marks it with a unique description (`voltest-<timestamp>`) via the
+captured describe endpoint — the unique-prefix rule applied to the
+description, since the name cannot be prefixed. Cleanup is registered
+immediately after creation and deletes every volume the test created, so
+a failed or interrupted run cannot leave volumes behind. A second test
+verifies the 1115 incorrect-password error without creating anything.
 
 ### Integration hygiene
 
