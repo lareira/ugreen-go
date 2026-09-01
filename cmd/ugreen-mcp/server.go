@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 
 	"github.com/lareira/ugreen-go/client"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -13,10 +14,14 @@ import (
 )
 
 // serverName and serverVersion identify the MCP server in the initialize
-// handshake. serverVersion tracks the SDK's client.Version.
+// handshake. serverVersion is the MCP server's own version, independent of
+// the SDK's client.Version: the SDK version is a dependency (sent to the
+// NAS as the client-version header), not the consumer's version. The CLI
+// and the MCP server are separate products and version themselves
+// separately.
 const (
 	serverName    = "ugreen-mcp"
-	serverVersion = client.Version
+	serverVersion = "0.1.0"
 )
 
 // ugreenServer binds the UGOS client to the MCP tools. Tool handlers are
@@ -25,6 +30,13 @@ type ugreenServer struct {
 	c    *client.Client
 	user string
 	pass string
+
+	// loginMu serializes the login tool's check-then-act: two concurrent
+	// calls could both observe a logged-out session and both hit
+	// /verify/login, defeating the guard. The client's own re-auth
+	// single-flight (issue #6) only covers automatic 1024 recovery, not
+	// explicit logins.
+	loginMu sync.Mutex
 }
 
 // newMCPServer builds the MCP server with the ugreen_<domain>_<action>
@@ -58,7 +70,10 @@ func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 // logout or a server-side revocation. When a session is already valid it
 // is left alone: re-login issues a new session without invalidating the
 // old one, so unconditional re-login would accumulate sessions on the NAS.
+// The mutex makes the check-then-act atomic against concurrent calls.
 func (u *ugreenServer) login(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	u.loginMu.Lock()
+	defer u.loginMu.Unlock()
 	ok, err := u.c.IsLoggedIn(ctx)
 	if err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))

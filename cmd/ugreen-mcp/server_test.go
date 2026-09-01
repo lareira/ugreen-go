@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/lareira/ugreen-go/client"
@@ -117,6 +118,15 @@ func TestToolInvocation(t *testing.T) {
 	if got := callTool(t, cs, "ugreen_auth_heartbeat"); got != `{"ok":true}` {
 		t.Errorf("heartbeat = %q, want %q", got, `{"ok":true}`)
 	}
+	// Login while already logged in must not issue a new session: re-login
+	// does not invalidate the previous one, so it would accumulate
+	// sessions on the NAS.
+	if got := callTool(t, cs, "ugreen_auth_login"); got != `{"logged_in":true}` {
+		t.Errorf("login = %q, want %q", got, `{"logged_in":true}`)
+	}
+	if got := s.LoginCount(); got != 1 {
+		t.Errorf("LoginCount after no-op login = %d, want 1", got)
+	}
 	if got := callTool(t, cs, "ugreen_auth_logout"); got != `{"logged_in":false}` {
 		t.Errorf("logout = %q, want %q", got, `{"logged_in":false}`)
 	}
@@ -128,6 +138,52 @@ func TestToolInvocation(t *testing.T) {
 	}
 	if got := callTool(t, cs, "ugreen_auth_status"); got != `{"logged_in":true}` {
 		t.Errorf("status after login = %q, want %q", got, `{"logged_in":true}`)
+	}
+	if got := s.LoginCount(); got != 2 {
+		t.Errorf("LoginCount after re-login = %d, want 2", got)
+	}
+}
+
+// TestConcurrentLogin verifies that concurrent ugreen_auth_login calls
+// after a logout issue exactly one re-login: the check-then-act is
+// serialized by the server's mutex, so the callers that lose the race see
+// the fresh session and skip.
+func TestConcurrentLogin(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser(testUser, testPassword)
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), testUser, testPassword); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	cs := connectClient(t, newHandler(c, testUser, testPassword, ""))
+	if got := callTool(t, cs, "ugreen_auth_logout"); got != `{"logged_in":false}` {
+		t.Fatalf("logout = %q, want %q", got, `{"logged_in":false}`)
+	}
+
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "ugreen_auth_login"})
+			if err != nil {
+				t.Errorf("CallTool(ugreen_auth_login): %v", err)
+				return
+			}
+			if res.IsError {
+				t.Errorf("CallTool(ugreen_auth_login): unexpected tool error: %v", res.Content)
+				return
+			}
+			if got := res.Content[0].(*mcp.TextContent).Text; got != `{"logged_in":true}` {
+				t.Errorf("login = %q, want %q", got, `{"logged_in":true}`)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if got := s.LoginCount(); got != 2 {
+		t.Errorf("LoginCount after concurrent logins = %d, want 2", got)
 	}
 }
 
