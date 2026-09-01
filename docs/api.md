@@ -7,7 +7,7 @@ with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth + system captured (S1).** The auth endpoints below were
+> **Status: auth + system + volumes captured (S1/S6).** The auth endpoints below were
 > captured from the web UI; `/verify/check`, `/verify/login`,
 > `/verify/heartbeat`, `/verify/is_login`, and `/verify/logout` are
 > additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
@@ -15,7 +15,12 @@ timestamp. Pagination via `page` / `page_size` query parameters.
 > The system endpoints — `/sysinfo/machine/common`, `/firmware/version/is_new`,
 > `/firmware/status`, and `/taskmgr/stat/get_all` — were captured from the
 > web UI (Control Panel and Task Manager) and verified against the same
-> NAS with the `system` package (issue #12). The rest of the inventory is
+> NAS with the `system` package (issue #12). The volume endpoints —
+> `/storage/volume/list`, `/storage/volume/name`,
+> `/storage/volume/createWithPool`, `/storage/volume/delete`, and
+> `/storage/volume/spaceUsage` — were captured from the web UI (Storage
+> Manager) and verified against the same NAS with the `volumes` package
+> (issue #17). The rest of the inventory is
 > populated as endpoints are captured and verified; each entry is added
 > together with its delivery slice and its per-domain doc in
 > [docs/domains/](domains/).
@@ -82,6 +87,51 @@ series (series/max/avg) used by the web UI's charts. The SDK models the
 overview and the memory structure; the history series and the overview's
 gpu samples (no GPU on the test NAS) are not modeled.
 
+## Volumes
+
+Volume/storage management (issue #17), captured from the web UI's Storage
+Manager and verified against a real NAS (UGOS Pro 1.17.0.0095). All
+endpoints require auth headers.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/storage/volume/list` | List volumes |
+| GET | `/storage/volume/name` | Next auto-generated volume name (e.g. "Volume 2") |
+| POST | `/storage/volume/createWithPool` | Create a volume on a storage pool (synchronous) |
+| POST | `/storage/volume/delete` | Delete a volume (password-protected) |
+| GET | `/storage/volume/spaceUsage` | Per-volume space usage breakdown |
+
+`GET /storage/volume/list` answers with a `result` array of volumes, each
+carrying `name` (volume1), `label` (Volume 1), `device`
+(`/dev/mapper/ug_..._pool1-volume1`), `filesystem` (ext4, btrfs), `uuid`,
+`health`, `hostname`, `total`/`used`/`available` (bytes), `hascache`/
+`cachename`, `mntpath`/`mntpaths`, `poolname`, `status`, `describe`,
+`space_alert_percent`, `ready_to_use`, `is_home`, and `cache_mode`.
+
+`POST /storage/volume/createWithPool` creates a volume **synchronously**:
+the request body is `{pool, storage: {size, filesystem}}` (e.g. `{"pool":
+"pool1", "storage": {"size": "17GB", "filesystem": "ext4"}}`) and the
+response data is empty — the volume appears in the list once formatting
+completes. The web UI calls `GET /storage/volume/name` when the
+create-volume dialog opens, to prefill the name field.
+
+`POST /storage/volume/delete` is **password-protected**: the request body
+is `{name: <device>}` and the current user's password is RSA-sealed and
+sent in the `X-CurPass-Token` and `X-Cloud-Token` headers. The password
+is sealed with a **fresh key from `POST /verify/check`** — the web UI
+re-fetches it per operation, and a password sealed with the session key
+answers 1006 "Password decryption failed!". A wrong password answers
+**1115** "Incorrect password. Operation failed" (debug: "Authentication
+failure"). The delete is **asynchronous**: the request answers success
+and the volume disappears from the list shortly after; a second delete
+while one is in progress answers 9999 "Operation failed" (debug:
+"volume ... already deleting").
+
+`GET /storage/volume/spaceUsage?poolName=...&volumeName=...` answers with
+the volume's space breakdown: `total`, `available`, `share_size`,
+`snapshot_size`, `lun_size`, `other_size`, and `finished` (whether the
+breakdown is complete).
+
 ## Version contract
 
 The SDK is tested against a specific UGOS build and warns — never fails —
@@ -128,6 +178,9 @@ and this table — see `tools/capture/README.md`.
 | 1010 | Token empty |
 | 1024 | Auth expired |
 | 1005 | Parameter error (captured from UGOS Pro 1.17.0.0095) |
+| 1006 | Password decryption failed (captured from UGOS Pro 1.17.0.0095 — a password sealed with the wrong key) |
+| 1115 | Incorrect password (captured from UGOS Pro 1.17.0.0095 — password-protected operations like volume deletion) |
+| 9999 | Operation failed (captured from UGOS Pro 1.17.0.0095 — an operation already in progress, e.g. a volume already being deleted) |
 | 404 | Not found — the real NAS answers unknown routes with a **bare HTTP 404 and an empty body** (no envelope), captured from UGOS Pro 1.17.0.0095 |
 | 5000 | Task failed (provisional — mock contract, not yet captured) |
 | 3000 / 3002 / 3037 | VM-family errors |
@@ -149,7 +202,7 @@ generic `*client.Error`):
 | `*client.NotFoundError` | 404 (HTTP status) |
 | `*client.ValidationError` | 1005 |
 | `*client.TaskFailedError` | 5000 (provisional) |
-| `*client.Error` | any other code |
+| `*client.Error` | 1006 (password decryption failed), 1115 (incorrect password), 9999 (operation failed), any other code |
 
 Every error carries the envelope's `code`, `msg`, and optional `debug`
 field. `client.Retryable(err)` reports whether an error is worth retrying:
@@ -170,19 +223,22 @@ the raw error (or report the session state).
 
 ## Async tasks
 
-Long-running operations (e.g. volume creation) return a task handle
-(`*client.Task`) instead of blocking: the create response carries a
-`task_id`, and the caller polls a status endpoint until the task reaches a
-terminal state. `Task.Wait(ctx)` blocks until completion, polling at a
-configurable interval (`client.WithPollInterval`, default 1s); callers that
-want to drive the loop themselves poll with `Task.Status(ctx)`. Wait
-returns the task's result on success and a `*client.TaskFailedError`
-(5000) when the task failed. Both honour context cancellation.
+Long-running operations return a task handle (`*client.Task`) instead of
+blocking: the create response carries a `task_id`, and the caller polls a
+status endpoint until the task reaches a terminal state. `Task.Wait(ctx)`
+blocks until completion, polling at a configurable interval
+(`client.WithPollInterval`, default 1s); callers that want to drive the
+loop themselves poll with `Task.Status(ctx)`. Wait returns the task's
+result on success and a `*client.TaskFailedError` (5000) when the task
+failed. Both honour context cancellation.
 
 The status response shape — `{task_id, status, progress}`, plus `result`
 on success and `msg` on failure, with statuses `running` / `success` /
 `failed` — is the mock's contract, provisional until captured from the
-real NAS (S1+).
+real NAS (S1+). No captured operation returns a task handle yet: volume
+creation (issue #17) is synchronous, and volume deletion is asynchronous
+in the sense that the volume disappears from the list shortly after the
+request answers success — neither returns a `task_id`.
 
 ## SDK-side validation
 
@@ -216,7 +272,7 @@ lands in this inventory together with its domain slice.
 | Shared folders | `shares` | S3 | _pending_ |
 | Files | `files` | S4 | _pending_ |
 | iSCSI | `iscsi` | S5 | _pending_ |
-| Volumes / storage | `volumes` | S6 | _pending_ |
+| Volumes / storage | `volumes` | S6 | `/storage/volume/list`, `/storage/volume/name`, `/storage/volume/createWithPool`, `/storage/volume/delete`, `/storage/volume/spaceUsage` |
 | Apps | `apps` | S7 | _pending_ |
 | Network | `network` | S7 | _pending_ |
 | System | `system` | S1 | `/sysinfo/machine/common`, `/firmware/version/is_new`, `/firmware/status`, `/taskmgr/stat/get_all` |

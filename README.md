@@ -8,7 +8,7 @@ This project reverse-engineers the undocumented HTTP API from the web UI's
 traffic and verifies it against a real NAS, so the device can be automated
 from Go, a terminal, or an AI assistant.
 
-> **Status: S1 in progress.** The client package — transport, auth (RSA
+> **Status: S1/S6 in progress.** The client package — transport, auth (RSA
 > login handshake, token sealing), typed errors, automatic single-flight
 > re-auth, async task machinery, and SDK-side validation — has landed
 > (issues #4–#8). The `ugreen` CLI skeleton — `ugreen <domain> <action>`
@@ -19,7 +19,10 @@ from Go, a terminal, or an AI assistant.
 > with issue #11. The system domain — hardware, firmware, live readings,
 > and the version contract (`system.SupportedVersion` /
 > `system.CheckVersion`) — landed with issue #12 as the first tracer
-> bullet through the SDK, CLI, and MCP. Domain slices (users, groups,
+> bullet through the SDK, CLI, and MCP. The volumes domain — list,
+> create, delete, and usage — landed with issue #17, including the
+> password-protected delete (RSA-sealed `X-CurPass-Token` header) and
+> env-flag-gated integration tests. Domain slices (users, groups,
 > shares, …) and their MCP tools land with delivery slices S2+ (see
 > [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
 
@@ -95,6 +98,12 @@ ugreen auth login --dry-run --host 192.0.2.20 --user admin --password hunter2
 ugreen system info       # hardware + identity (model, serial, UGOS version)
 ugreen system firmware   # firmware version + update status
 ugreen system stats      # live readings (CPU, memory, network, fans)
+
+# Volume/storage operations (issue #17).
+ugreen volumes list      # list volumes (name, filesystem, mount path, usage)
+ugreen volumes create --pool pool1 --size 17GB --filesystem ext4
+ugreen volumes delete --device /dev/mapper/...   # password-protected
+ugreen volumes usage --pool pool1 --volume volume1
 ```
 
 Credentials can also come from the `UGREEN_HOST` / `UGREEN_USER` /
@@ -102,8 +111,11 @@ Credentials can also come from the `UGREEN_HOST` / `UGREEN_USER` /
 overridden with `UGREEN_CONFIG_DIR`. Errors are decorated with their UGOS
 code (`error 1024 (auth expired): …`). When the NAS runs a UGOS version
 other than the tested one, `ugreen system info` / `firmware` print a
-warning to stderr — the command still succeeds (issue #12). Domain
-commands (`ugreen user list`, …) land with their delivery slices.
+warning to stderr — the command still succeeds (issue #12). Volume
+creation and deletion preview their request with `--dry-run`; deletion
+is password-protected and defaults `--password` to the login password
+(issue #17). Domain commands (`ugreen user list`, …) land with their
+delivery slices.
 
 ### MCP server
 
@@ -123,8 +135,8 @@ configured entirely via environment variables:
 The server logs in at startup — fail fast on bad credentials — and the
 client re-authenticates automatically when the session expires. When the
 NAS runs a UGOS version other than the tested one, the server logs a
-warning at startup (issue #12). The current tools are the auth and
-system domains, the only ones captured so far (S1):
+warning at startup (issue #12). The current tools are the auth, system,
+and volumes domains, the only ones captured so far (S1/S6):
 
 - `ugreen_auth_login` / `ugreen_auth_logout` — manage the NAS session
 - `ugreen_auth_status` — is the session logged in?
@@ -132,6 +144,10 @@ system domains, the only ones captured so far (S1):
 - `ugreen_system_info` — hardware + identity (model, serial, UGOS version)
 - `ugreen_system_firmware` — firmware version + update status
 - `ugreen_system_stats` — live readings (CPU, memory, network, fans)
+- `ugreen_volumes_list` — list volumes
+- `ugreen_volumes_create` — create a volume on a storage pool
+- `ugreen_volumes_delete` — delete a volume (password-protected)
+- `ugreen_volumes_usage` — volume space usage breakdown
 
 Domain tools (`ugreen_users_*`, `ugreen_shares_*`, …) land with their
 delivery slices.

@@ -74,6 +74,7 @@ type Server struct {
 	mu              sync.Mutex
 	started         time.Time
 	key             *rsa.PrivateKey
+	checkKey        *rsa.PrivateKey   // /verify/check key override, nil = key
 	users           map[string]string // username -> password
 	sessions        map[string]*session
 	authType        string // login response auth_type, "header" by default
@@ -115,12 +116,31 @@ type Server struct {
 	authExpiredCount int // requests rejected with 1024
 
 	requestCount int // all requests served, counting prefix-less ones
+
+	volumes           []map[string]any // /storage/volume/list data, default one volume
+	volumeSeq         int              // next auto-generated volume number ("Volume N")
+	volumeCreateCount int              // /storage/volume/createWithPool requests served
+	volumeDeleteCount int              // /storage/volume/delete requests served
+
+	volumeListErrCode   int // when != 0, /storage/volume/list fails with this code
+	volumeListErrMsg    string
+	volumeNameErrCode   int // when != 0, /storage/volume/name fails with this code
+	volumeNameErrMsg    string
+	volumeCreateErrCode int // when != 0, /storage/volume/createWithPool fails with this code
+	volumeCreateErrMsg  string
+	volumeDeleteErrCode int // when != 0, /storage/volume/delete fails with this code
+	volumeDeleteErrMsg  string
+	volumeUsageErrCode  int // when != 0, /storage/volume/spaceUsage fails with this code
+	volumeUsageErrMsg   string
 }
 
-// session is an issued login session.
+// session is an issued login session. user is the session's username,
+// needed by password-protected operations (e.g. volume deletion, which
+// validates the submitted password against the session's user).
 type session struct {
 	token   string
 	tokenID string
+	user    string
 	expires time.Time
 }
 
@@ -146,6 +166,8 @@ func New(t *testing.T) *Server {
 		tasks:           make(map[string]*Task),
 		systemVersion:   systemVersion,
 		firmwareVersion: firmwareVersionData,
+		volumes:         defaultVolumes(),
+		volumeSeq:       2, // the default volume is "Volume 1", so the next is "Volume 2"
 	}
 	s.srv = httptest.NewTLSServer(http.HandlerFunc(s.serveHTTP))
 	t.Cleanup(s.Close)
@@ -461,6 +483,21 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "taskmgr/stat/get_all":
 		s.handleLiveStats(w, r)
+		return
+	case "storage/volume/list":
+		s.handleVolumeList(w, r)
+		return
+	case "storage/volume/name":
+		s.handleVolumeName(w, r)
+		return
+	case "storage/volume/createWithPool":
+		s.handleVolumeCreate(w, r)
+		return
+	case "storage/volume/delete":
+		s.handleVolumeDelete(w, r)
+		return
+	case "storage/volume/spaceUsage":
+		s.handleVolumeUsage(w, r)
 		return
 	}
 	s.handleRoute(w, r, path)
