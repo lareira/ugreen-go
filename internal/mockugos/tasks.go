@@ -78,6 +78,7 @@ func (s *Server) handleTaskStatus(w http.ResponseWriter, r *http.Request) {
 		s.Error(w, client.CodeNotFound, "task not found")
 		return
 	}
+	s.taskStatusCount++
 	data := map[string]any{
 		"task_id":  t.id,
 		"status":   t.status,

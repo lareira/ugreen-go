@@ -67,19 +67,20 @@ type Server struct {
 	t   *testing.T
 	srv *httptest.Server
 
-	mu             sync.Mutex
-	started        time.Time
-	key            *rsa.PrivateKey
-	users          map[string]string // username -> password
-	sessions       map[string]*session
-	authType       string // login response auth_type, "header" by default
-	ttl            time.Duration
-	routes         map[string]http.HandlerFunc
-	publicRoutes   map[string]http.HandlerFunc
-	datasets       map[string][]json.RawMessage
-	publicDatasets map[string][]json.RawMessage
-	tasks          map[string]*Task
-	taskSeq        int
+	mu              sync.Mutex
+	started         time.Time
+	key             *rsa.PrivateKey
+	users           map[string]string // username -> password
+	sessions        map[string]*session
+	authType        string // login response auth_type, "header" by default
+	ttl             time.Duration
+	routes          map[string]http.HandlerFunc
+	publicRoutes    map[string]http.HandlerFunc
+	datasets        map[string][]json.RawMessage
+	publicDatasets  map[string][]json.RawMessage
+	tasks           map[string]*Task
+	taskSeq         int
+	taskStatusCount int // /test/task/status requests served
 
 	heartbeatHdr     http.Header // headers of the last /verify/heartbeat request
 	heartbeatErrCode int         // when != 0, /verify/heartbeat fails with this code
@@ -388,6 +389,14 @@ func (s *Server) Task(id string) *Task {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.tasks[id]
+}
+
+// TaskStatusCount returns how many /test/task/status requests the mock has
+// served. Task polling tests use it to assert Wait polls repeatedly.
+func (s *Server) TaskStatusCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.taskStatusCount
 }
 
 // newTaskID allocates the next sequential task id.
