@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lareira/ugreen-go/validate"
 )
 
 // Version is the SDK version, sent as the client-version request header.
@@ -146,6 +148,9 @@ func WithReauthTimeout(d time.Duration) Option {
 
 // New returns a client for the given host, e.g. "192.168.20.20" or
 // "https://nas.local:9443". The base URL is https://<host>:9443/ugreen/v1/.
+// Host is conditionally required: only when WithBaseURL is not given, an
+// empty host fails with a *validate.Error before anything is built
+// (field-dependency validation, issue #8).
 func New(host string, opts ...Option) (*Client, error) {
 	o := options{
 		clientID:      defaultClientID,
@@ -155,6 +160,13 @@ func New(host string, opts ...Option) (*Client, error) {
 	}
 	for _, opt := range opts {
 		opt(&o)
+	}
+	var v validate.Validator
+	v.When(o.baseURL == "", func(v *validate.Validator) {
+		v.Required("host", host)
+	})
+	if err := v.Err(); err != nil {
+		return nil, err
 	}
 	base, err := buildBaseURL(o.baseURL, host)
 	if err != nil {

@@ -96,6 +96,8 @@ type Server struct {
 	loginBlock <-chan struct{} // when != nil, /verify/login waits on it before responding
 
 	authExpiredCount int // requests rejected with 1024
+
+	requestCount int // all requests served, counting prefix-less ones
 }
 
 // session is an issued login session.
@@ -247,6 +249,15 @@ func (s *Server) AuthExpiredCount() int {
 	return s.authExpiredCount
 }
 
+// RequestCount returns how many requests the mock has served in total,
+// including the verify endpoints and prefix-less ones. Validation tests
+// use it to assert a failed validation sent no request at all.
+func (s *Server) RequestCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.requestCount
+}
+
 // SetLoginDelay makes /verify/login take the given time before responding.
 // Re-auth tests use it to keep a re-login in flight while concurrent
 // requests arrive.
@@ -313,6 +324,9 @@ func (s *Server) elapsed() float64 {
 // body, mirroring the real NAS (captured from UGOS Pro 1.17.0.0095): the
 // envelope is not used for routing failures.
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.requestCount++
+	s.mu.Unlock()
 	path := strings.TrimPrefix(r.URL.Path, basePath)
 	if path == r.URL.Path {
 		w.WriteHeader(http.StatusNotFound)

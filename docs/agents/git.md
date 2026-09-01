@@ -85,7 +85,7 @@ One per domain package; use when the change is confined to a single domain:
 
 Use when the change touches shared code or spans multiple domains:
 
-`client`, `models`, `cli`, `mcp`, `docs`, `ci`, `tools`
+`client`, `models`, `validate`, `cli`, `mcp`, `docs`, `ci`, `tools`
 
 ### No scope
 

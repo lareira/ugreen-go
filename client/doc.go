@@ -1,11 +1,13 @@
 // Package client implements the UGOS Pro HTTP transport: base URL handling,
 // the RSA login handshake, per-request token sealing, the response envelope,
-// typed errors, and automatic re-authentication with single-flight semantics.
+// typed errors, automatic re-authentication with single-flight semantics,
+// and SDK-side request validation (see the validate package).
 //
 // Status: transport, envelope, pagination, auth (login, token sealing,
 // logout, session check), and the heartbeat connectivity probe landed
-// (issues #4, #5, #49, #50); typed errors and re-authentication land with
-// issue #6.
+// (issues #4, #5, #49, #50); typed errors and re-authentication landed
+// with issue #6, the async task machinery with issue #7, and SDK-side
+// validation (New's conditional host, Login's credentials) with issue #8.
 //
 // This is the single test seam of the SDK: unit tests for the SDK, CLI, and
 // MCP server all exercise this package's HTTP boundary against a mock UGOS
