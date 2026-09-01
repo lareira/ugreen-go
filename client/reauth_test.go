@@ -185,6 +185,116 @@ func TestReauthSingleFlight(t *testing.T) {
 	}
 }
 
+// TestReauthExplicit verifies the exported Reauth: it re-authenticates
+// with the stored credentials and leaves a valid session behind.
+func TestReauthExplicit(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	s.ExpireSessions()
+
+	if err := c.Reauth(context.Background()); err != nil {
+		t.Fatalf("Reauth: %v", err)
+	}
+	ok, err := c.IsLoggedIn(context.Background())
+	if err != nil {
+		t.Fatalf("IsLoggedIn: %v", err)
+	}
+	if !ok {
+		t.Error("IsLoggedIn = false after Reauth, want true")
+	}
+	if got := s.LoginCount(); got != 2 {
+		t.Errorf("LoginCount = %d, want 2 (initial + one re-login)", got)
+	}
+}
+
+// TestReauthNoCredentials verifies that Reauth fails with
+// ErrNoCredentials when nothing was stored: Login was never called, or a
+// successful Logout cleared the credentials.
+func TestReauthNoCredentials(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+
+	// Never logged in.
+	if err := c.Reauth(context.Background()); !errors.Is(err, client.ErrNoCredentials) {
+		t.Errorf("Reauth without login = %v, want ErrNoCredentials", err)
+	}
+
+	// Logged in, then logged out: Logout clears the credentials.
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if err := c.Logout(context.Background()); err != nil {
+		t.Fatalf("Logout: %v", err)
+	}
+	if err := c.Reauth(context.Background()); !errors.Is(err, client.ErrNoCredentials) {
+		t.Errorf("Reauth after logout = %v, want ErrNoCredentials", err)
+	}
+	if got := s.LoginCount(); got != 1 {
+		t.Errorf("LoginCount = %d, want 1 (no re-login without credentials)", got)
+	}
+}
+
+// TestReauthJoinsAutomaticFlight verifies that an explicit Reauth shares
+// the automatic re-auth's single-flight: a Do-based call recovering from
+// 1024 and a concurrent Reauth must produce exactly one re-login.
+func TestReauthJoinsAutomaticFlight(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	echoOK(s)
+	c := newTestClient(t, s)
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	release := make(chan struct{})
+	s.SetLoginBlock(release)
+	s.SetLoginDelay(100 * time.Millisecond)
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	s.ExpireSessions()
+
+	// The Get becomes the flight leader; its re-login blocks in the mock.
+	// The Reauth callers join the same flight instead of starting a second
+	// login.
+	const n = 5
+	var wg sync.WaitGroup
+	errs := make(chan error, n+1) // 1 leader + n Reauth callers
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		errs <- c.Get(context.Background(), "/test/echo", nil, nil)
+	}()
+	waitLoginCount(t, s, 2) // initial login + the blocked re-login
+
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- c.Reauth(context.Background())
+		}()
+	}
+	// The leader's request has been rejected with 1024 and the Reauth
+	// callers are about to join the in-flight login. Only then release it.
+	waitAuthExpired(t, s, 1)
+	releaseOnce.Do(func() { close(release) })
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("call: %v", err)
+		}
+	}
+	if got := s.LoginCount(); got != 2 {
+		t.Errorf("LoginCount = %d, want 2 (initial + one shared re-login)", got)
+	}
+}
+
 // waitLoginCount polls until the mock has served want login requests,
 // failing the test after a timeout.
 func waitLoginCount(t *testing.T, s *mockugos.Server, want int) {

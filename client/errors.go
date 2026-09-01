@@ -144,6 +144,26 @@ func CodeName(code int) string {
 	return ""
 }
 
+// ErrorString renders an error for humans: UGOS errors carry their code,
+// a friendly code name (CodeName), the server message, and the debug
+// field; other errors render as-is. It is the shared decoration used by
+// the CLI's error output and the MCP server's tool results.
+func ErrorString(err error) string {
+	var ugosErr *Error
+	if errors.As(err, &ugosErr) {
+		s := fmt.Sprintf("error %d", ugosErr.Code)
+		if name := CodeName(ugosErr.Code); name != "" {
+			s += fmt.Sprintf(" (%s)", name)
+		}
+		s += ": " + ugosErr.Msg
+		if ugosErr.Debug != "" {
+			s += fmt.Sprintf(" (debug: %s)", ugosErr.Debug)
+		}
+		return s
+	}
+	return err.Error()
+}
+
 // envelopeError returns the typed error for a non-200 envelope code, or
 // nil.
 func envelopeError(env envelope) error {

@@ -62,20 +62,13 @@ func writeJSON(w io.Writer, v any) error {
 	return nil
 }
 
-// decorateError renders an error for stderr: UGOS errors carry their code,
-// a friendly code name (client.CodeName), the server message, and the
-// debug field; auth errors get a re-login hint.
+// decorateError renders an error for stderr: the shared client.ErrorString
+// decoration (code, friendly name, message, debug), plus a re-login hint
+// for auth errors that a login can repair.
 func decorateError(err error) string {
 	var ugosErr *client.Error
 	if errors.As(err, &ugosErr) {
-		s := fmt.Sprintf("error %d", ugosErr.Code)
-		if name := client.CodeName(ugosErr.Code); name != "" {
-			s += fmt.Sprintf(" (%s)", name)
-		}
-		s += ": " + ugosErr.Msg
-		if ugosErr.Debug != "" {
-			s += fmt.Sprintf(" (debug: %s)", ugosErr.Debug)
-		}
+		s := client.ErrorString(err)
 		switch ugosErr.Code {
 		case client.CodeTokenEmpty, client.CodeAuthExpired:
 			// A missing or expired session can be repaired by logging in;

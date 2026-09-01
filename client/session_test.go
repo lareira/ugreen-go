@@ -136,6 +136,19 @@ func TestCodeName(t *testing.T) {
 	}
 }
 
+func TestErrorString(t *testing.T) {
+	ugosErr := &client.Error{Code: client.CodeAuthExpired, Msg: "Login has expired, please login again!", Debug: "token format is invalid"}
+	if got, want := client.ErrorString(ugosErr), "error 1024 (auth expired): Login has expired, please login again! (debug: token format is invalid)"; got != want {
+		t.Errorf("ErrorString(UGOS error) = %q, want %q", got, want)
+	}
+	if got, want := client.ErrorString(&client.Error{Code: 9999, Msg: "mystery"}), "error 9999: mystery"; got != want {
+		t.Errorf("ErrorString(unknown code) = %q, want %q", got, want)
+	}
+	if got, want := client.ErrorString(errors.New("boom")), "boom"; got != want {
+		t.Errorf("ErrorString(non-UGOS error) = %q, want %q", got, want)
+	}
+}
+
 func TestIsAuthExpired(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
