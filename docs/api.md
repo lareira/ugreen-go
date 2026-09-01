@@ -117,8 +117,9 @@ get clear, typed errors instead of opaque server failures:
 
 - **Required fields** — e.g. `Login` requires `username` and `password`
   (empty or whitespace-only values fail).
-- **Field dependencies** — conditional fields (a field that is required
-  only when another has a given value) via `validate.Validator.When`.
+- **Field dependencies** — conditional fields via `validate.Validator.When`,
+  e.g. `New` requires `host` only when no explicit base URL is given
+  (`WithBaseURL`).
 - **Typed errors** — a failed validation returns `*validate.Error`, matchable
   with `errors.As`; it lists every failed field in check order, e.g.
   `validation failed: username: is required; password: is required`. This is

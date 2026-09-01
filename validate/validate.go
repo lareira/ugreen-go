@@ -49,9 +49,8 @@ func (v *Validator) Required(field string, value string) {
 
 // When runs the checks only if cond holds — the field-dependency
 // primitive: fields that are required or forbidden depending on another
-// field's value. Nil checks are ignored. No delivered operation has
-// conditional fields yet; the first domain slice that does wires When in
-// and exercises this path in production.
+// field's value. Nil checks are ignored. The client wires it in New: the
+// host is required only when no explicit base URL is given (WithBaseURL).
 func (v *Validator) When(cond bool, checks ...func(*Validator)) {
 	if !cond {
 		return

@@ -7,7 +7,7 @@
 // logout, session check), and the heartbeat connectivity probe landed
 // (issues #4, #5, #49, #50); typed errors and re-authentication landed
 // with issue #6, the async task machinery with issue #7, and SDK-side
-// validation of Login with issue #8.
+// validation (New's conditional host, Login's credentials) with issue #8.
 //
 // This is the single test seam of the SDK: unit tests for the SDK, CLI, and
 // MCP server all exercise this package's HTTP boundary against a mock UGOS

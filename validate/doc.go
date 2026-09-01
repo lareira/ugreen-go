@@ -4,7 +4,9 @@
 // (issue #8).
 //
 // Domain packages run one Validator per operation before calling the
-// client. Required and conditional checks only apply to string fields for
+// client. The client itself uses it in New (host conditionally required:
+// only when WithBaseURL is absent) and Login (username/password required).
+// Required and conditional checks only apply to string fields for
 // now — the delivered operations so far take strings (host, username,
 // password). When a domain slice needs non-string checks (non-empty
 // slices, positive numbers), they extend this package together with that

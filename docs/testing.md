@@ -84,7 +84,7 @@ client tests goes through the mock.
 
 | Module | Coverage |
 | --- | --- |
-| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login (issue #8) |
+| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login and New's conditional host (issue #8) |
 | `validate` | required-field and conditional checks, error aggregation (issue #8) |
 | Domain packages | per-domain request/response semantics |
 | `cmd/ugreen` | command output against the mock |
