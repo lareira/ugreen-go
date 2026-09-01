@@ -110,6 +110,28 @@ on success and `msg` on failure, with statuses `running` / `success` /
 `failed` — is the mock's contract, provisional until captured from the
 real NAS (S1+).
 
+## SDK-side validation
+
+The SDK validates requests before they are sent (issue #8), so SDK users
+get clear, typed errors instead of opaque server failures:
+
+- **Required fields** — e.g. `Login` requires `username` and `password`
+  (empty or whitespace-only values fail).
+- **Field dependencies** — conditional fields (a field that is required
+  only when another has a given value) via `validate.Validator.When`.
+- **Typed errors** — a failed validation returns `*validate.Error`, matchable
+  with `errors.As`; it lists every failed field in check order, e.g.
+  `validation failed: username: is required; password: is required`. This is
+  distinct from `*client.ValidationError` (envelope 1005): that one means
+  the server rejected a sent request.
+
+**Validator-call replication**: where the web UI performs validator calls
+before submitting a form (e.g. checking that a username is taken), the SDK
+replicates that call through the client inside the operation and maps its
+failure to a typed error, so server-side validation errors are caught
+before submission. No validator endpoints have been captured yet; each one
+lands in this inventory together with its domain slice.
+
 ## Domains
 
 | Domain | Package | Slice | Endpoints |

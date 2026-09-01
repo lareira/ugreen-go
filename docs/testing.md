@@ -13,7 +13,9 @@
 > re-auth landed with issue #6 and are covered by `client/errors_test.go`
 > and `client/reauth_test.go`. The async task machinery — the `Task` handle
 > with `Wait` and `Status` — landed with issue #7 and is covered by
-> `client/task_test.go`.
+`client/task_test.go`. The SDK-side validation layer — the `validate`
+package and its `Login` integration — landed with issue #8 and is covered
+by `validate/validate_test.go` and `client/validate_test.go`.
 
 ## Single test seam
 
@@ -66,7 +68,13 @@ exception to the single seam: a few cases the client cannot express (raw
 envelope access, custom auth headers) use a local `doRaw` helper against the
 mock directly. Everything else goes through the client.
 
-`client/errors_test.go`'s `TestRetryableNetworkErrors` is a second, narrow
+The `validate` package's tests (`validate/validate_test.go`) are a second
+exception of a different kind: validation is pure logic with no network
+involvement, so its public API is the seam under test, with no mock at all.
+The client-side proof that validation runs before requests are sent
+(`client/validate_test.go`) goes through the mock like everything else.
+
+`client/errors_test.go`'s `TestRetryableNetworkErrors` is a third, narrow
 exception: the mock cannot produce network-level failures (connection
 refused, timeouts), so that test exercises `Retryable` against a real
 closed port and hand-built `net.Error` values. Everything else in the
@@ -76,7 +84,8 @@ client tests goes through the mock.
 
 | Module | Coverage |
 | --- | --- |
-| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7) |
+| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login (issue #8) |
+| `validate` | required-field and conditional checks, error aggregation (issue #8) |
 | Domain packages | per-domain request/response semantics |
 | `cmd/ugreen` | command output against the mock |
 | `cmd/ugreen-mcp` | tool registration and invocation against the mock |
