@@ -212,15 +212,19 @@ func (u *ugreenServer) volumesList(ctx context.Context, _ *mcp.CallToolRequest, 
 type volumesCreateArgs struct {
 	Pool       string `json:"pool" jsonschema:"Storage pool name"`
 	Size       string `json:"size" jsonschema:"Volume size, e.g. 17GB or 1TB"`
-	Filesystem string `json:"filesystem,omitempty" jsonschema:"Filesystem: ext4 or btrfs"`
+	Filesystem string `json:"filesystem,omitempty" jsonschema:"Filesystem: ext4 or btrfs (defaults to ext4)"`
 }
 
-// volumesCreate creates a volume on a storage pool.
+// volumesCreate creates a volume on a storage pool. An omitted filesystem
+// defaults to ext4, matching the CLI (ugreen volumes create --filesystem).
 func (u *ugreenServer) volumesCreate(ctx context.Context, _ *mcp.CallToolRequest, args volumesCreateArgs) (*mcp.CallToolResult, any, error) {
 	req := volumes.CreateRequest{}
 	req.Pool = args.Pool
 	req.Storage.Size = args.Size
 	req.Storage.Filesystem = args.Filesystem
+	if req.Storage.Filesystem == "" {
+		req.Storage.Filesystem = "ext4"
+	}
 	if err := volumes.Create(ctx, u.c, req); err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
 	}

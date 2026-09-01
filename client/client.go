@@ -352,10 +352,12 @@ func (c *Client) do(ctx context.Context, method, path string, body any, query ur
 			return envelope{}, nil, err
 		}
 	}
+	// Assign the slice directly: Set in a loop would keep only the last
+	// value per key, dropping multi-value headers. The assignment still
+	// overrides the standard and auth headers for the keys present in
+	// extra, as documented on DoWithHeaders.
 	for k, vs := range extra {
-		for _, v := range vs {
-			req.Header.Set(k, v)
-		}
+		req.Header[k] = vs
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

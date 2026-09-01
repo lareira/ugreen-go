@@ -319,10 +319,11 @@ func TestVolumeTools(t *testing.T) {
 		t.Errorf("volume = %v, want volume1/ext4/pool1", v)
 	}
 
-	// ugreen_volumes_create: creates a second volume.
+	// ugreen_volumes_create: creates a second volume. The filesystem is
+	// omitted to pin the ext4 default (matching the CLI).
 	var created map[string]any
 	if err := json.Unmarshal([]byte(callToolArgs(t, cs, "ugreen_volumes_create", map[string]any{
-		"pool": "pool1", "size": "17GB", "filesystem": "ext4",
+		"pool": "pool1", "size": "17GB",
 	})), &created); err != nil {
 		t.Fatalf("volumes_create result is not JSON: %v", err)
 	}
@@ -331,6 +332,15 @@ func TestVolumeTools(t *testing.T) {
 	}
 	if got := s.VolumeCount(); got != 2 {
 		t.Errorf("volume count = %d, want 2", got)
+	}
+	// The created volume must carry the defaulted filesystem.
+	list = callToolJSON(t, cs, "ugreen_volumes_list")
+	vols = list["result"].([]any)
+	if len(vols) != 2 {
+		t.Fatalf("volumes_list = %v, want two volumes", list)
+	}
+	if fs := vols[1].(map[string]any)["filesystem"]; fs != "ext4" {
+		t.Errorf("created volume filesystem = %v, want ext4 (default)", fs)
 	}
 
 	// ugreen_volumes_usage: the space usage breakdown.

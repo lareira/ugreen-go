@@ -7,6 +7,7 @@ package client_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/lareira/ugreen-go/internal/mockugos"
@@ -52,18 +53,24 @@ func TestDoWithHeaders(t *testing.T) {
 	}
 
 	// The handler echoes the request headers back, so the test can assert
-	// the extra headers arrived and the standard ones are still there.
+	// the extra headers arrived (all values of a multi-value header) and
+	// the standard ones are still there.
 	s.Handle("/test/headers", func(w http.ResponseWriter, r *http.Request) {
 		s.Success(w, map[string]string{
 			"x-cur-pass-token": r.Header.Get("X-CurPass-Token"),
 			"client-id":        r.Header.Get("client-id"),
+			"x-multi":          strings.Join(r.Header.Values("X-Multi"), ","),
 		})
 	})
 	var out struct {
 		CurPassToken string `json:"x-cur-pass-token"`
 		ClientID     string `json:"client-id"`
+		Multi        string `json:"x-multi"`
 	}
-	extra := http.Header{"X-CurPass-Token": {"sealed-password"}}
+	extra := http.Header{
+		"X-CurPass-Token": {"sealed-password"},
+		"X-Multi":         {"a", "b"},
+	}
 	if err := c.DoWithHeaders(context.Background(), http.MethodPost, "/test/headers", nil, nil, extra, &out); err != nil {
 		t.Fatalf("DoWithHeaders: %v", err)
 	}
@@ -72,6 +79,9 @@ func TestDoWithHeaders(t *testing.T) {
 	}
 	if out.ClientID != "ugreen-go" {
 		t.Errorf("client-id = %q, want ugreen-go", out.ClientID)
+	}
+	if out.Multi != "a,b" {
+		t.Errorf("x-multi = %q, want a,b (all values preserved)", out.Multi)
 	}
 }
 
