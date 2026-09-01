@@ -13,8 +13,11 @@ from Go, a terminal, or an AI assistant.
 > re-auth, async task machinery, and SDK-side validation — has landed
 > (issues #4–#8). The `ugreen` CLI skeleton — `ugreen <domain> <action>`
 > structure, `-o json`, `--dry-run`, session caching, and error-code
-> decoration — landed with issue #9. Domain slices (users, groups, shares,
-> …) and MCP tools land with delivery slices S2+ (see
+> decoration — landed with issue #9. The `ugreen-mcp` MCP server —
+> streamable HTTP on port 8080, `ugreen_<domain>_<action>` tools,
+> env-var configuration, optional bearer token, Docker image — landed
+> with issue #11. Domain slices (users, groups, shares, …) and their MCP
+> tools land with delivery slices S2+ (see
 > [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
 
 ## Tested versions
@@ -88,6 +91,45 @@ Credentials can also come from the `UGREEN_HOST` / `UGREEN_USER` /
 overridden with `UGREEN_CONFIG_DIR`. Errors are decorated with their UGOS
 code (`error 1024 (auth expired): …`). Domain commands (`ugreen user
 list`, …) land with their delivery slices.
+
+### MCP server
+
+`ugreen-mcp` exposes the NAS to MCP clients (AI assistants) over
+streamable HTTP, with tools named `ugreen_<domain>_<action>`. It is
+configured entirely via environment variables:
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `UGREEN_HOST` | yes | — | NAS host |
+| `UGREEN_USER` | yes | — | NAS username |
+| `UGREEN_PASSWORD` | yes | — | NAS password |
+| `UGREEN_INSECURE` | no | `false` | Skip TLS certificate verification (self-signed NAS certs) |
+| `UGREEN_MCP_TOKEN` | no | empty | Bearer token for the MCP endpoint; empty = no auth (trusted network) |
+| `UGREEN_MCP_ADDR` | no | `:8080` | Listen address |
+
+The server logs in at startup — fail fast on bad credentials — and the
+client re-authenticates automatically when the session expires. The
+current tools are the auth domain, the only one captured so far (S1):
+
+- `ugreen_auth_login` / `ugreen_auth_logout` — manage the NAS session
+- `ugreen_auth_status` — is the session logged in?
+- `ugreen_auth_heartbeat` — public connectivity probe
+
+Domain tools (`ugreen_users_*`, `ugreen_shares_*`, …) land with their
+delivery slices.
+
+```sh
+docker run -d --name ugreen-mcp -p 8080:8080 \
+  -e UGREEN_HOST=192.168.20.20 \
+  -e UGREEN_USER=admin \
+  -e UGREEN_PASSWORD=hunter2 \
+  -e UGREEN_INSECURE=true \
+  -e UGREEN_MCP_TOKEN=change-me \
+  ghcr.io/lareira/ugreen-mcp
+```
+
+Point your MCP client at `http://localhost:8080/` with the bearer token
+(`Authorization: Bearer change-me`).
 
 > The `client` package is the single test seam: SDK, CLI, and MCP tests all
 > run against a mock UGOS server built on `httptest`. See

@@ -37,3 +37,11 @@ jobs:
           # Must be built with Go >= the module floor (go 1.27 in go.mod);
           # older releases (e.g. v2.1.2, built with go1.24) refuse to run.
           version: v2.13.2
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t ugreen-mcp:ci .
