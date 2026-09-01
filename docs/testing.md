@@ -11,7 +11,9 @@
 > lifecycle — logout and session check — landed with issue #49 and is
 > covered by `client/auth_test.go`. Typed errors and automatic single-flight
 > re-auth landed with issue #6 and are covered by `client/errors_test.go`
-> and `client/reauth_test.go`.
+> and `client/reauth_test.go`. The async task machinery — the `Task` handle
+> with `Wait` and `Status` — landed with issue #7 and is covered by
+> `client/task_test.go`.
 
 ## Single test seam
 
@@ -74,7 +76,7 @@ client tests goes through the mock.
 
 | Module | Coverage |
 | --- | --- |
-| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); task polling lands with #7 |
+| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7) |
 | Domain packages | per-domain request/response semantics |
 | `cmd/ugreen` | command output against the mock |
 | `cmd/ugreen-mcp` | tool registration and invocation against the mock |

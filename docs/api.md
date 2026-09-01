@@ -94,6 +94,22 @@ login endpoint cannot block the caller that triggered it indefinitely.
 `Login`, `Logout`, and `IsLoggedIn` do not re-authenticate: they surface
 the raw error (or report the session state).
 
+## Async tasks
+
+Long-running operations (e.g. volume creation) return a task handle
+(`*client.Task`) instead of blocking: the create response carries a
+`task_id`, and the caller polls a status endpoint until the task reaches a
+terminal state. `Task.Wait(ctx)` blocks until completion, polling at a
+configurable interval (`client.WithPollInterval`, default 1s); callers that
+want to drive the loop themselves poll with `Task.Status(ctx)`. Wait
+returns the task's result on success and a `*client.TaskFailedError`
+(5000) when the task failed. Both honour context cancellation.
+
+The status response shape — `{task_id, status, progress}`, plus `result`
+on success and `msg` on failure, with statuses `running` / `success` /
+`failed` — is the mock's contract, provisional until captured from the
+real NAS (S1+).
+
 ## Domains
 
 | Domain | Package | Slice | Endpoints |
