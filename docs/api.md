@@ -119,4 +119,7 @@ the raw error (or report the session state).
 
 The inventory is produced by the Playwright capture script in
 `tools/capture`; see [ADR-0001](adr/0001-reverse-engineering-methodology.md)
-for the methodology and re-validation ritual.
+for the methodology. Re-validation after a NAS update is a documented
+mechanical step: re-run the script, diff the endpoint list against this
+inventory, and update the mock and the tested-version table — see
+`tools/capture/README.md` for the full ritual.
