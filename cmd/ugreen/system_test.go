@@ -119,6 +119,30 @@ func TestSystemFirmware(t *testing.T) {
 	}
 }
 
+// TestSystemFirmwareNoUpdate pins the no-update path: publish_version
+// must be omitted from the -o json output, not reported as a fabricated
+// "0.0.0.0000" (mirrors the MCP layer).
+func TestSystemFirmwareNoUpdate(t *testing.T) {
+	s := newMock(t)
+	s.SetFirmwareVersion(117000095, 0, false)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{"-o", "json", "system", "firmware"}, systemArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("system firmware -o json exit code = %d, stderr = %q", code, stderr)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v (%q)", err, stdout)
+	}
+	if got["update_available"] != false {
+		t.Errorf("update_available = %v, want false", got["update_available"])
+	}
+	if _, has := got["publish_version"]; has {
+		t.Errorf("publish_version = %v, want omitted when no update is available", got["publish_version"])
+	}
+}
+
 func TestSystemStats(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)

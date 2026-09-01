@@ -125,16 +125,22 @@ the tested one, a warning is printed to stderr (issue #12).`,
 				return err
 			}
 			a.warnVersion(st.CurrentVersion)
-			return a.printResult(firmwareResult{
+			res := firmwareResult{
 				CurrentVersion:  st.CurrentVersion,
 				UpdateAvailable: ver.HasVersion,
-				PublishVersion:  system.VersionString(ver.PublishVersion),
 				Running:         st.Running,
 				Process:         st.Process,
 				CurrentStat:     st.CurrentStat,
 				ErrorCode:       st.ErrorCode,
 				ErrorMsg:        st.ErrorMsg,
-			})
+			}
+			// A publish version of 0 means "no update known": omit it
+			// rather than report a fabricated "0.0.0.0000" (mirrors the
+			// MCP layer, cmd/ugreen-mcp/server.go).
+			if ver.HasVersion {
+				res.PublishVersion = system.VersionString(ver.PublishVersion)
+			}
+			return a.printResult(res)
 		},
 	}
 }
