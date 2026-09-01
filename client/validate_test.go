@@ -75,6 +75,36 @@ func TestLoginValidationPassesForValidCredentials(t *testing.T) {
 	}
 }
 
+// New has a genuine field dependency: host is required only when no
+// explicit base URL is given (WithBaseURL). This is the production path
+// that exercises the conditional (When) primitive of the validation layer,
+// issue #8's field-dependency acceptance criterion.
+func TestNewValidatesHostDependency(t *testing.T) {
+	s := mockugos.New(t)
+
+	if _, err := client.New(""); err == nil {
+		t.Fatal(`New("") without base URL: want error, got nil`)
+	}
+	var vErr *validate.Error
+	_, err := client.New("")
+	if !errors.As(err, &vErr) {
+		t.Fatalf(`New("") error = %T (%v), want *validate.Error`, err, err)
+	}
+	got := make([]string, len(vErr.Fields))
+	for i, f := range vErr.Fields {
+		got[i] = f.Field
+	}
+	if want := []string{"host"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("failed fields = %v, want %v", got, want)
+	}
+
+	// The condition holds only without a base URL: with one, an empty host
+	// is fine.
+	if _, err := client.New("", client.WithBaseURL(s.URL())); err != nil {
+		t.Fatalf(`New("", WithBaseURL): %v`, err)
+	}
+}
+
 // Validation errors must not be confused with server-side errors: they are
 // *validate.Error, never an envelope error (*client.Error or one of its
 // typed forms), because the request was never sent.
