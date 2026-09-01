@@ -13,9 +13,14 @@
 > re-auth landed with issue #6 and are covered by `client/errors_test.go`
 > and `client/reauth_test.go`. The async task machinery — the `Task` handle
 > with `Wait` and `Status` — landed with issue #7 and is covered by
-`client/task_test.go`. The SDK-side validation layer — the `validate`
-package and its `Login` integration — landed with issue #8 and is covered
-by `validate/validate_test.go` and `client/validate_test.go`.
+> `client/task_test.go`. The SDK-side validation layer — the `validate`
+> package and its `Login` integration — landed with issue #8 and is covered
+> by `validate/validate_test.go` and `client/validate_test.go`. The CLI
+> skeleton — the `ugreen <domain> <action>` structure, `-o json`, `--dry-run`,
+> session caching, and error-code decoration — landed with issue #9 and is
+> covered by `cmd/ugreen/*_test.go`; the session-restore client API
+> (`RestoreSession`, `Session`, `CodeName`) is covered by
+> `client/session_test.go`.
 
 ## Single test seam
 
@@ -74,7 +79,13 @@ involvement, so its public API is the seam under test, with no mock at all.
 The client-side proof that validation runs before requests are sent
 (`client/validate_test.go`) goes through the mock like everything else.
 
-`client/errors_test.go`'s `TestRetryableNetworkErrors` is a third, narrow
+The CLI's session-store tests (`cmd/ugreen/session_test.go`) are a third
+exception of the same kind: auth.json / session.json are pure file I/O
+(modes, missing/corrupt files) with no network involvement, so they are
+tested directly. The CLI's command tests (`cmd/ugreen/auth_test.go`,
+`cmd/ugreen/root_test.go`) go through the mock like everything else.
+
+`client/errors_test.go`'s `TestRetryableNetworkErrors` is a fourth, narrow
 exception: the mock cannot produce network-level failures (connection
 refused, timeouts), so that test exercises `Retryable` against a real
 closed port and hand-built `net.Error` values. Everything else in the
@@ -84,10 +95,10 @@ client tests goes through the mock.
 
 | Module | Coverage |
 | --- | --- |
-| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login and New's conditional host (issue #8) |
+| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login and New's conditional host (issue #8); session restore, session getter, error-code names, auth-expired classification (issue #9) |
 | `validate` | required-field and conditional checks, error aggregation (issue #8) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command output against the mock |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issue #9) |
 | `cmd/ugreen-mcp` | tool registration and invocation against the mock |
 
 ## Running unit tests

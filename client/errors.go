@@ -94,7 +94,7 @@ func (e *TaskFailedError) Unwrap() error { return e.ugosError }
 // DNS not-found) and explicit cancellation (context.Canceled) are not
 // retryable.
 func Retryable(err error) bool {
-	if isAuthExpired(err) {
+	if IsAuthExpired(err) {
 		return true
 	}
 	// The client's own transport failures arrive as *url.Error; classify
@@ -114,10 +114,34 @@ func Retryable(err error) bool {
 	return false
 }
 
-// isAuthExpired reports whether err is a UGOS auth-expired error (1024).
-func isAuthExpired(err error) bool {
+// IsAuthExpired reports whether err is a UGOS auth-expired error (1024).
+// It is the narrow classification behind Retryable's auth branch, exported
+// for callers that need the distinction (e.g. the CLI's re-login policy).
+func IsAuthExpired(err error) bool {
 	var ugosErr *Error
 	return errors.As(err, &ugosErr) && ugosErr.Code == CodeAuthExpired
+}
+
+// CodeName returns the friendly name of a known UGOS error code
+// (docs/api.md), or "" for codes without a name. It is the SDK's
+// code→name decoration table: the CLI uses it to decorate error output
+// ("error 1024 (auth expired): ...").
+func CodeName(code int) string {
+	switch code {
+	case CodeBadCredentials:
+		return "bad credentials"
+	case CodeTokenEmpty:
+		return "token empty"
+	case CodeAuthExpired:
+		return "auth expired"
+	case CodeNotFound:
+		return "not found"
+	case CodeValidation:
+		return "parameter error"
+	case CodeTaskFailed:
+		return "task failed"
+	}
+	return ""
 }
 
 // envelopeError returns the typed error for a non-200 envelope code, or
