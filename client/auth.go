@@ -17,12 +17,13 @@ import (
 
 // Session is an issued login session, as returned by Login. PublicKey is the
 // base64 PEM RSA public key from the login response, used to seal the token
-// on every subsequent request.
+// on every subsequent request. The json tags make the session directly
+// serializable, e.g. for the CLI's session cache (issue #9).
 type Session struct {
-	Token     string
-	TokenID   string
-	PublicKey string
-	AuthType  string
+	Token     string `json:"token"`
+	TokenID   string `json:"token_id"`
+	PublicKey string `json:"public_key"`
+	AuthType  string `json:"auth_type"`
 }
 
 // checkRequest is the body of POST /verify/check, as captured from the web
@@ -125,14 +126,64 @@ func (c *Client) Login(ctx context.Context, username, password string) (*Session
 	// credentials are kept for the automatic re-auth on auth expiry (1024,
 	// see reauth).
 	sess := &Session{Token: out.Token, TokenID: out.TokenID, PublicKey: out.PublicKey, AuthType: out.AuthType}
-	cp := *sess
+	c.storeSession(sess, sealKey, username, password)
+	return sess, nil
+}
+
+// storeSession installs a session and its seal key, keeping the
+// credentials for the automatic re-auth on auth expiry (1024, see reauth).
+// The stored copy is independent of the passed one, so callers mutating
+// their Session cannot corrupt the client's internal state. Login and
+// RestoreSession share this path.
+func (c *Client) storeSession(s *Session, sealKey *rsa.PublicKey, username, password string) {
+	cp := *s
 	c.authMu.Lock()
 	c.session = &cp
 	c.sealKey = sealKey
 	c.username = username
 	c.password = password
 	c.authMu.Unlock()
-	return sess, nil
+}
+
+// RestoreSession installs a previously cached session — e.g. loaded from
+// the CLI's session file — together with the credentials for the automatic
+// re-auth on auth expiry (1024, see reauth). It is the counterpart of
+// Login for callers that persist sessions across runs: the session is
+// validated (token, token_id, and public key must be present and the
+// public key must parse) and stored exactly as Login would store it, so
+// subsequent requests carry the seal and re-auth works when the session
+// expires.
+//
+// The session is not verified against the server: a revoked or expired
+// session surfaces as 1024 on the next request and recovers via the
+// automatic re-auth.
+func (c *Client) RestoreSession(s *Session, username, password string) error {
+	if s == nil {
+		return errors.New("client: restore session: nil session")
+	}
+	if s.Token == "" || s.TokenID == "" || s.PublicKey == "" {
+		return errors.New("client: restore session: incomplete session")
+	}
+	sealKey, err := parsePublicKey(s.PublicKey)
+	if err != nil {
+		return fmt.Errorf("client: restore session: parse public key: %w", err)
+	}
+	c.storeSession(s, sealKey, username, password)
+	return nil
+}
+
+// Session returns a copy of the current session, or nil when not logged
+// in. The copy is independent of the client's internal state: mutating it
+// cannot corrupt the client. Callers that persist sessions (e.g. the
+// CLI's session cache) use it to save the session after a re-auth.
+func (c *Client) Session() *Session {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	if c.session == nil {
+		return nil
+	}
+	cp := *c.session
+	return &cp
 }
 
 // reauthFlight is one in-flight re-login attempt. Waiters read err after

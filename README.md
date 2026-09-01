@@ -8,9 +8,14 @@ This project reverse-engineers the undocumented HTTP API from the web UI's
 traffic and verifies it against a real NAS, so the device can be automated
 from Go, a terminal, or an AI assistant.
 
-> **Status: scaffolding (S0).** The module, license, CI, and docs skeleton are
-> in place. SDK packages, CLI subcommands, and MCP tools land with delivery
-> slices S1+ (see [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
+> **Status: S1 in progress.** The client package — transport, auth (RSA
+> login handshake, token sealing), typed errors, automatic single-flight
+> re-auth, async task machinery, and SDK-side validation — has landed
+> (issues #4–#8). The `ugreen` CLI skeleton — `ugreen <domain> <action>`
+> structure, `-o json`, `--dry-run`, session caching, and error-code
+> decoration — landed with issue #9. Domain slices (users, groups, shares,
+> …) and MCP tools land with delivery slices S2+ (see
+> [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
 
 ## Tested versions
 
@@ -30,8 +35,7 @@ go build ./...
 go test ./...
 ```
 
-The SDK API below is the **planned surface** and lands with delivery slice S1
-(auth + transport); the `client` package is currently a placeholder.
+### SDK
 
 ```go
 package main
@@ -39,24 +43,51 @@ package main
 import (
     "context"
     "fmt"
+    "log"
 
     "github.com/lareira/ugreen-go/client"
 )
 
 func main() {
-    c, err := client.New("https://nas.local:9443", client.WithCredentials("admin", "hunter2"))
+    c, err := client.New("192.168.20.20", client.WithInsecureSkipVerify())
     if err != nil {
-        panic(err)
+        log.Fatal(err)
     }
-    defer c.Close()
-
-    info, err := c.System().Info(context.Background())
-    if err != nil {
-        panic(err)
+    if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+        log.Fatal(err)
     }
-    fmt.Printf("NAS: %s\n", info.Model)
+    // Do-based calls re-authenticate automatically on session expiry
+    // (1024), single-flight.
+    var out map[string]any
+    if err := c.Get(context.Background(), "/user/current/user", nil, &out); err != nil {
+        log.Fatal(err)
+    }
+    fmt.Printf("user: %v\n", out)
 }
 ```
+
+### CLI
+
+```sh
+# Log in once: credentials go to ~/.config/ugreen/auth.json and the
+# session to ~/.config/ugreen/session.json (both chmod 600).
+ugreen auth login --host 192.168.20.20 --user admin --password hunter2 --insecure
+
+# Later commands reuse the cached session and re-login automatically when
+# it expires.
+ugreen auth status
+ugreen auth status -o json   # machine-readable output for scripting
+ugreen auth logout
+
+# Mutating commands preview their request body with --dry-run.
+ugreen auth login --dry-run --host 192.168.20.20 --user admin --password hunter2
+```
+
+Credentials can also come from the `UGREEN_HOST` / `UGREEN_USER` /
+`UGREEN_PASSWORD` environment variables, and the config directory can be
+overridden with `UGREEN_CONFIG_DIR`. Errors are decorated with their UGOS
+code (`error 1024 (auth expired): …`). Domain commands (`ugreen user
+list`, …) land with their delivery slices.
 
 > The `client` package is the single test seam: SDK, CLI, and MCP tests all
 > run against a mock UGOS server built on `httptest`. See
