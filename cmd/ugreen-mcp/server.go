@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"sync"
 
 	"github.com/lareira/ugreen-go/client"
+	"github.com/lareira/ugreen-go/system"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -40,8 +42,8 @@ type ugreenServer struct {
 }
 
 // newMCPServer builds the MCP server with the ugreen_<domain>_<action>
-// tool set. Only the auth domain exists in the captured inventory (S1),
-// so the tools are the four auth operations; domain tools land with their
+// tool set. The auth domain (issue #11) and the system domain (issue
+// #12) exist in the captured inventory; domain tools land with their
 // delivery slices (docs/api.md).
 func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 	u := &ugreenServer{c: c, user: user, pass: pass}
@@ -62,6 +64,18 @@ func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 		Name:        "ugreen_auth_heartbeat",
 		Description: "Probe NAS connectivity with the public heartbeat endpoint.",
 	}, u.heartbeat)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_system_info",
+		Description: "Report the NAS hardware and system information: model, serial, firmware version, CPU, memory, and network.",
+	}, u.systemInfo)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_system_firmware",
+		Description: "Report the firmware version, whether an update is available, and the update process state.",
+	}, u.systemFirmware)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_system_stats",
+		Description: "Report live system readings: CPU, memory, network, disk, volume, and fan usage.",
+	}, u.systemStats)
 	return s
 }
 
@@ -126,9 +140,60 @@ func (u *ugreenServer) heartbeat(ctx context.Context, _ *mcp.CallToolRequest, _ 
 	return textResult(`{"ok":true}`), nil, nil
 }
 
+// systemInfo reports the NAS hardware and system information.
+func (u *ugreenServer) systemInfo(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	info, err := system.GetMachineInfo(ctx, u.c)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(info), nil, nil
+}
+
+// systemFirmware reports the firmware version check and the update
+// process state.
+func (u *ugreenServer) systemFirmware(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	ver, err := system.GetFirmwareVersion(ctx, u.c)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	st, err := system.GetFirmwareStatus(ctx, u.c)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	result := map[string]any{
+		"current_version":  st.CurrentVersion,
+		"update_available": ver.HasVersion,
+		"status":           st,
+	}
+	// A publish version of 0 means "no update known": omit it rather
+	// than report a fabricated "0.0.0.0000".
+	if ver.HasVersion {
+		result["publish_version"] = system.VersionString(ver.PublishVersion)
+	}
+	return jsonResult(result), nil, nil
+}
+
+// systemStats reports the live system readings.
+func (u *ugreenServer) systemStats(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	stats, err := system.GetLiveStats(ctx, u.c)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(stats), nil, nil
+}
+
 // textResult returns a tool result carrying a single text content block.
 func textResult(text string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
+}
+
+// jsonResult returns a tool result carrying v as JSON text.
+func jsonResult(v any) *mcp.CallToolResult {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return textResult(fmt.Sprintf(`{"error":%q}`, err.Error()))
+	}
+	return textResult(string(b))
 }
 
 // newHandler builds the streamable HTTP handler for the MCP server,
