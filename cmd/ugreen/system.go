@@ -203,7 +203,9 @@ volume, and fan usage — from GET /taskmgr/stat/get_all.`,
 // error.
 func (a *app) warnVersion(reported string) {
 	if w := system.CheckVersion(reported); w != "" {
-		fmt.Fprintf(a.errOut, "ugreen: warning: %s\n", w)
+		// Nothing meaningful to do if stderr itself is broken; the
+		// warning is best-effort by design (it never fails the command).
+		_, _ = fmt.Fprintf(a.errOut, "ugreen: warning: %s\n", w)
 	}
 }
 
