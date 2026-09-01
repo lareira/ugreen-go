@@ -20,7 +20,10 @@
 > session caching, and error-code decoration — landed with issue #9 and is
 > covered by `cmd/ugreen/*_test.go`; the session-restore client API
 > (`RestoreSession`, `Session`, `CodeName`) is covered by
-> `client/session_test.go`.
+> `client/session_test.go`. The MCP server — streamable HTTP, the
+> `ugreen_<domain>_<action>` tool set, bearer-token endpoint auth, and
+> env-var configuration — landed with issue #11 and is covered by
+> `cmd/ugreen-mcp/server_test.go`.
 
 ## Single test seam
 
@@ -91,6 +94,13 @@ refused, timeouts), so that test exercises `Retryable` against a real
 closed port and hand-built `net.Error` values. Everything else in the
 client tests goes through the mock.
 
+The MCP server's endpoint-auth tests (`cmd/ugreen-mcp/server_test.go`) are
+a fifth, narrow exception of the mock's kind: the bearer-token middleware
+is the MCP server's own HTTP boundary, so `TestBearerToken` posts raw
+initialize requests at it to assert the 401s. Everything else in the MCP
+tests — tool registration and invocation — goes through the client seam
+against the mock.
+
 ## What is tested
 
 | Module | Coverage |
@@ -99,7 +109,7 @@ client tests goes through the mock.
 | `validate` | required-field and conditional checks, error aggregation (issue #8) |
 | Domain packages | per-domain request/response semantics |
 | `cmd/ugreen` | command structure, auth commands (login/logout/status), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issue #9) |
-| `cmd/ugreen-mcp` | tool registration and invocation against the mock |
+| `cmd/ugreen-mcp` | tool registration and invocation, bearer-token endpoint auth, env-var configuration — all against the mock (issue #11) |
 
 ## Running unit tests
 
