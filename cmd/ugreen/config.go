@@ -10,8 +10,11 @@ import (
 // credentials resolves the effective host, username, and password:
 // command-line flags, then the UGREEN_HOST / UGREEN_USER / UGREEN_PASSWORD
 // environment variables, then the persisted auth.json. The insecure flag
-// falls back to auth.json the same way. The result is an authFile — the
-// same shape that gets persisted by "ugreen auth login".
+// falls back to auth.json only when it was not passed explicitly: a bool
+// flag defaults to false, so an explicit --insecure=false must override a
+// persisted insecure:true — otherwise there would be no way to turn
+// verification back on (silent TLS downgrade). The result is an authFile —
+// the same shape that gets persisted by "ugreen auth login".
 func (a *app) credentials() (*authFile, error) {
 	creds := &authFile{Host: a.host, Username: a.user, Password: a.password, Insecure: a.insecure}
 	if creds.Host == "" {
@@ -42,7 +45,7 @@ func (a *app) credentials() (*authFile, error) {
 			if creds.Password == "" {
 				creds.Password = auth.Password
 			}
-			if !creds.Insecure && auth.Insecure {
+			if !a.insecureSet && auth.Insecure {
 				creds.Insecure = true
 			}
 		}

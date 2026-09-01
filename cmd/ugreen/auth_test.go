@@ -411,6 +411,26 @@ func TestRunWithReauthRefreshesCache(t *testing.T) {
 	}
 }
 
+func TestInsecureExplicitFalseOverridesPersisted(t *testing.T) {
+	s := newMock(t)
+	dir := t.TempDir()
+
+	// Persist insecure:true via login --insecure.
+	if _, stderr, code := runCLI(t, dir, append([]string{"auth", "login"}, loginArgs(s)...)...); code != 0 {
+		t.Fatalf("login failed: %s", stderr)
+	}
+	// An explicit --insecure=false must NOT inherit the persisted value:
+	// TLS verification is back on, and the mock's self-signed certificate
+	// is rejected.
+	_, stderr, code := runCLI(t, dir, "auth", "status", "--insecure=false")
+	if code == 0 {
+		t.Fatal("status --insecure=false exit code = 0, want TLS verification failure")
+	}
+	if !strings.Contains(stderr, "certificate") {
+		t.Errorf("stderr = %q, want a certificate verification error", stderr)
+	}
+}
+
 func TestUnknownOutputFormat(t *testing.T) {
 	s := newMock(t)
 	dir := t.TempDir()

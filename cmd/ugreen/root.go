@@ -16,8 +16,14 @@ type app struct {
 	user     string
 	password string
 	insecure bool
-	output   string // "text" or "json"
-	dryRun   bool
+	// insecureSet records whether --insecure was passed explicitly (with
+	// either value). A bool flag defaults to false, so "not passed" and
+	// "--insecure=false" are otherwise indistinguishable; the persisted
+	// auth.json value must only be inherited when the flag was not given
+	// (see credentials).
+	insecureSet bool
+	output      string // "text" or "json"
+	dryRun      bool
 }
 
 // newRootCmd builds the command tree: ugreen <domain> <action>.
@@ -41,9 +47,17 @@ can be overridden with UGREEN_CONFIG_DIR.`,
 	pf.StringVar(&a.host, "host", "", "NAS host (overrides auth.json; env UGREEN_HOST)")
 	pf.StringVar(&a.user, "user", "", "NAS username (overrides auth.json; env UGREEN_USER)")
 	pf.StringVar(&a.password, "password", "", "NAS password (overrides auth.json; env UGREEN_PASSWORD)")
-	pf.BoolVar(&a.insecure, "insecure", false, "skip TLS certificate verification (self-signed NAS certificates)")
+	pf.BoolVar(&a.insecure, "insecure", false, "skip TLS certificate verification (overrides auth.json; self-signed NAS certificates)")
 	pf.StringVarP(&a.output, "output", "o", "text", "output format: text or json")
 	pf.BoolVar(&a.dryRun, "dry-run", false, "preview the request body without sending (mutating commands)")
+	// Record whether --insecure was passed explicitly: flag parsing has
+	// happened by the time PreRun hooks run, so Changed is reliable here.
+	// Without this, a persisted insecure:true could never be overridden
+	// off (a bool flag defaults to false, so "not passed" and
+	// "--insecure=false" look identical).
+	root.PersistentPreRun = func(cmd *cobra.Command, args []string) {
+		a.insecureSet = cmd.Flags().Changed("insecure")
+	}
 	root.AddCommand(newAuthCmd(a))
 	return root
 }
