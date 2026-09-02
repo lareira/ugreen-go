@@ -602,9 +602,10 @@ func (s *Server) handleTaskCount(w http.ResponseWriter, r *http.Request) {
 // 4 = failed).
 func (s *Server) desktopTask(t *Task) map[string]any {
 	status := 1 // running
-	if t.status == taskSuccess {
+	switch t.status {
+	case taskSuccess:
 		status = 3
-	} else if t.status == taskFailed {
+	case taskFailed:
 		status = 4
 	}
 	progress := map[string]any{
