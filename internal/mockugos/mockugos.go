@@ -21,20 +21,21 @@
 //   - async task endpoints.
 //
 // Built-in endpoints (paths are relative to the base URL, which ends in
-// /ugreen/v1/):
+// /ugreen/; every endpoint path carries its API version prefix, /v1/...
+// or /v2/..., matching the client's base URL contract):
 //
-//	POST /verify/check       RSA public key handshake
-//	POST /verify/login       credential check, issues a session
-//	GET  /verify/heartbeat   public connectivity probe (no auth)
-//	GET  /verify/is_login    session check (auth required)
-//	PUT  /verify/logout      ends the session (auth required)
-//	GET  /sysinfo/machine/common   device identity and hardware (auth required)
-//	GET  /firmware/version/is_new  firmware version check (auth required)
-//	GET  /firmware/status          firmware update state (auth required)
-//	GET  /taskmgr/stat/get_all     live system readings (auth required)
-//	GET  /test/paginated     paginated dataset (see SetPaginatedData)
-//	POST /test/task          creates an async task
-//	GET  /test/task/status   polls a task's status
+//	POST /v1/verify/check       RSA public key handshake
+//	POST /v1/verify/login       credential check, issues a session
+//	GET  /v1/verify/heartbeat   public connectivity probe (no auth)
+//	GET  /v1/verify/is_login    session check (auth required)
+//	PUT  /v1/verify/logout      ends the session (auth required)
+//	GET  /v1/sysinfo/machine/common   device identity and hardware (auth required)
+//	GET  /v1/firmware/version/is_new  firmware version check (auth required)
+//	GET  /v1/firmware/status          firmware update state (auth required)
+//	GET  /v1/taskmgr/stat/get_all     live system readings (auth required)
+//	GET  /v1/test/paginated     paginated dataset (see SetPaginatedData)
+//	POST /v1/test/task          creates an async task
+//	GET  /v1/test/task/status   polls a task's status
 //
 // Tests register additional endpoints with Handle (auth required) or
 // HandlePublic (no auth — for transport tests that don't need a session,
@@ -57,12 +58,15 @@ import (
 	"time"
 )
 
-// basePath is the API prefix of the real NAS: https://<host>:9443/ugreen/v1/.
-const basePath = "/ugreen/v1/"
+// basePath is the version-less API prefix of the real NAS:
+// https://<host>:9443/ugreen/. Every endpoint path carries its version
+// prefix (/v1/... or /v2/...), matching the client's base URL contract.
+const basePath = "/ugreen/"
 
-// v2BasePath is the v2 API prefix of the real NAS: https://<host>:9443/ugreen/v2/.
-// The filemgr endpoints (list, create, move/copy, delete, rename, download)
-// live under v2; the upload and the validator endpoints stay under v1.
+// v2BasePath is the v2 API prefix of the real NAS:
+// https://<host>:9443/ugreen/v2/. The filemgr endpoints (list, create,
+// move/copy, delete, rename, download) live under v2; the upload and the
+// validator endpoints stay under v1.
 const v2BasePath = "/ugreen/v2/"
 
 // The mock's own code for wrong methods. The UGOS protocol error codes
@@ -226,7 +230,7 @@ func New(t *testing.T) *Server {
 	return s
 }
 
-// URL returns the mock's base URL, e.g. https://127.0.0.1:PORT/ugreen/v1/.
+// URL returns the mock's base URL, e.g. https://127.0.0.1:PORT/ugreen/.
 func (s *Server) URL() string {
 	return s.srv.URL + basePath
 }
@@ -472,22 +476,30 @@ func (s *Server) elapsed() float64 {
 	return time.Since(s.started).Seconds()
 }
 
-// serveHTTP routes requests. Paths must carry the /ugreen/v1/ prefix, as the
-// real NAS requires. Unknown paths answer with a bare HTTP 404 and an empty
-// body, mirroring the real NAS (captured from UGOS Pro 1.17.0.0095): the
-// envelope is not used for routing failures.
+// serveHTTP routes requests. Paths must carry the version-less /ugreen/
+// prefix plus an API version prefix (/v1/... or /v2/...), as the real
+// NAS requires: captured traffic always carries /ugreen/v1/ or
+// /ugreen/v2/, and there are no version-less API requests on the wire.
+// Unknown paths answer with a bare HTTP 404 and an empty body, mirroring
+// the real NAS (captured from UGOS Pro 1.17.0.0095): the envelope is not
+// used for routing failures.
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requestCount++
 	s.mu.Unlock()
-	path := strings.TrimPrefix(r.URL.Path, basePath)
-	if path == r.URL.Path {
-		// v2 endpoints live under /ugreen/v2/ (the filemgr endpoints).
-		path = strings.TrimPrefix(r.URL.Path, v2BasePath)
-		if path == r.URL.Path {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
+	// The version prefix is part of the endpoint path: /ugreen/v1/... and
+	// /ugreen/v2/... both route under the version-less base. A path
+	// without a version prefix is not a real API request, so it 404s like
+	// the real NAS.
+	path := r.URL.Path
+	switch {
+	case strings.HasPrefix(path, basePath+"v1/"):
+		path = strings.TrimPrefix(path, basePath+"v1/")
+	case strings.HasPrefix(path, v2BasePath):
+		path = strings.TrimPrefix(path, v2BasePath)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+		return
 	}
 	switch path {
 	case "verify/check":

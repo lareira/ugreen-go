@@ -67,10 +67,10 @@ sending them.`,
 				// exchange, then the sealed credentials. The password is
 				// sealed by the client at send time, so the preview shows
 				// the body shape with a placeholder.
-				if err := a.previewRequest(http.MethodPost, "/verify/check", checkPreview{Username: creds.Username}); err != nil {
+				if err := a.previewRequest(http.MethodPost, "/v1/verify/check", checkPreview{Username: creds.Username}); err != nil {
 					return err
 				}
-				return a.previewRequest(http.MethodPost, "/verify/login", loginPreview{
+				return a.previewRequest(http.MethodPost, "/v1/verify/login", loginPreview{
 					Username: creds.Username,
 					Password: "<sealed-on-send>",
 				})
@@ -114,13 +114,13 @@ func newLogoutCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout",
 		Short: "End the session and clear the cache",
-		Long: `Ends the session on the NAS (PUT /verify/logout) and removes
+		Long: `Ends the session on the NAS (PUT /v1/verify/logout) and removes
 session.json. An expired session is re-established first (re-login on
 expiry, issue #9); no session at all is reported as already logged out.
 With --dry-run the request is previewed without sending it.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if a.dryRun {
-				return a.previewRequest(http.MethodPut, "/verify/logout", nil)
+				return a.previewRequest(http.MethodPut, "/v1/verify/logout", nil)
 			}
 			c, creds, err := a.clientWithSession()
 			if err != nil {
@@ -167,7 +167,7 @@ func newStatusCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Report whether the cached session is valid",
-		Long: `Checks the cached session against the NAS (GET /verify/is_login)
+		Long: `Checks the cached session against the NAS (GET /v1/verify/is_login)
 and reports whether it is still valid. The session is not re-established
 here: an expired session is reported as logged out, and the next command
 that needs the NAS re-logs in automatically.`,

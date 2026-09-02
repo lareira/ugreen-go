@@ -8,9 +8,10 @@
 ## Endpoints
 
 See the [endpoint inventory](../api.md#files) for the canonical list. The
-filemgr endpoints live under **v2** (`/ugreen/v2/`); the upload and the
-validator endpoints stay under v1. All endpoints require auth headers
-except the download, which is token-authenticated.
+filemgr endpoints live under **v2** (their paths carry the `/v2/`
+prefix); the upload and the validator endpoints stay under v1. All
+endpoints require auth headers except the download, which is
+token-authenticated.
 
 ## Models
 

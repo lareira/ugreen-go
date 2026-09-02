@@ -7,7 +7,7 @@ import (
 	"github.com/lareira/ugreen-go/client"
 )
 
-// MachineInfo is the data of GET /sysinfo/machine/common?basic=1: the
+// MachineInfo is the data of GET /v1/sysinfo/machine/common?basic=1: the
 // device's identity (name, model, serial, firmware version) and its
 // hardware inventory (CPU, memory, network). The response shape is
 // captured from UGOS Pro 1.17.0.0095.
@@ -71,16 +71,16 @@ type NetInfo struct {
 }
 
 // GetMachineInfo fetches the device identity and hardware inventory
-// (GET /sysinfo/machine/common?basic=1, the query the web UI sends).
+// (GET /v1/sysinfo/machine/common?basic=1, the query the web UI sends).
 func GetMachineInfo(ctx context.Context, c *client.Client) (*MachineInfo, error) {
 	var out MachineInfo
-	if err := c.Get(ctx, "/sysinfo/machine/common", url.Values{"basic": {"1"}}, &out); err != nil {
+	if err := c.Get(ctx, "/v1/sysinfo/machine/common", url.Values{"basic": {"1"}}, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// FirmwareVersion is the data of GET /firmware/version/is_new: the
+// FirmwareVersion is the data of GET /v1/firmware/version/is_new: the
 // current firmware version and whether an update is available. Versions
 // are encoded integers (e.g. 117000095 = 1.17.0.0095); VersionString
 // formats them.
@@ -91,16 +91,16 @@ type FirmwareVersion struct {
 }
 
 // GetFirmwareVersion fetches the current and published firmware versions
-// (GET /firmware/version/is_new).
+// (GET /v1/firmware/version/is_new).
 func GetFirmwareVersion(ctx context.Context, c *client.Client) (*FirmwareVersion, error) {
 	var out FirmwareVersion
-	if err := c.Get(ctx, "/firmware/version/is_new", nil, &out); err != nil {
+	if err := c.Get(ctx, "/v1/firmware/version/is_new", nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// FirmwareStatus is the data of GET /firmware/status?check=0: the
+// FirmwareStatus is the data of GET /v1/firmware/status?check=0: the
 // current firmware version and the state of the update process.
 // RemoteBase describes the available update, nil when the NAS has none.
 type FirmwareStatus struct {
@@ -131,16 +131,16 @@ type RemoteFirmware struct {
 }
 
 // GetFirmwareStatus fetches the firmware version and update state
-// (GET /firmware/status?check=0, the query the web UI sends).
+// (GET /v1/firmware/status?check=0, the query the web UI sends).
 func GetFirmwareStatus(ctx context.Context, c *client.Client) (*FirmwareStatus, error) {
 	var out FirmwareStatus
-	if err := c.Get(ctx, "/firmware/status", url.Values{"check": {"0"}}, &out); err != nil {
+	if err := c.Get(ctx, "/v1/firmware/status", url.Values{"check": {"0"}}, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// LiveStats is the data of GET /taskmgr/stat/get_all: the live system
+// LiveStats is the data of GET /v1/taskmgr/stat/get_all: the live system
 // readings — CPU, memory, network, disk, volume, and fan usage. The
 // response also carries per-category history series (series/max/avg)
 // used by the web UI's charts; they are not modeled.
@@ -220,10 +220,10 @@ type MemStructure struct {
 	Cache int64 `json:"cache"`
 }
 
-// GetLiveStats fetches the live system readings (GET /taskmgr/stat/get_all).
+// GetLiveStats fetches the live system readings (GET /v1/taskmgr/stat/get_all).
 func GetLiveStats(ctx context.Context, c *client.Client) (*LiveStats, error) {
 	var out LiveStats
-	if err := c.Get(ctx, "/taskmgr/stat/get_all", nil, &out); err != nil {
+	if err := c.Get(ctx, "/v1/taskmgr/stat/get_all", nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

@@ -1,6 +1,10 @@
 # UGOS Pro API — Endpoint Inventory
 
-Base URL: `https://<host>:9443/ugreen/v1/`
+Base URL: `https://<host>:9443/ugreen/` (version-less). Every endpoint
+path carries its API version prefix — `/v1/...` or `/v2/...` — so the
+version of an endpoint is readable where it is declared, and the wire
+path keeps a 1:1 match with the real NAS (captured traffic always
+carries `/ugreen/v1/` or `/ugreen/v2/`).
 
 Response envelope: `{"code": 200, "msg": "success", "data": {...}, "time": ...}`,
 with an optional `debug` field on errors. `time` is the server's per-request
@@ -8,17 +12,17 @@ elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
 > **Status: auth + system + volumes + files captured (S1/S6).** The auth endpoints below were
-> captured from the web UI; `/verify/check`, `/verify/login`,
-> `/verify/heartbeat`, `/verify/is_login`, and `/verify/logout` are
+> captured from the web UI; `/v1/verify/check`, `/v1/verify/login`,
+> `/v1/verify/heartbeat`, `/v1/verify/is_login`, and `/v1/verify/logout` are
 > additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
 > client's login handshake, heartbeat probe, session check, and logout.
-> The system endpoints — `/sysinfo/machine/common`, `/firmware/version/is_new`,
-> `/firmware/status`, and `/taskmgr/stat/get_all` — were captured from the
+> The system endpoints — `/v1/sysinfo/machine/common`, `/v1/firmware/version/is_new`,
+> `/v1/firmware/status`, and `/v1/taskmgr/stat/get_all` — were captured from the
 > web UI (Control Panel and Task Manager) and verified against the same
 > NAS with the `system` package (issue #12). The volume endpoints —
-> `/storage/volume/list`, `/storage/volume/name`,
-> `/storage/volume/createWithPool`, `/storage/volume/delete`, and
-> `/storage/volume/spaceUsage` — were captured from the web UI (Storage
+> `/v1/storage/volume/list`, `/v1/storage/volume/name`,
+> `/v1/storage/volume/createWithPool`, `/v1/storage/volume/delete`, and
+> `/v1/storage/volume/spaceUsage` — were captured from the web UI (Storage
 > Manager) and verified against the same NAS with the `volumes` package
 > (issue #17). The file endpoints — the v2 filemgr operations, the v1
 > upload and validators, and the desktop task list/count — were captured
@@ -32,22 +36,22 @@ timestamp. Pagination via `page` / `page_size` query parameters.
 
 | Method | Path | Slice | Notes |
 | --- | --- | --- | --- |
-| POST | `/verify/check` | S1 | Returns the RSA-2048 public key in the `X-Rsa-Token` response header (base64 PEM, label `RSA PUBLIC KEY` with PKIX DER) |
-| POST | `/verify/login` | S1 | `{username, password: base64(RSA-PKCS1v1.5(password))}` → `{token, token_id, public_key, auth_type: "header", ...}` |
-| GET | `/verify/is_login` | S1 | Session check; requires auth headers |
-| GET | `/verify/heartbeat` | S1 | Public; no auth headers |
-| PUT | `/verify/logout` | S1 | Ends the session; requires auth headers |
+| POST | `/v1/verify/check` | S1 | Returns the RSA-2048 public key in the `X-Rsa-Token` response header (base64 PEM, label `RSA PUBLIC KEY` with PKIX DER) |
+| POST | `/v1/verify/login` | S1 | `{username, password: base64(RSA-PKCS1v1.5(password))}` → `{token, token_id, public_key, auth_type: "header", ...}` |
+| GET | `/v1/verify/is_login` | S1 | Session check; requires auth headers |
+| GET | `/v1/verify/heartbeat` | S1 | Public; no auth headers |
+| PUT | `/v1/verify/logout` | S1 | Ends the session; requires auth headers |
 
 The login request body carries **only** `username` and `password` — the web
 UI sends no other fields (captured from UGOS Pro 1.17.0.0095). The login
 response's `data` carries many more fields than the four listed (model,
 network info, flags); the client decodes the four it needs.
 
-`GET /verify/is_login` answers with the user's profile data
+`GET /v1/verify/is_login` answers with the user's profile data
 (`wallpaper`, `avatar`, `need_bind`, `support_biometric`); clients only
 check the envelope code. A revoked or expired session answers 1024
 ("Login has expired, please login again!"), a missing token 1010 ("Token
-cannot be empty!"). `PUT /verify/logout` answers with an empty `data`
+cannot be empty!"). `PUT /v1/verify/logout` answers with an empty `data`
 object and revokes the session: subsequent requests with the same token
 fail with 1024.
 
@@ -59,30 +63,30 @@ Control Panel and Task Manager and verified against a real NAS (UGOS Pro
 
 | Method | Path | Slice | Notes |
 | --- | --- | --- | --- |
-| GET | `/sysinfo/machine/common?basic=1` | S1 | Device identity + hardware inventory (`common` + `hardware` sections) |
-| GET | `/firmware/version/is_new` | S1 | Current + published firmware version, `has_version` |
-| GET | `/firmware/status?check=0` | S1 | Firmware version + update process state, `remote_base` = available update |
-| GET | `/taskmgr/stat/get_all` | S1 | Live readings: CPU, memory, network, disk, volume, fans |
+| GET | `/v1/sysinfo/machine/common?basic=1` | S1 | Device identity + hardware inventory (`common` + `hardware` sections) |
+| GET | `/v1/firmware/version/is_new` | S1 | Current + published firmware version, `has_version` |
+| GET | `/v1/firmware/status?check=0` | S1 | Firmware version + update process state, `remote_base` = available update |
+| GET | `/v1/taskmgr/stat/get_all` | S1 | Live readings: CPU, memory, network, disk, volume, fans |
 
-`/sysinfo/machine/common` answers with two sections: `common` (nas_name,
+`/v1/sysinfo/machine/common` answers with two sections: `common` (nas_name,
 model, serial, mac, system_version, run_time, last_turn_on_time, beta,
 product_series, model_series) and `hardware` (cpu, mem, net arrays; ups,
 usb, gpu are null on the test NAS). The `basic=1` query is what the web
 UI sends.
 
-`/firmware/version/is_new` encodes versions as integers:
+`/v1/firmware/version/is_new` encodes versions as integers:
 `current_version` 117000095 = 1.17.0.0095, `publish_version` 119010126 =
 1.19.1.0126 (major·10⁸ + minor·10⁶ + patch·10⁴ + build; `system.VersionString`
 formats them). `has_version` reports whether an update is available.
 
-`/firmware/status` reports the current version as a string, whether an
+`/v1/firmware/status` reports the current version as a string, whether an
 update is running (`running`, `process` percent), the update state
 (`current_stat`, `current_stage`, `retry`, `error_code`/`error_msg`), and
 `remote_base` — the available update (versionName, versionNo, size,
 status, desc, pubtime) or null. The `check=0` query is what the web UI
 sends.
 
-`/taskmgr/stat/get_all` answers with an `overview` snapshot (cpu
+`/v1/taskmgr/stat/get_all` answers with an `overview` snapshot (cpu
 used_percent + temp, mem used_percent, net send/recv rates, disk and
 volume used_percent + rates, cpu_fan/device_fan speeds), the memory
 `structure` (total/used/free/share/cache bytes), and per-category history
@@ -98,30 +102,30 @@ endpoints require auth headers.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/storage/volume/list` | List volumes |
-| GET | `/storage/volume/name` | Next auto-generated volume name (e.g. "Volume 2") |
-| POST | `/storage/volume/createWithPool` | Create a volume on a storage pool (synchronous) |
-| POST | `/storage/volume/delete` | Delete a volume (password-protected) |
-| GET | `/storage/volume/spaceUsage` | Per-volume space usage breakdown |
+| GET | `/v1/storage/volume/list` | List volumes |
+| GET | `/v1/storage/volume/name` | Next auto-generated volume name (e.g. "Volume 2") |
+| POST | `/v1/storage/volume/createWithPool` | Create a volume on a storage pool (synchronous) |
+| POST | `/v1/storage/volume/delete` | Delete a volume (password-protected) |
+| GET | `/v1/storage/volume/spaceUsage` | Per-volume space usage breakdown |
 
-`GET /storage/volume/list` answers with a `result` array of volumes, each
+`GET /v1/storage/volume/list` answers with a `result` array of volumes, each
 carrying `name` (volume1), `label` (Volume 1), `device`
 (`/dev/mapper/ug_..._pool1-volume1`), `filesystem` (ext4, btrfs), `uuid`,
 `health`, `hostname`, `total`/`used`/`available` (bytes), `hascache`/
 `cachename`, `mntpath`/`mntpaths`, `poolname`, `status`, `describe`,
 `space_alert_percent`, `ready_to_use`, `is_home`, and `cache_mode`.
 
-`POST /storage/volume/createWithPool` creates a volume **synchronously**:
+`POST /v1/storage/volume/createWithPool` creates a volume **synchronously**:
 the request body is `{pool, storage: {size, filesystem}}` (e.g. `{"pool":
 "pool1", "storage": {"size": "17GB", "filesystem": "ext4"}}`) and the
 response data is empty — the volume appears in the list once formatting
-completes. The web UI calls `GET /storage/volume/name` when the
+completes. The web UI calls `GET /v1/storage/volume/name` when the
 create-volume dialog opens, to prefill the name field.
 
-`POST /storage/volume/delete` is **password-protected**: the request body
+`POST /v1/storage/volume/delete` is **password-protected**: the request body
 is `{name: <device>}` and the current user's password is RSA-sealed and
 sent in the `X-CurPass-Token` and `X-Cloud-Token` headers. The password
-is sealed with a **fresh key from `POST /verify/check`** — the web UI
+is sealed with a **fresh key from `POST /v1/verify/check`** — the web UI
 re-fetches it per operation, and a password sealed with the session key
 answers 1006 "Password decryption failed!". A wrong password answers
 **1115** "Incorrect password. Operation failed" (debug: "Authentication
@@ -130,7 +134,7 @@ and the volume disappears from the list shortly after; a second delete
 while one is in progress answers 9999 "Operation failed" (debug:
 "volume ... already deleting").
 
-`GET /storage/volume/spaceUsage?poolName=...&volumeName=...` answers with
+`GET /v1/storage/volume/spaceUsage?poolName=...&volumeName=...` answers with
 the volume's space breakdown: `total`, `available`, `share_size`,
 `snapshot_size`, `lun_size`, `other_size`, and `finished` (whether the
 breakdown is complete).
@@ -139,9 +143,9 @@ breakdown is complete).
 
 File operations (issue #16), captured from the web UI's Files app and
 verified against a real NAS (UGOS Pro 1.17.0.0095). The filemgr
-endpoints live under **v2** (`/ugreen/v2/`); the upload and the
-validator endpoints stay under v1. All endpoints require auth headers
-except the download, which is token-authenticated.
+endpoints live under **v2** (their paths carry the `/v2/` prefix); the
+upload and the validator endpoints stay under v1. All endpoints require
+auth headers except the download, which is token-authenticated.
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -233,7 +237,7 @@ when the NAS runs a different one (issue #12):
   reported version differs, "" when it matches. Versions are compared
   component-wise as numbers, so "1.17.0.95" equals "1.17.0.0095".
 - `system.VersionString(encoded)` — formats the integer-encoded versions
-  of `/firmware/version/is_new` as dotted strings.
+  of `/v1/firmware/version/is_new` as dotted strings.
 
 Consumers surface the warning without failing: the CLI prints it to
 stderr on `ugreen system info` / `ugreen system firmware`, and the MCP
@@ -307,7 +311,7 @@ not.
 
 On 1024, `Do`-based operations re-authenticate automatically with the
 credentials from the last `Login` — single-flight, so concurrent requests
-(e.g. Terraform) share one re-login instead of stampeding `/verify/login` —
+(e.g. Terraform) share one re-login instead of stampeding `/v1/verify/login` —
 and retry the request once. The re-login runs detached from the caller's
 context and is bounded by `WithReauthTimeout` (default 30s), so a hung
 login endpoint cannot block the caller that triggered it indefinitely.
@@ -372,10 +376,10 @@ lands in this inventory together with its domain slice.
 | Shared folders | `shares` | S3 | _pending_ |
 | Files | `files` | S4 | `/v2/filemgr/getDirFileListV2`, `/v2/filemgr/createFolder`, `/v2/filemgr/cpOrMvPath`, `/v2/filemgr/delPaths`, `/v2/filemgr/rename`, `/v1/filemgr/fileUploadV2`, `/v2/filemgr/addPathsTask`, `/v2/filemgr/getDownloadToken`, `/v2/filemgr/downloadFile`, `/v1/filemgr/pathExist`, `/v1/filemgr/getVolumes`, `/v1/filemgr/getPathFreeSize`, `/v1/filemgr/determinePath`, `/v1/desktop/task/list`, `/v1/desktop/task/count` |
 | iSCSI | `iscsi` | S5 | _pending_ |
-| Volumes / storage | `volumes` | S6 | `/storage/volume/list`, `/storage/volume/name`, `/storage/volume/createWithPool`, `/storage/volume/delete`, `/storage/volume/spaceUsage` |
+| Volumes / storage | `volumes` | S6 | `/v1/storage/volume/list`, `/v1/storage/volume/name`, `/v1/storage/volume/createWithPool`, `/v1/storage/volume/delete`, `/v1/storage/volume/spaceUsage` |
 | Apps | `apps` | S7 | _pending_ |
 | Network | `network` | S7 | _pending_ |
-| System | `system` | S1 | `/sysinfo/machine/common`, `/firmware/version/is_new`, `/firmware/status`, `/taskmgr/stat/get_all` |
+| System | `system` | S1 | `/v1/sysinfo/machine/common`, `/v1/firmware/version/is_new`, `/v1/firmware/status`, `/v1/taskmgr/stat/get_all` |
 | Logs | `logs` | S8 | _pending_ |
 | Snapshots | `snapshots` | S8 | _pending_ |
 | Downloads | `downloads` | S8 | _pending_ |

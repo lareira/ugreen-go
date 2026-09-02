@@ -13,8 +13,8 @@ import (
 	"github.com/lareira/ugreen-go/validate"
 )
 
-// Volume is one storage volume, the data of GET /storage/volume/list. The
-// response shape is captured from UGOS Pro 1.17.0.0095.
+// Volume is one storage volume, the data of GET /v1/storage/volume/list.
+// The response shape is captured from UGOS Pro 1.17.0.0095.
 type Volume struct {
 	Name              string   `json:"name"`       // e.g. "volume1"
 	Label             string   `json:"label"`      // e.g. "Volume 1"
@@ -39,31 +39,31 @@ type Volume struct {
 	CacheMode         string   `json:"cache_mode"`
 }
 
-// List fetches all volumes (GET /storage/volume/list).
+// List fetches all volumes (GET /v1/storage/volume/list).
 func List(ctx context.Context, c *client.Client) ([]Volume, error) {
 	var out struct {
 		Result []Volume `json:"result"`
 	}
-	if err := c.Get(ctx, "/storage/volume/list", nil, &out); err != nil {
+	if err := c.Get(ctx, "/v1/storage/volume/list", nil, &out); err != nil {
 		return nil, err
 	}
 	return out.Result, nil
 }
 
 // NextName returns the next auto-generated volume name (GET
-// /storage/volume/name), e.g. "Volume 2". The web UI calls it when the
+// /v1/storage/volume/name), e.g. "Volume 2". The web UI calls it when the
 // create-volume dialog opens, to prefill the name field.
 func NextName(ctx context.Context, c *client.Client) (string, error) {
 	var out struct {
 		Result string `json:"result"`
 	}
-	if err := c.Get(ctx, "/storage/volume/name", nil, &out); err != nil {
+	if err := c.Get(ctx, "/v1/storage/volume/name", nil, &out); err != nil {
 		return "", err
 	}
 	return out.Result, nil
 }
 
-// CreateRequest is the body of POST /storage/volume/createWithPool, as
+// CreateRequest is the body of POST /v1/storage/volume/createWithPool, as
 // captured from the web UI: the storage pool name and the volume's size
 // and filesystem. Size is a human-readable string ("17GB", "1TB"); the
 // web UI sends the value the user typed, and the NAS parses it.
@@ -79,7 +79,7 @@ type CreateStorage struct {
 }
 
 // Create creates a volume on a storage pool (POST
-// /storage/volume/createWithPool). The operation is synchronous: the
+// /v1/storage/volume/createWithPool). The operation is synchronous: the
 // response data is empty and the volume appears in List once formatting
 // completes. Pool, size, and filesystem are required; empty or
 // whitespace-only values return a *validate.Error before any request is
@@ -92,25 +92,25 @@ func Create(ctx context.Context, c *client.Client, req CreateRequest) error {
 	if err := v.Err(); err != nil {
 		return err
 	}
-	return c.Post(ctx, "/storage/volume/createWithPool", req, nil)
+	return c.Post(ctx, "/v1/storage/volume/createWithPool", req, nil)
 }
 
-// deleteRequest is the body of POST /storage/volume/delete, as captured
-// from the web UI: the volume's device path.
+// deleteRequest is the body of POST /v1/storage/volume/delete, as
+// captured from the web UI: the volume's device path.
 type deleteRequest struct {
 	Name string `json:"name"`
 }
 
-// Delete deletes a volume (POST /storage/volume/delete). The operation is
-// password-protected: password is RSA-sealed with a fresh key from POST
-// /verify/check (client.SealPassword) and sent in the X-CurPass-Token and
-// X-Cloud-Token headers, as captured from the web UI. A wrong password
-// answers 1115 (client.CodeBadPassword); a password sealed with the wrong
-// key answers 1006 (client.CodePasswordDecrypt). The delete is
-// asynchronous: the request answers success and the volume disappears
-// from the list shortly after; a second delete while one is in progress
-// answers 9999 (client.CodeOperationFailed). Device is the volume's
-// device path (Volume.Device).
+// Delete deletes a volume (POST /v1/storage/volume/delete). The operation
+// is password-protected: password is RSA-sealed with a fresh key from
+// POST /v1/verify/check (client.SealPassword) and sent in the
+// X-CurPass-Token and X-Cloud-Token headers, as captured from the web UI.
+// A wrong password answers 1115 (client.CodeBadPassword); a password
+// sealed with the wrong key answers 1006 (client.CodePasswordDecrypt).
+// The delete is asynchronous: the request answers success and the volume
+// disappears from the list shortly after; a second delete while one is in
+// progress answers 9999 (client.CodeOperationFailed). Device is the
+// volume's device path (Volume.Device).
 func Delete(ctx context.Context, c *client.Client, device, password string) error {
 	var v validate.Validator
 	v.Required("device", device)
@@ -126,12 +126,13 @@ func Delete(ctx context.Context, c *client.Client, device, password string) erro
 		"X-CurPass-Token": {sealed},
 		"X-Cloud-Token":   {sealed},
 	}
-	return c.DoWithHeaders(ctx, http.MethodPost, "/storage/volume/delete", deleteRequest{Name: device}, nil, extra, nil)
+	return c.DoWithHeaders(ctx, http.MethodPost, "/v1/storage/volume/delete", deleteRequest{Name: device}, nil, extra, nil)
 }
 
-// SpaceUsage is the data of GET /storage/volume/spaceUsage: the volume's
-// space broken down by consumer (shared folders, LUNs, snapshots, system
-// directories). The response shape is captured from UGOS Pro 1.17.0.0095.
+// SpaceUsage is the data of GET /v1/storage/volume/spaceUsage: the
+// volume's space broken down by consumer (shared folders, LUNs,
+// snapshots, system directories). The response shape is captured from
+// UGOS Pro 1.17.0.0095.
 type SpaceUsage struct {
 	Total        int64 `json:"total"`      // bytes
 	Available    int64 `json:"available"`  // bytes
@@ -143,8 +144,9 @@ type SpaceUsage struct {
 }
 
 // Usage fetches the space-usage breakdown of a volume (GET
-// /storage/volume/spaceUsage?poolName=...&volumeName=...). PoolName and
-// VolumeName are the pool and volume names (Volume.PoolName, Volume.Name).
+// /v1/storage/volume/spaceUsage?poolName=...&volumeName=...). PoolName
+// and VolumeName are the pool and volume names (Volume.PoolName,
+// Volume.Name).
 func Usage(ctx context.Context, c *client.Client, poolName, volumeName string) (*SpaceUsage, error) {
 	var v validate.Validator
 	v.Required("poolName", poolName)
@@ -154,7 +156,7 @@ func Usage(ctx context.Context, c *client.Client, poolName, volumeName string) (
 	}
 	var out SpaceUsage
 	query := url.Values{"poolName": {poolName}, "volumeName": {volumeName}}
-	if err := c.Get(ctx, "/storage/volume/spaceUsage", query, &out); err != nil {
+	if err := c.Get(ctx, "/v1/storage/volume/spaceUsage", query, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
