@@ -41,7 +41,7 @@
 > operation failed), added to the client's code table. The files domain —
 > list, create, upload, download, move, copy, delete, and rename — landed
 > with issue #16 and is covered by `files/files_test.go`,
-> `client/raw_test.go` (the raw-body and v2-routing client API),
+> `client/raw_test.go` (the raw-body and version-prefix-routing client API),
 > `client/task_test.go` (the list-based task polling), `cmd/ugreen/files_test.go`,
 > and the file tools in `cmd/ugreen-mcp/server_test.go`; the env-flag-gated
 > integration tests live in `files/integration_test.go`. The files capture
@@ -58,9 +58,9 @@ the real API semantics:
 
 - the `{code, msg, data, time}` response envelope;
 - `x-ugreen-token` / `x-ugreen-security-key` header validation;
-- the RSA login handshake (`/verify/check` → `/verify/login`);
-- the public heartbeat probe (`/verify/heartbeat`, no auth);
-- the session check (`/verify/is_login`) and logout (`/verify/logout`);
+- the RSA login handshake (`/v1/verify/check` → `/v1/verify/login`);
+- the public heartbeat probe (`/v1/verify/heartbeat`, no auth);
+- the session check (`/v1/verify/is_login`) and logout (`/v1/verify/logout`);
 - error codes (1003 bad credentials, 1024 auth expired, 1010 token empty);
 - pagination (`page` / `page_size`);
 - async task endpoints.
@@ -78,20 +78,20 @@ built-in test endpoints are:
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | `/verify/check` | RSA public key handshake (`X-Rsa-Token` header) |
-| POST | `/verify/login` | credential check, issues a session |
-| GET | `/verify/heartbeat` | public connectivity probe (no auth) |
-| GET | `/verify/is_login` | session check (auth required) |
-| PUT | `/verify/logout` | ends the session (auth required) |
-| GET | `/sysinfo/machine/common` | device identity + hardware (auth required) |
-| GET | `/firmware/version/is_new` | firmware version check (auth required) |
-| GET | `/firmware/status` | firmware update state (auth required) |
-| GET | `/taskmgr/stat/get_all` | live system readings (auth required) |
-| GET | `/storage/volume/list` | volume list (auth required) |
-| GET | `/storage/volume/name` | next auto-generated volume name (auth required) |
-| POST | `/storage/volume/createWithPool` | create a volume (auth required) |
-| POST | `/storage/volume/delete` | delete a volume, password-protected (auth required) |
-| GET | `/storage/volume/spaceUsage` | volume space usage (auth required) |
+| POST | `/v1/verify/check` | RSA public key handshake (`X-Rsa-Token` header) |
+| POST | `/v1/verify/login` | credential check, issues a session |
+| GET | `/v1/verify/heartbeat` | public connectivity probe (no auth) |
+| GET | `/v1/verify/is_login` | session check (auth required) |
+| PUT | `/v1/verify/logout` | ends the session (auth required) |
+| GET | `/v1/sysinfo/machine/common` | device identity + hardware (auth required) |
+| GET | `/v1/firmware/version/is_new` | firmware version check (auth required) |
+| GET | `/v1/firmware/status` | firmware update state (auth required) |
+| GET | `/v1/taskmgr/stat/get_all` | live system readings (auth required) |
+| GET | `/v1/storage/volume/list` | volume list (auth required) |
+| GET | `/v1/storage/volume/name` | next auto-generated volume name (auth required) |
+| POST | `/v1/storage/volume/createWithPool` | create a volume (auth required) |
+| POST | `/v1/storage/volume/delete` | delete a volume, password-protected (auth required) |
+| GET | `/v1/storage/volume/spaceUsage` | volume space usage (auth required) |
 | POST | `/v2/filemgr/getDirFileListV2` | list a directory's children (auth required) |
 | POST | `/v2/filemgr/createFolder` | create a folder (auth required) |
 | POST | `/v2/filemgr/cpOrMvPath` | move/copy paths — creates an async task (auth required) |
@@ -107,9 +107,9 @@ built-in test endpoints are:
 | GET | `/v1/filemgr/determinePath` | canonical path (auth required) |
 | GET | `/v1/desktop/task/list` | desktop task list, numeric statuses (auth required) |
 | GET | `/v1/desktop/task/count` | task counts by state (auth required) |
-| GET | `/test/paginated` | paginated dataset (see `SetPaginatedData`) |
-| POST | `/test/task` | creates an async task |
-| GET | `/test/task/status` | polls a task's status |
+| GET | `/v1/test/paginated` | paginated dataset (see `SetPaginatedData`) |
+| POST | `/v1/test/task` | creates an async task |
+| GET | `/v1/test/task/status` | polls a task's status |
 
 Tests register additional endpoints with `Handle` (auth required) or
 `HandlePublic` (no auth — for transport tests that don't need a session,

@@ -35,7 +35,7 @@ func TestMockLoginHandshake(t *testing.T) {
 	var data struct {
 		Path string `json:"path"`
 	}
-	if err := c.Get(context.Background(), "/test/echo", nil, &data); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, &data); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 	if data.Path != "/ugreen/v1/test/echo" {
@@ -62,7 +62,7 @@ func TestMockErrorCodes(t *testing.T) {
 	}
 
 	// 1010: token empty.
-	if err := c.Get(context.Background(), "/test/echo", nil, nil); err == nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, nil); err == nil {
 		t.Fatal("Get: want error, got nil")
 	} else {
 		var ugosErr *client.Error
@@ -78,7 +78,7 @@ func TestMockErrorCodes(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 	s.ExpireSessions()
-	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, nil); err != nil {
 		t.Fatalf("Get after expiry: %v", err)
 	}
 	// Three logins total: the failed 1003 attempt, the successful login,
@@ -116,7 +116,7 @@ func TestMockPagination(t *testing.T) {
 	}
 	var got []item
 	var totals []int
-	err := client.Paginate(context.Background(), c, "/test/paginated", 2, func(p client.Page[item]) error {
+	err := client.Paginate(context.Background(), c, "/v1/test/paginated", 2, func(p client.Page[item]) error {
 		got = append(got, p.List...)
 		totals = append(totals, p.Total)
 		return nil
@@ -144,7 +144,7 @@ func TestMockAsyncTask(t *testing.T) {
 	var created struct {
 		TaskID string `json:"task_id"`
 	}
-	if err := c.Post(context.Background(), "/test/task", map[string]any{"name": "reindex"}, &created); err != nil {
+	if err := c.Post(context.Background(), "/v1/test/task", map[string]any{"name": "reindex"}, &created); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if created.TaskID == "" {
@@ -157,7 +157,7 @@ func TestMockAsyncTask(t *testing.T) {
 			Status   string `json:"status"`
 			Progress int    `json:"progress"`
 		}
-		if err := c.Get(context.Background(), "/test/task/status", map[string][]string{"task_id": {created.TaskID}}, &st); err != nil {
+		if err := c.Get(context.Background(), "/v1/test/task/status", map[string][]string{"task_id": {created.TaskID}}, &st); err != nil {
 			t.Fatalf("status: %v", err)
 		}
 		return st.Status, st.Progress
@@ -177,7 +177,7 @@ func TestMockAsyncTask(t *testing.T) {
 	}
 
 	// A failed task surfaces the failure message.
-	if err := c.Post(context.Background(), "/test/task", nil, &created); err != nil {
+	if err := c.Post(context.Background(), "/v1/test/task", nil, &created); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	s.Task(created.TaskID).Fail("disk full")
@@ -185,7 +185,7 @@ func TestMockAsyncTask(t *testing.T) {
 		Status string `json:"status"`
 		Msg    string `json:"msg"`
 	}
-	if err := c.Get(context.Background(), "/test/task/status", map[string][]string{"task_id": {created.TaskID}}, &failed); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/task/status", map[string][]string{"task_id": {created.TaskID}}, &failed); err != nil {
 		t.Fatalf("status: %v", err)
 	}
 	if failed.Status != "failed" || failed.Msg != "disk full" {

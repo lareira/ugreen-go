@@ -71,7 +71,7 @@ func TestDoWithHeaders(t *testing.T) {
 		"X-CurPass-Token": {"sealed-password"},
 		"X-Multi":         {"a", "b"},
 	}
-	if err := c.DoWithHeaders(context.Background(), http.MethodPost, "/test/headers", nil, nil, extra, &out); err != nil {
+	if err := c.DoWithHeaders(context.Background(), http.MethodPost, "/v1/test/headers", nil, nil, extra, &out); err != nil {
 		t.Fatalf("DoWithHeaders: %v", err)
 	}
 	if out.CurPassToken != "sealed-password" {
@@ -105,7 +105,7 @@ func TestDoWithHeadersReauthRetriesWithHeaders(t *testing.T) {
 		CurPassToken string `json:"x-cur-pass-token"`
 	}
 	extra := http.Header{"X-CurPass-Token": {"sealed-password"}}
-	if err := c.DoWithHeaders(context.Background(), http.MethodPost, "/test/headers", nil, nil, extra, &out); err != nil {
+	if err := c.DoWithHeaders(context.Background(), http.MethodPost, "/v1/test/headers", nil, nil, extra, &out); err != nil {
 		t.Fatalf("DoWithHeaders after expiry: %v", err)
 	}
 	if out.CurPassToken != "sealed-password" {

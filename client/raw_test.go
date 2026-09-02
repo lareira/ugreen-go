@@ -1,8 +1,9 @@
 package client_test
 
-// DoRaw, GetRaw, and v2-routing tests (issue #16): the raw-body request
-// path (file upload), the token-authenticated raw GET (file download),
-// and the /v1/ + /v2/ path routing of the client's base URLs.
+// DoRaw, GetRaw, and version-prefix routing tests (issue #16): the
+// raw-body request path (file upload), the token-authenticated raw GET
+// (file download), and the strict /v1/ + /v2/ version-prefix routing of
+// the client's version-less base URL.
 
 import (
 	"context"
@@ -23,8 +24,8 @@ func TestV2Routing(t *testing.T) {
 	})
 	c := newTestClient(t, s)
 
-	// A /v2/ path routes to the v2 base URL (/ugreen/v2/), not the v1
-	// base with a doubled prefix.
+	// A /v2/ path keeps its version prefix on the wire: the mock sees
+	// /ugreen/v2/v2probe under the version-less base.
 	var out struct {
 		Path string `json:"path"`
 	}
@@ -43,8 +44,8 @@ func TestV1PrefixRouting(t *testing.T) {
 	})
 	c := newTestClient(t, s)
 
-	// An explicit /v1/ path routes to the v1 base URL without doubling
-	// the prefix.
+	// An explicit /v1/ path keeps its version prefix on the wire: the
+	// mock sees /ugreen/v1/v1probe under the version-less base.
 	var out struct {
 		Path string `json:"path"`
 	}
@@ -53,6 +54,41 @@ func TestV1PrefixRouting(t *testing.T) {
 	}
 	if out.Path != "/ugreen/v1/v1probe" {
 		t.Errorf("path = %q, want /ugreen/v1/v1probe", out.Path)
+	}
+}
+
+func TestMissingVersionPrefixFails(t *testing.T) {
+	s := mockugos.New(t)
+	s.HandlePublic("probe", func(w http.ResponseWriter, r *http.Request) {
+		s.Success(w, map[string]any{"ok": true})
+	})
+	c := newTestClient(t, s)
+
+	// A path without a version prefix fails before any request is built:
+	// the version is a property of each endpoint, so a forgotten prefix
+	// is caught immediately instead of 404ing against the NAS.
+	if err := c.Get(context.Background(), "/probe", nil, nil); err == nil {
+		t.Fatal("Get: want error, got nil")
+	}
+	if got := s.RequestCount(); got != 0 {
+		t.Errorf("RequestCount() = %d, want 0 (no request reached the mock)", got)
+	}
+}
+
+func TestInvalidVersionPrefixFails(t *testing.T) {
+	s := mockugos.New(t)
+	s.HandlePublic("probe", func(w http.ResponseWriter, r *http.Request) {
+		s.Success(w, map[string]any{"ok": true})
+	})
+	c := newTestClient(t, s)
+
+	// A path with an unknown version prefix (e.g. v3) fails before any
+	// request is built, so a typo'd version is caught client-side.
+	if err := c.Get(context.Background(), "/v3/probe", nil, nil); err == nil {
+		t.Fatal("Get: want error, got nil")
+	}
+	if got := s.RequestCount(); got != 0 {
+		t.Errorf("RequestCount() = %d, want 0 (no request reached the mock)", got)
 	}
 }
 
@@ -85,7 +121,7 @@ func TestDoRaw(t *testing.T) {
 		"Content-Type":        {"application/octet-stream"},
 		"Content-Disposition": {`attachment; filename="x.txt"`},
 	}
-	if err := c.DoRaw(context.Background(), http.MethodPost, "/test/raw", []byte("raw bytes"), nil, extra, &out); err != nil {
+	if err := c.DoRaw(context.Background(), http.MethodPost, "/v1/test/raw", []byte("raw bytes"), nil, extra, &out); err != nil {
 		t.Fatalf("DoRaw: %v", err)
 	}
 	if out.Body != "raw bytes" {
@@ -116,7 +152,7 @@ func TestGetRawNoAuth(t *testing.T) {
 		})
 	})
 	// GetRaw returns the raw body; decode it manually.
-	raw, err := c.GetRaw(context.Background(), "/test/rawget", url.Values{"token": {"abc"}}, nil)
+	raw, err := c.GetRaw(context.Background(), "/v1/test/rawget", url.Values{"token": {"abc"}}, nil)
 	if err != nil {
 		t.Fatalf("GetRaw: %v", err)
 	}
@@ -142,7 +178,7 @@ func TestGetRawEnvelopeError(t *testing.T) {
 	s.HandlePublic("/test/rawerr", func(w http.ResponseWriter, r *http.Request) {
 		s.Error(w, client.CodeAccessNotAllowed, "Access not allowed")
 	})
-	_, err := c.GetRaw(context.Background(), "/test/rawerr", nil, nil)
+	_, err := c.GetRaw(context.Background(), "/v1/test/rawerr", nil, nil)
 	if err == nil {
 		t.Fatal("GetRaw: nil error, want the envelope's error")
 	}

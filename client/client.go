@@ -38,9 +38,8 @@ const (
 // headers, the response envelope, pagination, and authentication (login,
 // per-request token sealing).
 type Client struct {
-	baseURL   string
-	v2BaseURL string // v2 API prefix, https://<host>:9443/ugreen/v2/
-	http      *http.Client
+	baseURL string // version-less base, https://<host>:9443/ugreen/
+	http    *http.Client
 
 	clientID      string
 	clientVersion string
@@ -79,8 +78,11 @@ type options struct {
 }
 
 // WithBaseURL sets the base URL verbatim (scheme, host, port, and path).
-// New builds https://<host>:9443/ugreen/v1/ by default; this option is for
-// tests and proxies.
+// The base must be version-less (https://<host>:9443/ugreen/): every
+// endpoint path carries its own API version prefix (/v1/... or /v2/...),
+// so a base that already embeds a version would double it. New builds
+// https://<host>:9443/ugreen/ by default; this option is for tests and
+// proxies.
 func WithBaseURL(baseURL string) Option {
 	return func(o *options) { o.baseURL = baseURL }
 }
@@ -148,10 +150,12 @@ func WithReauthTimeout(d time.Duration) Option {
 }
 
 // New returns a client for the given host, e.g. "192.168.20.20" or
-// "https://nas.local:9443". The base URL is https://<host>:9443/ugreen/v1/.
-// Host is conditionally required: only when WithBaseURL is not given, an
-// empty host fails with a *validate.Error before anything is built
-// (field-dependency validation, issue #8).
+// "https://nas.local:9443". The base URL is https://<host>:9443/ugreen/,
+// version-less: every endpoint path carries its own API version prefix
+// (/v1/... or /v2/...), so the version of an endpoint is readable where
+// it is declared. Host is conditionally required: only when WithBaseURL
+// is not given, an empty host fails with a *validate.Error before
+// anything is built (field-dependency validation, issue #8).
 func New(host string, opts ...Option) (*Client, error) {
 	o := options{
 		clientID:      defaultClientID,
@@ -183,7 +187,6 @@ func New(host string, opts ...Option) (*Client, error) {
 	}
 	c := &Client{
 		baseURL:       base,
-		v2BaseURL:     v2BaseURL(base),
 		clientID:      o.clientID,
 		clientVersion: o.clientVersion,
 		ugAgent:       o.ugAgent,
@@ -206,20 +209,9 @@ func New(host string, opts ...Option) (*Client, error) {
 }
 
 // BaseURL returns the client's base URL, e.g.
-// https://192.168.20.20:9443/ugreen/v1/.
+// https://192.168.20.20:9443/ugreen/.
 func (c *Client) BaseURL() string {
 	return c.baseURL
-}
-
-// v2BaseURL returns the v2 API base URL derived from the v1 base URL: the
-// /ugreen/v1/ suffix is replaced with /ugreen/v2/. When the base does not
-// carry the v1 suffix (e.g. a custom proxy base), the v2 base is the v1
-// base with "v2/" appended.
-func v2BaseURL(base string) string {
-	if strings.HasSuffix(base, "/ugreen/v1/") {
-		return strings.TrimSuffix(base, "/ugreen/v1/") + "/ugreen/v2/"
-	}
-	return base + "v2/"
 }
 
 // buildBaseURL returns the base URL for a host, or the explicit base URL
@@ -239,7 +231,8 @@ func buildBaseURL(explicit, host string) (string, error) {
 
 // normalizeBaseURL validates the URL and ensures a trailing slash. When
 // complete is true (host-derived URLs), it also defaults the port to 9443
-// and appends the /ugreen/v1/ API prefix; explicit base URLs are used as-is.
+// and appends the version-less /ugreen/ API prefix; explicit base URLs
+// are used as-is.
 func normalizeBaseURL(raw string, complete bool) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -256,11 +249,11 @@ func normalizeBaseURL(raw string, complete bool) (string, error) {
 			u.Host = net.JoinHostPort(strings.Trim(u.Host, "[]"), defaultPort)
 		}
 		// Trim before the suffix check so a host that already carries the
-		// prefix with a trailing slash (e.g. "https://nas.local/ugreen/v1/") is
+		// prefix with a trailing slash (e.g. "https://nas.local/ugreen/") is
 		// not appended a second time.
 		u.Path = strings.TrimRight(u.Path, "/")
-		if !strings.HasSuffix(u.Path, "/ugreen/v1") {
-			u.Path += "/ugreen/v1"
+		if !strings.HasSuffix(u.Path, "/ugreen") {
+			u.Path += "/ugreen"
 		}
 	}
 	u.Path = strings.TrimRight(u.Path, "/")
@@ -451,11 +444,12 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body []byte, qu
 	return c.doResponse(method, req.URL.Path, resp)
 }
 
-// newRequest builds the HTTP request for a path: the URL (with v2 routing),
-// the body, the standard headers, and — when seal is true — the session's
-// auth headers. jsonBody sets Content-Type: application/json (before the
-// extra headers, so extra can override it). extra headers are applied last,
-// so they can override the standard and auth headers.
+// newRequest builds the HTTP request for a path: the URL (with the
+// version-prefix routing of resolveURL), the body, the standard headers,
+// and — when seal is true — the session's auth headers. jsonBody sets
+// Content-Type: application/json (before the extra headers, so extra can
+// override it). extra headers are applied last, so they can override the
+// standard and auth headers.
 func (c *Client) newRequest(ctx context.Context, method, path string, body io.Reader, query url.Values, seal, jsonBody bool, extra http.Header) (*http.Request, error) {
 	u, err := c.resolveURL(path, query)
 	if err != nil {
@@ -484,22 +478,21 @@ func (c *Client) newRequest(ctx context.Context, method, path string, body io.Re
 	return req, nil
 }
 
-// resolveURL builds the request URL for a path relative to the base URL.
-// Paths may carry an explicit API version prefix, matching the endpoint
-// notation of docs/api.md: /v1/... routes to the v1 base URL (the
-// default) and /v2/... to the v2 base URL (the real NAS's v2 endpoints
-// live under /ugreen/v2/). Paths without a prefix use the v1 base.
+// resolveURL builds the request URL for a path relative to the version-less
+// base URL. Every endpoint path must carry its API version prefix, matching
+// the endpoint notation of docs/api.md: /v1/... and /v2/... are joined to
+// the base as-is, so the wire path keeps a 1:1 match with the real NAS
+// (captured traffic always carries /ugreen/v1/ or /ugreen/v2/). A path
+// without a prefix, or with any other prefix, fails with an error before
+// any request is built — the version is a property of each endpoint, so a
+// forgotten or typo'd prefix is caught immediately instead of 404ing
+// against the NAS.
 func (c *Client) resolveURL(path string, query url.Values) (*url.URL, error) {
-	base := c.baseURL
 	p := strings.TrimPrefix(path, "/")
-	switch {
-	case strings.HasPrefix(p, "v2/"):
-		base = c.v2BaseURL
-		p = strings.TrimPrefix(p, "v2/")
-	case strings.HasPrefix(p, "v1/"):
-		p = strings.TrimPrefix(p, "v1/")
+	if !strings.HasPrefix(p, "v1/") && !strings.HasPrefix(p, "v2/") {
+		return nil, fmt.Errorf("client: path %q: missing API version prefix (v1/ or v2/)", path)
 	}
-	u, err := url.Parse(base + p)
+	u, err := url.Parse(c.baseURL + p)
 	if err != nil {
 		return nil, fmt.Errorf("client: parse request URL: %w", err)
 	}

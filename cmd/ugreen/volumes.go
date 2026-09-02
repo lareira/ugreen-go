@@ -70,7 +70,7 @@ func newVolumesCreateCmd(a *app) *cobra.Command {
 		Use:   "create",
 		Short: "Create a volume on a storage pool",
 		Long: `Creates a volume on a storage pool (POST
-/storage/volume/createWithPool). The operation is synchronous: the
+/v1/storage/volume/createWithPool). The operation is synchronous: the
 volume appears in 'ugreen volumes list' once formatting completes.
 With --dry-run the request is previewed without sending it.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -79,7 +79,7 @@ With --dry-run the request is previewed without sending it.`,
 			req.Storage.Size = size
 			req.Storage.Filesystem = filesystem
 			if a.dryRun {
-				return a.previewRequest(http.MethodPost, "/storage/volume/createWithPool", req)
+				return a.previewRequest(http.MethodPost, "/v1/storage/volume/createWithPool", req)
 			}
 			c, _, err := a.clientWithSession()
 			if err != nil {
@@ -102,7 +102,7 @@ func newVolumesDeleteCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "delete",
 		Short: "Delete a volume",
-		Long: `Deletes a volume (POST /storage/volume/delete). The operation
+		Long: `Deletes a volume (POST /v1/storage/volume/delete). The operation
 is password-protected: the current user's password is RSA-sealed and
 sent in the X-CurPass-Token and X-Cloud-Token headers, as the web UI
 does. --password defaults to the login password; a wrong password
@@ -111,7 +111,7 @@ is previewed without sending it (the password headers are sealed on
 send).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if a.dryRun {
-				return a.previewRequest(http.MethodPost, "/storage/volume/delete", map[string]string{"name": device})
+				return a.previewRequest(http.MethodPost, "/v1/storage/volume/delete", map[string]string{"name": device})
 			}
 			c, creds, err := a.clientWithSession()
 			if err != nil {

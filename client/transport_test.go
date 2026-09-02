@@ -79,13 +79,13 @@ func TestNewBaseURL(t *testing.T) {
 		opts []client.Option
 		want string
 	}{
-		{"host only", "192.168.20.20", nil, "https://192.168.20.20:9443/ugreen/v1/"},
-		{"host with scheme", "https://nas.local", nil, "https://nas.local:9443/ugreen/v1/"},
-		{"host with port", "https://nas.local:9443", nil, "https://nas.local:9443/ugreen/v1/"},
-		{"ipv6 host", "https://[::1]", nil, "https://[::1]:9443/ugreen/v1/"},
-		{"host with prefix", "https://nas.local/ugreen/v1", nil, "https://nas.local:9443/ugreen/v1/"},
-		{"host with prefix and trailing slash", "https://nas.local/ugreen/v1/", nil, "https://nas.local:9443/ugreen/v1/"},
-		{"explicit base URL", "", []client.Option{client.WithBaseURL("https://127.0.0.1:1234/ugreen/v1/")}, "https://127.0.0.1:1234/ugreen/v1/"},
+		{"host only", "192.168.20.20", nil, "https://192.168.20.20:9443/ugreen/"},
+		{"host with scheme", "https://nas.local", nil, "https://nas.local:9443/ugreen/"},
+		{"host with port", "https://nas.local:9443", nil, "https://nas.local:9443/ugreen/"},
+		{"ipv6 host", "https://[::1]", nil, "https://[::1]:9443/ugreen/"},
+		{"host with prefix", "https://nas.local/ugreen", nil, "https://nas.local:9443/ugreen/"},
+		{"host with prefix and trailing slash", "https://nas.local/ugreen/", nil, "https://nas.local:9443/ugreen/"},
+		{"explicit base URL", "", []client.Option{client.WithBaseURL("https://127.0.0.1:1234/ugreen/")}, "https://127.0.0.1:1234/ugreen/"},
 		{"explicit base URL without prefix", "", []client.Option{client.WithBaseURL("https://proxy:8080")}, "https://proxy:8080/"},
 	}
 	for _, tt := range tests {
@@ -115,8 +115,9 @@ func TestRequestReachesMock(t *testing.T) {
 	c := newTestClient(t, s)
 
 	// A successful round trip proves the client hit the mock under its base
-	// URL: the mock 404s any path without the /ugreen/v1/ prefix.
-	if err := c.Get(context.Background(), "/test/public", nil, nil); err != nil {
+	// URL: the mock 404s any path without the /ugreen/ prefix plus a
+	// version prefix.
+	if err := c.Get(context.Background(), "/v1/test/public", nil, nil); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 }
@@ -139,7 +140,7 @@ func TestStandardHeaders(t *testing.T) {
 		s.Success(w, map[string]any{"ok": true})
 	})
 	c := newTestClient(t, s)
-	if err := c.Get(context.Background(), "/test/headers", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/headers", nil, nil); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 }
@@ -167,7 +168,7 @@ func TestStandardHeadersOverrides(t *testing.T) {
 		client.WithUAgent("CLI"),
 		client.WithLanguage("pt-PT"),
 	)
-	if err := c.Get(context.Background(), "/test/headers", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/headers", nil, nil); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 }
@@ -198,7 +199,7 @@ func TestPostBodyAndHeaders(t *testing.T) {
 	var out struct {
 		Created bool `json:"created"`
 	}
-	if err := c.Post(context.Background(), "/test/echo", map[string]any{"name": "admin"}, &out); err != nil {
+	if err := c.Post(context.Background(), "/v1/test/echo", map[string]any{"name": "admin"}, &out); err != nil {
 		t.Fatalf("Post: %v", err)
 	}
 	if !out.Created {
@@ -217,7 +218,7 @@ func TestEnvelopeSuccess(t *testing.T) {
 		Name    string `json:"name"`
 		Enabled bool   `json:"enabled"`
 	}
-	if err := c.Get(context.Background(), "/test/echo", nil, &out); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, &out); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 	if out.Name != "admin" || !out.Enabled {
@@ -232,7 +233,7 @@ func TestEnvelopeError(t *testing.T) {
 	})
 	c := newTestClient(t, s)
 
-	err := c.Get(context.Background(), "/test/error", nil, nil)
+	err := c.Get(context.Background(), "/v1/test/error", nil, nil)
 	if err == nil {
 		t.Fatal("Get: want error, got nil")
 	}
@@ -260,7 +261,7 @@ func TestEnvelopeNotFound(t *testing.T) {
 	})
 	c := newTestClient(t, s)
 
-	err := c.Get(context.Background(), "/no/such/route", nil, nil)
+	err := c.Get(context.Background(), "/v1/no/such/route", nil, nil)
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
@@ -278,7 +279,7 @@ func TestTLSDefaultRejectsSelfSigned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
-	if err := c.Get(context.Background(), "/test/public", nil, nil); err == nil {
+	if err := c.Get(context.Background(), "/v1/test/public", nil, nil); err == nil {
 		t.Fatal("Get: want error, got nil")
 	}
 }
@@ -290,7 +291,7 @@ func TestTLSInsecureSkipVerify(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
-	if err := c.Get(context.Background(), "/test/public", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/public", nil, nil); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 }
@@ -304,7 +305,7 @@ func TestTLSCertPinTrustOnFirstUse(t *testing.T) {
 	}
 
 	// First connection records the fingerprint and succeeds.
-	if err := c.Get(context.Background(), "/test/public", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/public", nil, nil); err != nil {
 		t.Fatalf("first Get: %v", err)
 	}
 	fp := c.PinnedFingerprint()
@@ -313,7 +314,7 @@ func TestTLSCertPinTrustOnFirstUse(t *testing.T) {
 	}
 
 	// Later connections against the same server keep working.
-	if err := c.Get(context.Background(), "/test/public", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/public", nil, nil); err != nil {
 		t.Fatalf("second Get: %v", err)
 	}
 }
@@ -326,7 +327,7 @@ func TestTLSCertPinMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
-	if err := recorder.Get(context.Background(), "/test/public", nil, nil); err != nil {
+	if err := recorder.Get(context.Background(), "/v1/test/public", nil, nil); err != nil {
 		t.Fatalf("record Get: %v", err)
 	}
 	fp := recorder.PinnedFingerprint()
@@ -338,11 +339,14 @@ func TestTLSCertPinMismatch(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"code":200,"msg":"success","data":{},"time":0}`))
 	}))
-	c, err := client.New("", client.WithBaseURL(s2.URL+"/ugreen/v1/"), client.WithPinnedFingerprint(fp))
+	c, err := client.New("", client.WithBaseURL(s2.URL+"/ugreen/"), client.WithPinnedFingerprint(fp))
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
-	if err := c.Get(context.Background(), "/test/public", nil, nil); err == nil {
+	// The request must reach the pinned transport: a versioned path passes
+	// resolveURL's prefix check, so the failure below is the fingerprint
+	// mismatch, not a routing error.
+	if err := c.Get(context.Background(), "/v1/test/public", nil, nil); err == nil {
 		t.Fatal("Get: want error (fingerprint mismatch), got nil")
 	}
 }
@@ -354,7 +358,7 @@ func TestTLSCertPinPreseeded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
-	if err := recorder.Get(context.Background(), "/test/public", nil, nil); err != nil {
+	if err := recorder.Get(context.Background(), "/v1/test/public", nil, nil); err != nil {
 		t.Fatalf("record Get: %v", err)
 	}
 	fp := recorder.PinnedFingerprint()
@@ -364,7 +368,7 @@ func TestTLSCertPinPreseeded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
-	if err := c.Get(context.Background(), "/test/public", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/public", nil, nil); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 }
@@ -386,7 +390,7 @@ func TestPagination(t *testing.T) {
 	}
 	var got []item
 	var totals []int
-	err := client.Paginate(context.Background(), c, "/test/public-paginated", 2, func(p client.Page[item]) error {
+	err := client.Paginate(context.Background(), c, "/v1/test/public-paginated", 2, func(p client.Page[item]) error {
 		got = append(got, p.List...)
 		totals = append(totals, p.Total)
 		return nil
@@ -420,7 +424,7 @@ func TestPaginationEmpty(t *testing.T) {
 	c := newTestClient(t, s)
 
 	pages := 0
-	err := client.Paginate(context.Background(), c, "/test/public-paginated", 20, func(p client.Page[any]) error {
+	err := client.Paginate(context.Background(), c, "/v1/test/public-paginated", 20, func(p client.Page[any]) error {
 		pages++
 		return nil
 	})
@@ -450,7 +454,7 @@ func TestPaginationWithoutTotal(t *testing.T) {
 	c := newTestClient(t, s)
 
 	var got []int
-	err := client.Paginate(context.Background(), c, "/test/no-total", 2, func(p client.Page[int]) error {
+	err := client.Paginate(context.Background(), c, "/v1/test/no-total", 2, func(p client.Page[int]) error {
 		got = append(got, p.List...)
 		return nil
 	})
@@ -465,7 +469,7 @@ func TestPaginationWithoutTotal(t *testing.T) {
 func TestPaginationInvalidPageSize(t *testing.T) {
 	s := mockugos.New(t)
 	c := newTestClient(t, s)
-	if err := client.Paginate(context.Background(), c, "/test/public-paginated", 0, func(p client.Page[any]) error {
+	if err := client.Paginate(context.Background(), c, "/v1/test/public-paginated", 0, func(p client.Page[any]) error {
 		return nil
 	}); err == nil {
 		t.Fatal("Paginate: want error for pageSize 0, got nil")

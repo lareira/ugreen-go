@@ -13,10 +13,10 @@ See the [endpoint inventory](../api.md#system) for the canonical list:
 
 | Method | Path | Operation |
 | --- | --- | --- |
-| GET | `/sysinfo/machine/common?basic=1` | `GetMachineInfo` — device identity + hardware inventory |
-| GET | `/firmware/version/is_new` | `GetFirmwareVersion` — current + published version |
-| GET | `/firmware/status?check=0` | `GetFirmwareStatus` — version + update process state |
-| GET | `/taskmgr/stat/get_all` | `GetLiveStats` — live readings (CPU, memory, network, disk, volume, fans) |
+| GET | `/v1/sysinfo/machine/common?basic=1` | `GetMachineInfo` — device identity + hardware inventory |
+| GET | `/v1/firmware/version/is_new` | `GetFirmwareVersion` — current + published version |
+| GET | `/v1/firmware/status?check=0` | `GetFirmwareStatus` — version + update process state |
+| GET | `/v1/taskmgr/stat/get_all` | `GetLiveStats` — live readings (CPU, memory, network, disk, volume, fans) |
 
 All endpoints require auth headers and are GET-only.
 
@@ -61,7 +61,7 @@ and the tested-version table.
 
 - The `basic=1` and `check=0` query parameters are what the web UI sends;
   the SDK replicates them.
-- The live-readings endpoint lives under `/taskmgr/` on the wire but is
+- The live-readings endpoint lives under `/v1/taskmgr/` on the wire but is
   part of the system domain: the issue's "live readings" operation.
 - The mock UGOS server serves all four endpoints with the captured
   shapes; `SetSystemVersion` simulates a NAS running a different build.

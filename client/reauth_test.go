@@ -33,7 +33,7 @@ func TestReauthOnExpiredSession(t *testing.T) {
 
 	// The request fails with 1024 server-side; the client re-logins with
 	// the stored credentials and the retry succeeds — transparently.
-	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, nil); err != nil {
 		t.Fatalf("Get after expiry: %v", err)
 	}
 	if got := s.LoginCount(); got != 2 {
@@ -63,7 +63,7 @@ func TestIsLoggedInThenOperateRecovers(t *testing.T) {
 	if ok {
 		t.Error("IsLoggedIn = true, want false for an expired session")
 	}
-	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, nil); err != nil {
 		t.Fatalf("Get after IsLoggedIn: %v", err)
 	}
 	if got := s.LoginCount(); got != 2 {
@@ -86,7 +86,7 @@ func TestReauthTimeout(t *testing.T) {
 	// The re-login hangs server-side; the bounded re-auth must give up
 	// instead of blocking the caller indefinitely.
 	start := time.Now()
-	err := c.Get(context.Background(), "/test/echo", nil, nil)
+	err := c.Get(context.Background(), "/v1/test/echo", nil, nil)
 	if err == nil {
 		t.Fatal("Get: want error, got nil")
 	}
@@ -117,7 +117,7 @@ func TestReauthRetriesWithBody(t *testing.T) {
 	}
 	s.ExpireSessions()
 
-	if err := c.Post(context.Background(), "/test/echo-body", map[string]any{"name": "reindex"}, nil); err != nil {
+	if err := c.Post(context.Background(), "/v1/test/echo-body", map[string]any{"name": "reindex"}, nil); err != nil {
 		t.Fatalf("Post after expiry: %v", err)
 	}
 	// The first attempt died on auth before reaching the route; the retry
@@ -157,7 +157,7 @@ func TestReauthSingleFlight(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		errs <- c.Get(context.Background(), "/test/echo", nil, nil)
+		errs <- c.Get(context.Background(), "/v1/test/echo", nil, nil)
 	}()
 	waitLoginCount(t, s, 2) // initial login + the blocked re-login
 
@@ -165,7 +165,7 @@ func TestReauthSingleFlight(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs <- c.Get(context.Background(), "/test/echo", nil, nil)
+			errs <- c.Get(context.Background(), "/v1/test/echo", nil, nil)
 		}()
 	}
 	// Every request has been rejected with 1024: each goroutine is past
@@ -268,7 +268,7 @@ func TestReauthJoinsAutomaticFlight(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		errs <- c.Get(context.Background(), "/test/echo", nil, nil)
+		errs <- c.Get(context.Background(), "/v1/test/echo", nil, nil)
 	}()
 	waitLoginCount(t, s, 2) // initial login + the blocked re-login
 
@@ -336,7 +336,7 @@ func TestReauthFailure(t *testing.T) {
 	s.SetUser("admin", "new-password")
 	s.ExpireSessions()
 
-	err := c.Get(context.Background(), "/test/echo", nil, nil)
+	err := c.Get(context.Background(), "/v1/test/echo", nil, nil)
 	var authErr *client.AuthError
 	if !errors.As(err, &authErr) {
 		t.Fatalf("error = %T (%v), want *client.AuthError from the failed re-login", err, err)
@@ -364,7 +364,7 @@ func TestReauthRetriesOnce(t *testing.T) {
 
 	// The first attempt dies on auth (1024), the retry reaches the route
 	// and fails with 500. The client must not loop.
-	err := c.Get(context.Background(), "/test/flaky", nil, nil)
+	err := c.Get(context.Background(), "/v1/test/flaky", nil, nil)
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
@@ -388,7 +388,7 @@ func TestReauthNotTriggeredByOtherErrors(t *testing.T) {
 	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
 		t.Fatalf("Login: %v", err)
 	}
-	err := c.Get(context.Background(), "/test/error", nil, nil)
+	err := c.Get(context.Background(), "/v1/test/error", nil, nil)
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) || ugosErr.Code != 500 {
 		t.Fatalf("error = %v, want code 500", err)
@@ -405,7 +405,7 @@ func TestReauthNotTriggeredWithoutSession(t *testing.T) {
 
 	// No session: the request goes out unsealed and fails with 1010, which
 	// is not an expiry — no re-login (there are no credentials anyway).
-	err := c.Get(context.Background(), "/test/echo", nil, nil)
+	err := c.Get(context.Background(), "/v1/test/echo", nil, nil)
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) || ugosErr.Code != client.CodeTokenEmpty {
 		t.Fatalf("error = %v, want code 1010", err)

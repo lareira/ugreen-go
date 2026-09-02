@@ -111,7 +111,7 @@ func NewTaskList(c *Client, id string, opts ...TaskOption) *Task {
 	if o.poll <= 0 {
 		o.poll = defaultTaskPollInterval
 	}
-	return &Task{c: c, id: id, path: "/desktop/task/list", poll: o.poll, list: true, types: o.types}
+	return &Task{c: c, id: id, path: "/v1/desktop/task/list", poll: o.poll, list: true, types: o.types}
 }
 
 // ID returns the task's id, as reported by the operation that created it

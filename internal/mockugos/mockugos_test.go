@@ -115,7 +115,7 @@ func sealWith(t *testing.T, pubKeyB64, plaintext string) string {
 
 func TestEnvelopeShape(t *testing.T) {
 	s := mockugos.New(t)
-	env, _ := doRaw(t, s, http.MethodPost, "/verify/check", map[string]any{"username": "admin"}, nil)
+	env, _ := doRaw(t, s, http.MethodPost, "/v1/verify/check", map[string]any{"username": "admin"}, nil)
 	if env.Code != 200 {
 		t.Errorf("code = %d, want 200", env.Code)
 	}
@@ -135,7 +135,7 @@ func TestLoginHandshake(t *testing.T) {
 	s.SetUser("admin", "hunter2")
 
 	// /verify/check returns the RSA public key in the X-Rsa-Token header.
-	env, hdr := doRaw(t, s, http.MethodPost, "/verify/check", map[string]any{"username": "admin"}, nil)
+	env, hdr := doRaw(t, s, http.MethodPost, "/v1/verify/check", map[string]any{"username": "admin"}, nil)
 	if env.Code != 200 {
 		t.Fatalf("check: code = %d, want 200", env.Code)
 	}
@@ -185,7 +185,7 @@ func TestLoginBadCredentials(t *testing.T) {
 func TestTokenEmpty(t *testing.T) {
 	s := mockugos.New(t)
 	s.Handle("/test/echo", echoHandler(s))
-	err := newClient(t, s).Get(context.Background(), "/test/echo", nil, nil)
+	err := newClient(t, s).Get(context.Background(), "/v1/test/echo", nil, nil)
 	if err == nil {
 		t.Fatal("Get: want error, got nil")
 	}
@@ -202,7 +202,7 @@ func TestHeartbeatMethodNotAllowed(t *testing.T) {
 	s := mockugos.New(t)
 	// The probe is GET-only; the client cannot express the wrong method, so
 	// this is asserted raw.
-	env, _ := doRaw(t, s, http.MethodPost, "/verify/heartbeat", nil, nil)
+	env, _ := doRaw(t, s, http.MethodPost, "/v1/verify/heartbeat", nil, nil)
 	if env.Code != 405 {
 		t.Fatalf("code = %d, want 405 (method not allowed)", env.Code)
 	}
@@ -212,7 +212,7 @@ func TestIsLoginMethodNotAllowed(t *testing.T) {
 	s := mockugos.New(t)
 	// The session check is GET-only; the client cannot express the wrong
 	// method, so this is asserted raw.
-	env, _ := doRaw(t, s, http.MethodPost, "/verify/is_login", nil, nil)
+	env, _ := doRaw(t, s, http.MethodPost, "/v1/verify/is_login", nil, nil)
 	if env.Code != 405 {
 		t.Fatalf("code = %d, want 405 (method not allowed)", env.Code)
 	}
@@ -222,7 +222,7 @@ func TestLogoutMethodNotAllowed(t *testing.T) {
 	s := mockugos.New(t)
 	// Logout is PUT-only; the client cannot express the wrong method, so
 	// this is asserted raw.
-	env, _ := doRaw(t, s, http.MethodGet, "/verify/logout", nil, nil)
+	env, _ := doRaw(t, s, http.MethodGet, "/v1/verify/logout", nil, nil)
 	if env.Code != 405 {
 		t.Fatalf("code = %d, want 405 (method not allowed)", env.Code)
 	}
@@ -243,10 +243,10 @@ func TestSystemEndpointsMethodNotAllowed(t *testing.T) {
 		"x-ugreen-security-key": sess.TokenID,
 	}
 	for _, path := range []string{
-		"/sysinfo/machine/common",
-		"/firmware/version/is_new",
-		"/firmware/status",
-		"/taskmgr/stat/get_all",
+		"/v1/sysinfo/machine/common",
+		"/v1/firmware/version/is_new",
+		"/v1/firmware/status",
+		"/v1/taskmgr/stat/get_all",
 	} {
 		env, _ := doRaw(t, s, http.MethodPost, path, nil, auth)
 		if env.Code != 405 {
@@ -270,14 +270,14 @@ func TestLogoutRevokesSession(t *testing.T) {
 	}
 
 	// Logout via the raw seam with the sealed token.
-	env, _ := doRaw(t, s, http.MethodPut, "/verify/logout", nil, auth)
+	env, _ := doRaw(t, s, http.MethodPut, "/v1/verify/logout", nil, auth)
 	if env.Code != 200 {
 		t.Fatalf("logout: code = %d, want 200", env.Code)
 	}
 
 	// The revoked token is rejected afterwards, as on the real NAS (1024
 	// auth expired).
-	env, _ = doRaw(t, s, http.MethodGet, "/verify/is_login", nil, auth)
+	env, _ = doRaw(t, s, http.MethodGet, "/v1/verify/is_login", nil, auth)
 	if env.Code != client.CodeAuthExpired {
 		t.Fatalf("is_login after logout: code = %d, want %d (auth expired)", env.Code, client.CodeAuthExpired)
 	}
@@ -288,7 +288,7 @@ func TestLogoutErrorRequiresAuth(t *testing.T) {
 	s.SetLogoutError(500, "internal error")
 	// Auth semantics win over the failure knob: without a session the
 	// request is rejected with 1010, not the knob's error.
-	env, _ := doRaw(t, s, http.MethodPut, "/verify/logout", nil, nil)
+	env, _ := doRaw(t, s, http.MethodPut, "/v1/verify/logout", nil, nil)
 	if env.Code != client.CodeTokenEmpty {
 		t.Fatalf("code = %d, want %d (token empty)", env.Code, client.CodeTokenEmpty)
 	}
@@ -300,7 +300,7 @@ func TestAuthExpired(t *testing.T) {
 	s.Handle("/test/echo", echoHandler(s))
 
 	// A token that does not unseal → 1024.
-	env, _ := doRaw(t, s, http.MethodGet, "/test/echo", nil, map[string]string{
+	env, _ := doRaw(t, s, http.MethodGet, "/v1/test/echo", nil, map[string]string{
 		"x-ugreen-token":        base64.StdEncoding.EncodeToString([]byte("garbage")),
 		"x-ugreen-security-key": "00000000000000000000000000000000",
 	})
@@ -314,7 +314,7 @@ func TestAuthExpired(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Login: %v", err)
 	}
-	env, _ = doRaw(t, s, http.MethodGet, "/test/echo", nil, map[string]string{
+	env, _ = doRaw(t, s, http.MethodGet, "/v1/test/echo", nil, map[string]string{
 		"x-ugreen-token":        sealWith(t, sess.PublicKey, sess.Token),
 		"x-ugreen-security-key": "00000000000000000000000000000000",
 	})
@@ -326,7 +326,7 @@ func TestAuthExpired(t *testing.T) {
 	// automatically on 1024 (issue #6), so the envelope is asserted
 	// directly.
 	s.ExpireSessions()
-	env, _ = doRaw(t, s, http.MethodGet, "/test/echo", nil, map[string]string{
+	env, _ = doRaw(t, s, http.MethodGet, "/v1/test/echo", nil, map[string]string{
 		"x-ugreen-token":        sealWith(t, sess.PublicKey, sess.Token),
 		"x-ugreen-security-key": sess.TokenID,
 	})
@@ -343,7 +343,7 @@ func TestAuthenticatedRequest(t *testing.T) {
 	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
 		t.Fatalf("Login: %v", err)
 	}
-	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, nil); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 }
@@ -358,7 +358,7 @@ func TestErrorDebug(t *testing.T) {
 	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
 		t.Fatalf("Login: %v", err)
 	}
-	err := c.Get(context.Background(), "/test/debug", nil, nil)
+	err := c.Get(context.Background(), "/v1/test/debug", nil, nil)
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
@@ -385,7 +385,7 @@ func TestPagination(t *testing.T) {
 		List  []string `json:"list"`
 		Total int      `json:"total"`
 	}
-	if err := c.Get(context.Background(), "/test/paginated", url.Values{"page": {"1"}, "page_size": {"2"}}, &data); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/paginated", url.Values{"page": {"1"}, "page_size": {"2"}}, &data); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 	if data.Total != 5 {
@@ -396,7 +396,7 @@ func TestPagination(t *testing.T) {
 	}
 
 	// page 3, page_size 2 → the last item.
-	if err := c.Get(context.Background(), "/test/paginated", url.Values{"page": {"3"}, "page_size": {"2"}}, &data); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/paginated", url.Values{"page": {"3"}, "page_size": {"2"}}, &data); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 	if len(data.List) != 1 || data.List[0] != "e" {
@@ -404,7 +404,7 @@ func TestPagination(t *testing.T) {
 	}
 
 	// Out-of-range page → empty list, total unchanged.
-	if err := c.Get(context.Background(), "/test/paginated", url.Values{"page": {"99"}, "page_size": {"2"}}, &data); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/paginated", url.Values{"page": {"99"}, "page_size": {"2"}}, &data); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 	if len(data.List) != 0 {
@@ -415,7 +415,7 @@ func TestPagination(t *testing.T) {
 	}
 
 	// No params → page 1, page_size 20 → everything.
-	if err := c.Get(context.Background(), "/test/paginated", nil, &data); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/paginated", nil, &data); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 	if len(data.List) != 5 {
@@ -442,7 +442,7 @@ func TestPaginationOverflow(t *testing.T) {
 			List  []string `json:"list"`
 			Total int      `json:"total"`
 		}
-		if err := c.Get(context.Background(), "/test/paginated", q, &data); err != nil {
+		if err := c.Get(context.Background(), "/v1/test/paginated", q, &data); err != nil {
 			t.Fatalf("%v: Get: %v", q, err)
 		}
 		if len(data.List) != 0 {
@@ -466,7 +466,7 @@ func TestAsyncTasks(t *testing.T) {
 	var created struct {
 		TaskID string `json:"task_id"`
 	}
-	if err := c.Post(context.Background(), "/test/task", map[string]any{"name": "reindex"}, &created); err != nil {
+	if err := c.Post(context.Background(), "/v1/test/task", map[string]any{"name": "reindex"}, &created); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if created.TaskID == "" {
@@ -479,7 +479,7 @@ func TestAsyncTasks(t *testing.T) {
 		Status   string `json:"status"`
 		Progress int    `json:"progress"`
 	}
-	if err := c.Get(context.Background(), "/test/task/status", url.Values{"task_id": {created.TaskID}}, &status); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/task/status", url.Values{"task_id": {created.TaskID}}, &status); err != nil {
 		t.Fatalf("status: %v", err)
 	}
 	if status.TaskID != created.TaskID {
@@ -501,7 +501,7 @@ func TestAsyncTasks(t *testing.T) {
 		Progress int             `json:"progress"`
 		Result   json.RawMessage `json:"result"`
 	}
-	if err := c.Get(context.Background(), "/test/task/status", url.Values{"task_id": {created.TaskID}}, &done); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/task/status", url.Values{"task_id": {created.TaskID}}, &done); err != nil {
 		t.Fatalf("status: %v", err)
 	}
 	if done.Status != "success" {
@@ -521,7 +521,7 @@ func TestAsyncTasks(t *testing.T) {
 	}
 
 	// Failing a task surfaces failure and the message.
-	if err := c.Post(context.Background(), "/test/task", nil, &created); err != nil {
+	if err := c.Post(context.Background(), "/v1/test/task", nil, &created); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	s.Task(created.TaskID).Fail("disk full")
@@ -529,7 +529,7 @@ func TestAsyncTasks(t *testing.T) {
 		Status string `json:"status"`
 		Msg    string `json:"msg"`
 	}
-	if err := c.Get(context.Background(), "/test/task/status", url.Values{"task_id": {created.TaskID}}, &failed); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/task/status", url.Values{"task_id": {created.TaskID}}, &failed); err != nil {
 		t.Fatalf("status: %v", err)
 	}
 	if failed.Status != "failed" {
@@ -540,7 +540,7 @@ func TestAsyncTasks(t *testing.T) {
 	}
 
 	// Unknown task → 404.
-	err := c.Get(context.Background(), "/test/task/status", url.Values{"task_id": {"nope"}}, nil)
+	err := c.Get(context.Background(), "/v1/test/task/status", url.Values{"task_id": {"nope"}}, nil)
 	if err == nil {
 		t.Fatal("Get: want error, got nil")
 	}
@@ -597,7 +597,7 @@ func TestPublicRoutes(t *testing.T) {
 	})
 
 	// No auth headers needed: the route is reachable without a session.
-	if err := newClient(t, s).Get(context.Background(), "/test/public", nil, nil); err != nil {
+	if err := newClient(t, s).Get(context.Background(), "/v1/test/public", nil, nil); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 }
@@ -611,7 +611,7 @@ func TestPublicPaginatedData(t *testing.T) {
 		List  []string `json:"list"`
 		Total int      `json:"total"`
 	}
-	if err := newClient(t, s).Get(context.Background(), "/test/public-paginated", url.Values{"page": {"2"}, "page_size": {"2"}}, &data); err != nil {
+	if err := newClient(t, s).Get(context.Background(), "/v1/test/public-paginated", url.Values{"page": {"2"}, "page_size": {"2"}}, &data); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 	if data.Total != 3 {
