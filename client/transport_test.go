@@ -343,7 +343,10 @@ func TestTLSCertPinMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
-	if err := c.Get(context.Background(), "/test/public", nil, nil); err == nil {
+	// The request must reach the pinned transport: a versioned path passes
+	// resolveURL's prefix check, so the failure below is the fingerprint
+	// mismatch, not a routing error.
+	if err := c.Get(context.Background(), "/v1/test/public", nil, nil); err == nil {
 		t.Fatal("Get: want error (fingerprint mismatch), got nil")
 	}
 }
