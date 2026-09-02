@@ -487,20 +487,16 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requestCount++
 	s.mu.Unlock()
-	path := strings.TrimPrefix(r.URL.Path, basePath)
-	if path == r.URL.Path {
-		w.WriteHeader(http.StatusNotFound)
-		return
-	}
 	// The version prefix is part of the endpoint path: /ugreen/v1/... and
 	// /ugreen/v2/... both route under the version-less base. A path
 	// without a version prefix is not a real API request, so it 404s like
 	// the real NAS.
+	path := r.URL.Path
 	switch {
-	case strings.HasPrefix(path, "v1/"):
-		path = strings.TrimPrefix(path, "v1/")
-	case strings.HasPrefix(path, "v2/"):
-		path = strings.TrimPrefix(path, "v2/")
+	case strings.HasPrefix(path, basePath+"v1/"):
+		path = strings.TrimPrefix(path, basePath+"v1/")
+	case strings.HasPrefix(path, v2BasePath):
+		path = strings.TrimPrefix(path, v2BasePath)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 		return
