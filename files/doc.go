@@ -1,6 +1,10 @@
-// Package files is the resource package for the files domain of the UGOS Pro API.
+// Package files is the resource package for the files domain of the UGOS
+// Pro API: files and folders on a UGOS NAS — list, create, upload,
+// download, move, copy, delete, and rename them. See
+// docs/domains/files.md for the domain overview and docs/api.md for the
+// endpoint inventory.
 //
-// Scaffolding placeholder: CRUD and RPC operations for this domain land with
-// its delivery slice. See docs/api.md for the endpoint inventory and
-// docs/domains/files.md for the per-domain API documentation.
+// Move and copy are asynchronous: they return a *client.Task handle
+// polled via the desktop task list (client.NewTaskList); callers block on
+// completion with Wait. All other operations are synchronous.
 package files

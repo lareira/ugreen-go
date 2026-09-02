@@ -22,8 +22,12 @@ from Go, a terminal, or an AI assistant.
 > bullet through the SDK, CLI, and MCP. The volumes domain — list,
 > create, delete, and usage — landed with issue #17, including the
 > password-protected delete (RSA-sealed `X-CurPass-Token` header) and
-> env-flag-gated integration tests. Domain slices (users, groups,
-> shares, …) and their MCP tools land with delivery slices S2+ (see
+> env-flag-gated integration tests. The files domain — list, create,
+> upload, download, move, copy, delete, and rename — landed with issue
+> #16, with the long-running move/copy operations returning task handles
+> polled via the desktop task list and blocked on with `Wait`. Domain
+> slices (users, groups, shares, …) and their MCP tools land with
+> delivery slices S2+ (see
 > [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
 
 ## Tested versions
@@ -104,6 +108,16 @@ ugreen volumes list      # list volumes (name, filesystem, mount path, usage)
 ugreen volumes create --pool pool1 --size 17GB --filesystem ext4
 ugreen volumes delete --device /dev/mapper/...   # password-protected
 ugreen volumes usage --pool pool1 --volume volume1
+
+# File operations (issue #16).
+ugreen files list --path /volume1/ugtest16
+ugreen files create --path /volume1/ugtest16/newdir
+ugreen files move --src /volume1/ugtest16/a.txt --dst /volume1/ugtest16/sub1
+ugreen files copy --src /volume1/ugtest16/a.txt --dst /volume1/ugtest16/sub1
+ugreen files delete --path /volume1/ugtest16/a.txt   # --forever to skip the recycle bin
+ugreen files rename --path /volume1/ugtest16/a.txt --name b.txt
+ugreen files upload --dir /volume1/ugtest16 --file ./a.txt
+ugreen files download --path /volume1/ugtest16/a.txt --out ./a.txt
 ```
 
 Credentials can also come from the `UGREEN_HOST` / `UGREEN_USER` /
@@ -136,7 +150,7 @@ The server logs in at startup — fail fast on bad credentials — and the
 client re-authenticates automatically when the session expires. When the
 NAS runs a UGOS version other than the tested one, the server logs a
 warning at startup (issue #12). The current tools are the auth, system,
-and volumes domains, the only ones captured so far (S1/S6):
+volumes, and files domains, the only ones captured so far (S1/S6):
 
 - `ugreen_auth_login` / `ugreen_auth_logout` — manage the NAS session
 - `ugreen_auth_status` — is the session logged in?
@@ -148,6 +162,13 @@ and volumes domains, the only ones captured so far (S1/S6):
 - `ugreen_volumes_create` — create a volume on a storage pool
 - `ugreen_volumes_delete` — delete a volume (password-protected)
 - `ugreen_volumes_usage` — volume space usage breakdown
+- `ugreen_files_list` — list the files and folders in a directory
+- `ugreen_files_create` — create a folder
+- `ugreen_files_move` / `ugreen_files_copy` — move/copy paths (async, waits for the task)
+- `ugreen_files_delete` — delete paths (recycle bin or permanent)
+- `ugreen_files_rename` — rename a file or folder
+- `ugreen_files_upload` — upload a file (base64 contents)
+- `ugreen_files_download` — download a file (base64 contents)
 
 Domain tools (`ugreen_users_*`, `ugreen_shares_*`, …) land with their
 delivery slices.

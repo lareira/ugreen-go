@@ -1,6 +1,6 @@
 # Testing
 
-> **Status: auth + system + volumes landed (S1/S6).** The mock UGOS server in
+> **Status: auth + system + volumes + files landed (S1/S6).** The mock UGOS server in
 > `internal/mockugos` is in place and exercised end-to-end by
 > `client/mock_test.go`. The client package's transport — base URL, standard
 > headers, envelope parsing, TLS options, pagination — landed with issue #4
@@ -13,7 +13,9 @@
 > re-auth landed with issue #6 and are covered by `client/errors_test.go`
 > and `client/reauth_test.go`. The async task machinery — the `Task` handle
 > with `Wait` and `Status` — landed with issue #7 and is covered by
-> `client/task_test.go`. The SDK-side validation layer — the `validate`
+> `client/task_test.go`; the list-based polling of the desktop task list
+> (`NewTaskList`, numeric-status mapping) landed with issue #16 and is
+> covered by the same file. The SDK-side validation layer — the `validate`
 > package and its `Login` integration — landed with issue #8 and is covered
 > by `validate/validate_test.go` and `client/validate_test.go`. The CLI
 > skeleton — the `ugreen <domain> <action>` structure, `-o json`, `--dry-run`,
@@ -36,7 +38,15 @@
 > integration tests live in `volumes/integration_test.go`. The volume
 > integration tests also captured three new error codes from the real NAS
 > (1006 password decryption failed, 1115 incorrect password, 9999
-> operation failed), added to the client's code table.
+> operation failed), added to the client's code table. The files domain —
+> list, create, upload, download, move, copy, delete, and rename — landed
+> with issue #16 and is covered by `files/files_test.go`,
+> `client/raw_test.go` (the raw-body and v2-routing client API),
+> `client/task_test.go` (the list-based task polling), `cmd/ugreen/files_test.go`,
+> and the file tools in `cmd/ugreen-mcp/server_test.go`; the env-flag-gated
+> integration tests live in `files/integration_test.go`. The files capture
+> also added two new error codes to the client's code table (1301 access
+> not allowed, 1321 source and destination are the same).
 
 ## Single test seam
 
@@ -82,6 +92,21 @@ built-in test endpoints are:
 | POST | `/storage/volume/createWithPool` | create a volume (auth required) |
 | POST | `/storage/volume/delete` | delete a volume, password-protected (auth required) |
 | GET | `/storage/volume/spaceUsage` | volume space usage (auth required) |
+| POST | `/v2/filemgr/getDirFileListV2` | list a directory's children (auth required) |
+| POST | `/v2/filemgr/createFolder` | create a folder (auth required) |
+| POST | `/v2/filemgr/cpOrMvPath` | move/copy paths — creates an async task (auth required) |
+| POST | `/v2/filemgr/delPaths` | delete paths (auth required) |
+| POST | `/v2/filemgr/rename` | rename a path (auth required) |
+| POST | `/v1/filemgr/fileUploadV2` | upload a file, raw bytes (auth required) |
+| POST | `/v2/filemgr/addPathsTask` | download step 1 (auth required) |
+| GET | `/v2/filemgr/getDownloadToken` | download step 2 (auth required) |
+| GET | `/v2/filemgr/downloadFile` | download step 3 — token-authenticated, **no auth headers** |
+| POST | `/v1/filemgr/pathExist` | path existence check (auth required) |
+| GET | `/v1/filemgr/getVolumes` | browsable volumes (auth required) |
+| POST | `/v1/filemgr/getPathFreeSize` | free bytes of a path (auth required) |
+| GET | `/v1/filemgr/determinePath` | canonical path (auth required) |
+| GET | `/v1/desktop/task/list` | desktop task list, numeric statuses (auth required) |
+| GET | `/v1/desktop/task/count` | task counts by state (auth required) |
 | GET | `/test/paginated` | paginated dataset (see `SetPaginatedData`) |
 | POST | `/test/task` | creates an async task |
 | GET | `/test/task/status` | polls a task's status |
@@ -127,12 +152,13 @@ against the mock.
 
 | Module | Coverage |
 | --- | --- |
-| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login and New's conditional host (issue #8); session restore, session getter, error-code names, auth-expired classification, login system-version capture (issues #9, #12) |
+| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login and New's conditional host (issue #8); session restore, session getter, error-code names, auth-expired classification, login system-version capture (issues #9, #12); raw-body requests, token-authenticated raw GET, v1/v2 path routing (issue #16); list-based task polling with numeric-status mapping (issue #16) |
 | `validate` | required-field and conditional checks, error aggregation (issue #8) |
 | `system` | machine info, firmware version/status, live readings, error paths, version contract (CheckVersion/VersionString) (issue #12) |
+| `files` | list, create folder, move/copy (async task flow), delete, rename, upload (raw bytes), download (3-step token flow), path validators, error paths, validation (issue #16) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #12) |
-| `cmd/ugreen-mcp` | tool registration and invocation (auth + system), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12) |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #12, #17, #16) |
+| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + volumes + files), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #17, #16) |
 
 ## Running unit tests
 
@@ -171,11 +197,21 @@ immediately after creation and deletes every volume the test created, so
 a failed or interrupted run cannot leave volumes behind. A second test
 verifies the 1115 incorrect-password error without creating anything.
 
+The files domain's integration tests (`files/integration_test.go`, issue
+#16) are gated behind `UGREEN_TEST_FILES=1`. They create a
+uniquely-prefixed folder (`files-<timestamp>`) directly under the first
+volume's root, then exercise the full operation set inside it: create
+folder, upload, list, download (round-tripping the bytes), move (async,
+waited), copy (async, waited), rename, and delete. Cleanup is registered
+immediately after creation and deletes the test folder, so a failed or
+interrupted run cannot leave test data behind.
+
 ### Integration hygiene
 
 - Resources are uniquely prefixed: `tf-<resource>-<timestamp>`.
 - Cleanup is guaranteed via `t.Cleanup`.
 - Only revertible operations are tested.
-- Volume-creation tests are gated behind `UGREEN_TEST_VOLUMES=1` (the riskiest
-  tests only run when explicitly enabled).
+- Volume-creation tests are gated behind `UGREEN_TEST_VOLUMES=1` and
+  files tests behind `UGREEN_TEST_FILES=1` (the riskiest tests only run
+  when explicitly enabled).
 - Up to 50 GB free space is available on the test NAS.

@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/lareira/ugreen-go/client"
 	"github.com/lareira/ugreen-go/internal/mockugos"
@@ -97,6 +99,14 @@ func TestToolRegistration(t *testing.T) {
 		"ugreen_volumes_create",
 		"ugreen_volumes_delete",
 		"ugreen_volumes_usage",
+		"ugreen_files_list",
+		"ugreen_files_create",
+		"ugreen_files_move",
+		"ugreen_files_copy",
+		"ugreen_files_delete",
+		"ugreen_files_rename",
+		"ugreen_files_upload",
+		"ugreen_files_download",
 	}
 	for _, name := range want {
 		if !got[name] {
@@ -296,6 +306,18 @@ func callToolArgs(t *testing.T, cs *mcp.ClientSession, name string, args map[str
 	return tc.Text
 }
 
+// callToolJSONArgs invokes a tool with JSON arguments and parses its text
+// content as JSON.
+func callToolJSONArgs(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) map[string]any {
+	t.Helper()
+	text := callToolArgs(t, cs, name, args)
+	var got map[string]any
+	if err := json.Unmarshal([]byte(text), &got); err != nil {
+		t.Fatalf("CallTool(%s): result is not JSON: %v (%q)", name, err, text)
+	}
+	return got
+}
+
 // TestVolumeTools drives the volume tools through the MCP client against
 // the mock, asserting the JSON text results (issue #17).
 func TestVolumeTools(t *testing.T) {
@@ -370,6 +392,137 @@ func TestVolumeTools(t *testing.T) {
 	}
 	if got := s.VolumeCount(); got != 1 {
 		t.Errorf("volume count = %d, want 1", got)
+	}
+}
+
+// TestFileTools drives the file tools through the MCP client against the
+// mock, asserting the JSON text results (issue #16). The move and copy
+// tools wait on the async task, so the task is completed from a goroutine
+// once the mock has created it.
+func TestFileTools(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser(testUser, testPassword)
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), testUser, testPassword); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	cs := connectClient(t, newHandler(c, testUser, testPassword, ""))
+
+	// ugreen_files_list: the default file tree.
+	list := callToolJSONArgs(t, cs, "ugreen_files_list", map[string]any{"path": "/volume1/ugtest16"})
+	entries, ok := list["entries"].([]any)
+	if !ok || len(entries) != 1 {
+		t.Fatalf("files_list = %v, want one entry", list)
+	}
+	e := entries[0].(map[string]any)
+	if e["name"] != "hello.txt" || e["file_type"] != float64(0) {
+		t.Errorf("entry = %v, want hello.txt (file)", e)
+	}
+
+	// ugreen_files_create: creates a folder.
+	created := callToolJSONArgs(t, cs, "ugreen_files_create", map[string]any{
+		"path": "/volume1/ugtest16/newdir",
+	})
+	if created["name"] != "newdir" || created["file_type"] != float64(1) {
+		t.Errorf("files_create = %v, want the newdir folder", created)
+	}
+
+	// ugreen_files_rename: renames hello.txt.
+	renamed := callToolJSONArgs(t, cs, "ugreen_files_rename", map[string]any{
+		"path": "/volume1/ugtest16/hello.txt", "name": "renamed.txt",
+	})
+	if renamed["name"] != "renamed.txt" {
+		t.Errorf("files_rename = %v, want renamed.txt", renamed)
+	}
+
+	// ugreen_files_upload: uploads a file (base64 contents).
+	uploaded := callToolJSONArgs(t, cs, "ugreen_files_upload", map[string]any{
+		"dir": "/volume1/ugtest16", "name": "upload-test.txt",
+		"data": base64.StdEncoding.EncodeToString([]byte("ugreen-go upload test\n")),
+	})
+	if uploaded["uploaded"] != true || uploaded["size"] != float64(22) {
+		t.Errorf("files_upload = %v, want uploaded:true size 22", uploaded)
+	}
+
+	// ugreen_files_download: downloads the uploaded file.
+	downloaded := callToolJSONArgs(t, cs, "ugreen_files_download", map[string]any{
+		"path": "/volume1/ugtest16/upload-test.txt",
+	})
+	got, err := base64.StdEncoding.DecodeString(downloaded["data"].(string))
+	if err != nil {
+		t.Fatalf("files_download data is not base64: %v", err)
+	}
+	if string(got) != "ugreen-go upload test\n" {
+		t.Errorf("files_download data = %q, want the uploaded bytes", got)
+	}
+
+	// ugreen_files_move: moves renamed.txt into sub1, waiting for the
+	// task.
+	go completeLastTask(s)
+	moved := callToolJSONArgs(t, cs, "ugreen_files_move", map[string]any{
+		"src": []string{"/volume1/ugtest16/renamed.txt"}, "dst": "/volume1/ugtest16/sub1",
+	})
+	if moved["moved"] != true {
+		t.Errorf("files_move = %v, want moved:true", moved)
+	}
+	exists, err := s.PathExists("/volume1/ugtest16/sub1/renamed.txt")
+	if err != nil {
+		t.Fatalf("PathExists: %v", err)
+	}
+	if !exists {
+		t.Error("renamed.txt not at the destination after the move")
+	}
+
+	// ugreen_files_copy: copies the moved file back, waiting for the
+	// task.
+	go completeLastTask(s)
+	copied := callToolJSONArgs(t, cs, "ugreen_files_copy", map[string]any{
+		"src": []string{"/volume1/ugtest16/sub1/renamed.txt"}, "dst": "/volume1/ugtest16",
+	})
+	if copied["copied"] != true {
+		t.Errorf("files_copy = %v, want copied:true", copied)
+	}
+	exists, err = s.PathExists("/volume1/ugtest16/renamed.txt")
+	if err != nil {
+		t.Fatalf("PathExists: %v", err)
+	}
+	if !exists {
+		t.Error("renamed.txt not at the copy destination")
+	}
+
+	// ugreen_files_delete: deletes the copied file.
+	deleted := callToolJSONArgs(t, cs, "ugreen_files_delete", map[string]any{
+		"paths": []string{"/volume1/ugtest16/renamed.txt"},
+	})
+	if deleted["deleted"] != true {
+		t.Errorf("files_delete = %v, want deleted:true", deleted)
+	}
+	exists, err = s.PathExists("/volume1/ugtest16/renamed.txt")
+	if err != nil {
+		t.Fatalf("PathExists: %v", err)
+	}
+	if exists {
+		t.Error("renamed.txt still present after delete")
+	}
+}
+
+// completeLastTask waits for the mock to create a task that is still
+// running (a file move or copy) and completes it, so a tool's Wait
+// returns. The move/copy effect applies when the task completes, mirroring
+// the real NAS. It completes the running task, not merely the last-created
+// one: consecutive operations (move then copy) create several tasks, and
+// the earlier ones are already terminal.
+func completeLastTask(s *mockugos.Server) {
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if id := s.LastTaskID(); id != "" {
+			if t := s.Task(id); t != nil && t.IsRunning() {
+				t.Complete(map[string]any{"done": true})
+				return
+			}
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 

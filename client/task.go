@@ -16,6 +16,36 @@ const (
 	TaskFailed  = "failed"
 )
 
+// Desktop task list statuses (GET /v1/desktop/task/list), captured from
+// UGOS Pro 1.17.0.0095: 3 = completed (is_completed: true); 0/1/2/4 are
+// inferred as pending/running/paused/failed.
+const (
+	TaskListPending   = 0
+	TaskListRunning   = 1
+	TaskListPaused    = 2
+	TaskListCompleted = 3
+	TaskListFailed    = 4
+)
+
+// defaultTaskListTypes is the type filter of the desktop task list the web
+// UI polls, captured from UGOS Pro 1.17.0.0095. File tasks are types 1
+// (copy) and 2 (move).
+const defaultTaskListTypes = "1,2,3,4,5,22,27,28"
+
+// TaskListStatus maps a numeric desktop-task-list status to the string
+// status constants (TaskRunning/TaskSuccess/TaskFailed). Unknown values
+// map to TaskRunning: they are non-terminal, so Wait keeps polling.
+func TaskListStatus(status int) string {
+	switch status {
+	case TaskListCompleted:
+		return TaskSuccess
+	case TaskListFailed:
+		return TaskFailed
+	default:
+		return TaskRunning
+	}
+}
+
 // defaultTaskPollInterval is how often Wait polls the status endpoint when
 // no WithPollInterval option is given.
 const defaultTaskPollInterval = time.Second
@@ -33,13 +63,21 @@ type TaskStatus struct {
 }
 
 // Task is a handle to a long-running operation. Long-running operations
-// (e.g. volume creation) return a *Task instead of blocking; callers
+// (e.g. a file move/copy) return a *Task instead of blocking; callers
 // either block on completion with Wait or poll explicitly with Status.
 type Task struct {
 	c    *Client
 	id   string
 	path string // status endpoint path, e.g. "/test/task/status"
 	poll time.Duration
+
+	// list, when true, polls the desktop task list endpoint (path) and
+	// finds the task by id, mapping the numeric status to the string
+	// constants (TaskListStatus). The real NAS's file tasks (move/copy)
+	// are only observable through the list; the single-status path is the
+	// mock's contract (issue #7).
+	list  bool
+	types string // desktop task list type filter, e.g. "1,2,3,4,5,22,27,28"
 }
 
 // NewTask returns a handle for the task with the given id, polled via the
@@ -58,11 +96,35 @@ func NewTask(c *Client, id, path string, opts ...TaskOption) *Task {
 	return &Task{c: c, id: id, path: path, poll: o.poll}
 }
 
+// NewTaskList returns a handle for the task with the given id, polled via
+// the desktop task list endpoint (GET /v1/desktop/task/list). The real
+// NAS's file tasks (move/copy) are only observable through the list —
+// there is no per-task status endpoint — so domain packages use this for
+// long-running file operations. The list is filtered by type (see
+// WithTaskTypes); the task is found by id and its numeric status is mapped
+// to the string constants (TaskListStatus).
+func NewTaskList(c *Client, id string, opts ...TaskOption) *Task {
+	o := taskOptions{poll: defaultTaskPollInterval, types: defaultTaskListTypes}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if o.poll <= 0 {
+		o.poll = defaultTaskPollInterval
+	}
+	return &Task{c: c, id: id, path: "/desktop/task/list", poll: o.poll, list: true, types: o.types}
+}
+
+// ID returns the task's id, as reported by the operation that created it
+// (e.g. the task_id of a file move/copy). Callers use it to correlate the
+// handle with other sources (logs, the mock, the desktop task list).
+func (t *Task) ID() string { return t.id }
+
 // TaskOption configures a Task.
 type TaskOption func(*taskOptions)
 
 type taskOptions struct {
-	poll time.Duration
+	poll  time.Duration
+	types string
 }
 
 // WithPollInterval sets how often Wait polls the status endpoint. The
@@ -71,13 +133,71 @@ func WithPollInterval(d time.Duration) TaskOption {
 	return func(o *taskOptions) { o.poll = d }
 }
 
+// WithTaskTypes sets the type filter of the desktop task list polling
+// (GET /v1/desktop/task/list?type=...). The default is the captured value
+// "1,2,3,4,5,22,27,28"; file tasks are types 1 (copy) and 2 (move).
+func WithTaskTypes(types string) TaskOption {
+	return func(o *taskOptions) { o.types = types }
+}
+
 // Status fetches the task's current status. Callers that want to poll
 // explicitly can call it in their own loop; Wait blocks until the task
 // reaches a terminal state.
 func (t *Task) Status(ctx context.Context) (TaskStatus, error) {
+	if t.list {
+		return t.statusList(ctx)
+	}
 	var st TaskStatus
 	err := t.c.Get(ctx, t.path, url.Values{"task_id": {t.id}}, &st)
 	return st, err
+}
+
+// statusList polls the desktop task list and finds the task by id. A task
+// missing from the list is reported as running: the first poll can race
+// the task's appearance in the list, so a missing id is not a failure —
+// Wait keeps polling until the task shows up (or the caller's context
+// expires).
+func (t *Task) statusList(ctx context.Context) (TaskStatus, error) {
+	var out struct {
+		Result []desktopTask `json:"result"`
+	}
+	query := url.Values{"type": {t.types}}
+	if err := t.c.Get(ctx, t.path, query, &out); err != nil {
+		return TaskStatus{}, err
+	}
+	for _, dt := range out.Result {
+		if dt.ID != t.id {
+			continue
+		}
+		st := TaskStatus{
+			ID:       dt.ID,
+			Status:   TaskListStatus(dt.Status),
+			Progress: dt.Progress.Percent,
+			Msg:      dt.ErrorMsg,
+		}
+		if dt.IsCompleted {
+			st.Result = dt.CompleteInfo
+		}
+		return st, nil
+	}
+	return TaskStatus{ID: t.id, Status: TaskRunning}, nil
+}
+
+// desktopTask is the wire shape of one entry of the desktop task list
+// (GET /v1/desktop/task/list), captured from UGOS Pro 1.17.0.0095.
+type desktopTask struct {
+	ID           string          `json:"id"`
+	Status       int             `json:"status"`
+	IsRunning    bool            `json:"is_running"`
+	IsCompleted  bool            `json:"is_completed"`
+	ErrorMsg     string          `json:"error_msg"`
+	Progress     desktopProgress `json:"progress"`
+	CompleteInfo json.RawMessage `json:"complete_info"`
+}
+
+// desktopProgress is the progress section of a desktop task list entry.
+type desktopProgress struct {
+	Percent int `json:"percent"`
 }
 
 // Wait blocks until the task reaches a terminal state, polling the status
