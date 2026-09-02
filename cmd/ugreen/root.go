@@ -63,5 +63,6 @@ can be overridden with UGREEN_CONFIG_DIR.`,
 	root.AddCommand(newAuthCmd(a))
 	root.AddCommand(newSystemCmd(a))
 	root.AddCommand(newVolumesCmd(a))
+	root.AddCommand(newFilesCmd(a))
 	return root
 }

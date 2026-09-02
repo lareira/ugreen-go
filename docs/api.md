@@ -7,7 +7,7 @@ with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth + system + volumes captured (S1/S6).** The auth endpoints below were
+> **Status: auth + system + volumes + files captured (S1/S6).** The auth endpoints below were
 > captured from the web UI; `/verify/check`, `/verify/login`,
 > `/verify/heartbeat`, `/verify/is_login`, and `/verify/logout` are
 > additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
@@ -20,7 +20,10 @@ timestamp. Pagination via `page` / `page_size` query parameters.
 > `/storage/volume/createWithPool`, `/storage/volume/delete`, and
 > `/storage/volume/spaceUsage` — were captured from the web UI (Storage
 > Manager) and verified against the same NAS with the `volumes` package
-> (issue #17). The rest of the inventory is
+> (issue #17). The file endpoints — the v2 filemgr operations, the v1
+> upload and validators, and the desktop task list/count — were captured
+> from the web UI (Files app) and verified against the same NAS with the
+> `files` package (issue #16). The rest of the inventory is
 > populated as endpoints are captured and verified; each entry is added
 > together with its delivery slice and its per-domain doc in
 > [docs/domains/](domains/).
@@ -132,6 +135,94 @@ the volume's space breakdown: `total`, `available`, `share_size`,
 `snapshot_size`, `lun_size`, `other_size`, and `finished` (whether the
 breakdown is complete).
 
+## Files
+
+File operations (issue #16), captured from the web UI's Files app and
+verified against a real NAS (UGOS Pro 1.17.0.0095). The filemgr
+endpoints live under **v2** (`/ugreen/v2/`); the upload and the
+validator endpoints stay under v1. All endpoints require auth headers
+except the download, which is token-authenticated.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/v2/filemgr/getDirFileListV2` | List the children of a directory |
+| POST | `/v2/filemgr/createFolder` | Create a folder (parent must exist) |
+| POST | `/v2/filemgr/cpOrMvPath` | Move/copy paths — **async task** |
+| POST | `/v2/filemgr/delPaths` | Delete paths (synchronous) |
+| POST | `/v2/filemgr/rename` | Rename a path |
+| POST | `/v1/filemgr/fileUploadV2` | Upload a file (raw bytes) |
+| POST | `/v2/filemgr/addPathsTask` | Download step 1: register a path, get a task uuid |
+| GET | `/v2/filemgr/getDownloadToken` | Download step 2: exchange the uuid for a download token |
+| GET | `/v2/filemgr/downloadFile` | Download step 3: the file bytes (token-authenticated, **no auth headers**) |
+| POST | `/v1/filemgr/pathExist` | Does a path exist? |
+| GET | `/v1/filemgr/getVolumes` | Browsable volumes |
+| POST | `/v1/filemgr/getPathFreeSize` | Free bytes of a path |
+| GET | `/v1/filemgr/determinePath` | Canonical path of a path |
+| GET | `/v1/desktop/task/list` | Desktop task list (numeric statuses) |
+| GET | `/v1/desktop/task/count` | Task counts by state |
+
+`POST /v2/filemgr/getDirFileListV2` takes the web UI's captured request
+(`{limit: 2000, page: 1, is_shield_recycle: false, data_type: 0,
+left_no_page_show: false, left_count: 5000, sort_type: 2, reverse: true,
+intranet_share_id: 0, permission: 0, path, version: 1, operate: 0}`) and
+answers `{left_tree, right_files: {status, total, files: [FileEntry]},
+status}`. A `FileEntry` carries `path`, `name`, `size`, `ext`,
+`file_type` (1 = folder, 0 = file), `ctime`/`mtime`/`atime`, `owner`,
+`uid`, `recycle_status`, `permission_mask`, `is_quick_access`, `type`,
+`icon`, `intranet_share_id`, `mount_point_type`, `is_net_mount_point`,
+`mount_type`, `is_livephoto`, `alisa_name`, `name_suffix`, `id`,
+`navigation_path`, `error_state`, `cid`, and `net_disk_name`.
+
+`POST /v2/filemgr/createFolder` takes `{path, no_recursive_creation:
+true}` and answers with the created `FileEntry`.
+
+`POST /v2/filemgr/cpOrMvPath` takes `{dst, src: [paths], action_type: 0,
+type, intranet_share_id: 0}` — `type: true` moves, `false` copies — and
+answers `{path: "", task_id: "<uuid>"}`: the operation is **asynchronous**
+and its progress is observed through the desktop task list. Moving a path
+onto itself answers **1321** "File source and destination cannot be the
+same".
+
+`POST /v2/filemgr/delPaths` takes `{paths: [...], forever: bool}` and
+answers `{result: ""}` synchronously. `forever: false` sends the paths to
+the recycle bin.
+
+`POST /v2/filemgr/rename` takes `{path, new_name}` and answers with the
+renamed `FileEntry` (carrying the new path).
+
+`POST /v1/filemgr/fileUploadV2` sends the **raw file bytes** with
+`Content-Type: application/octet-stream`, `Content-Disposition:
+attachment; filename="<encodeURIComponent(name)>"`, and the upload
+parameters in the `ug-param` header: `JSON.stringify({uuid, file_name,
+action_type, size, current_size, resume: true, dir, change_time,
+is_live_photo: false, first_request, begin_size})`. `action_type` is the
+conflict mode: 0 = skip, 1 = overwrite (cover), 3 = keep (save). The
+`uuid` is client-side (`<task-uuid>_<md5-of-name>` in the web UI; any
+unique string works — verified). The response is `{result: ""}`.
+
+The download flow has three steps: `POST /v2/filemgr/addPathsTask` with
+`{paths: [{path, intranet_share_id: 0}]}` answers `{result: task_uuid}`;
+`GET /v2/filemgr/getDownloadToken?task_uuid=...&intranet_share_id=0&coding=true&is_livephoto=false`
+answers `{dl_token, dl_url}`; `GET /v2/filemgr/downloadFile?token=<dl_token>`
+returns the file bytes. The last step carries **no auth headers** — the
+download is authenticated by the query token (verified). A token issued
+for the wrong parameters answers **1301** "Access not allowed".
+
+`GET /v1/desktop/task/list?type=1,2,3,4,5,22,27,28` answers
+`{result: [Task]}`. A desktop `Task` carries `id`, `app_id`, `app_name`,
+`icon`, `title`, `name`, `is_running`, `is_completed`, `is_ctl`,
+`has_process`, `support_cancel`, `support_retry`, `progress` (with
+`percent`), `create_time`, `type`, `status`, `complete_info`,
+`error_msg`, `jump_target`, `sub_task_count`, `through_param`, and
+`err_item_count`. **`status` is numeric: 3 = completed
+(`is_completed: true`); 0/1/2/4 are inferred as pending/running/paused/
+failed.** File tasks are `type` 1 (copy) and 2 (move). The client's
+`client.NewTaskList` polls this endpoint, finds the task by id, and maps
+the numeric status to the string constants (`TaskRunning`/`TaskSuccess`/
+`TaskFailed`); `Wait` blocks until the task reaches a terminal state.
+`GET /v1/desktop/task/count?type=...` answers `{done, fail, part_done,
+paused, running, total}`.
+
 ## Version contract
 
 The SDK is tested against a specific UGOS build and warns — never fails —
@@ -153,7 +244,7 @@ server logs it at startup (the login response carries the NAS version in
 
 | UGOS version | Verified | Notes |
 | --- | --- | --- |
-| 1.17.0.0095 | 2026-09-01 | DXP4800 Plus (SN EC752JJ36253CF6C); auth + system domains |
+| 1.17.0.0095 | 2026-09-01 | DXP4800 Plus (SN EC752JJ36253CF6C); auth + system + volumes + files domains |
 
 Re-validation after a NAS update is mechanical: re-run the capture
 script, diff the endpoints against this inventory, and update the mock
@@ -180,6 +271,8 @@ and this table — see `tools/capture/README.md`.
 | 1005 | Parameter error (captured from UGOS Pro 1.17.0.0095) |
 | 1006 | Password decryption failed (captured from UGOS Pro 1.17.0.0095 — a password sealed with the wrong key) |
 | 1115 | Incorrect password (captured from UGOS Pro 1.17.0.0095 — password-protected operations like volume deletion) |
+| 1301 | Access not allowed (captured from UGOS Pro 1.17.0.0095 — a download token issued for the wrong parameters) |
+| 1321 | File source and destination cannot be the same (captured from UGOS Pro 1.17.0.0095 — a file move/copy with the same src and dst) |
 | 9999 | Operation failed (captured from UGOS Pro 1.17.0.0095 — an operation already in progress, e.g. a volume already being deleted) |
 | 404 | Not found — the real NAS answers unknown routes with a **bare HTTP 404 and an empty body** (no envelope), captured from UGOS Pro 1.17.0.0095 |
 | 5000 | Task failed (provisional — mock contract, not yet captured) |
@@ -234,11 +327,18 @@ failed. Both honour context cancellation.
 
 The status response shape — `{task_id, status, progress}`, plus `result`
 on success and `msg` on failure, with statuses `running` / `success` /
-`failed` — is the mock's contract, provisional until captured from the
-real NAS (S1+). No captured operation returns a task handle yet: volume
-creation (issue #17) is synchronous, and volume deletion is asynchronous
-in the sense that the volume disappears from the list shortly after the
-request answers success — neither returns a `task_id`.
+`failed` — is the mock's contract for the single-status path
+(`client.NewTask`), provisional until captured from the real NAS (S1+).
+The captured long-running operations are the file move/copy (issue #16):
+`POST /v2/filemgr/cpOrMvPath` answers a `task_id`, and the task's
+progress is observed through the desktop task list
+(`GET /v1/desktop/task/list`, numeric statuses) — see the [Files
+section](#files). `client.NewTaskList` polls that list, finds the task by
+id, and maps the numeric status to the string constants; `Wait` blocks
+until the task reaches a terminal state. Volume creation (issue #17) is
+synchronous, and volume deletion is asynchronous in the sense that the
+volume disappears from the list shortly after the request answers
+success — neither returns a `task_id`.
 
 ## SDK-side validation
 
@@ -270,7 +370,7 @@ lands in this inventory together with its domain slice.
 | Users | `users` | S2 | _pending_ |
 | Groups | `groups` | S2 | _pending_ |
 | Shared folders | `shares` | S3 | _pending_ |
-| Files | `files` | S4 | _pending_ |
+| Files | `files` | S4 | `/v2/filemgr/getDirFileListV2`, `/v2/filemgr/createFolder`, `/v2/filemgr/cpOrMvPath`, `/v2/filemgr/delPaths`, `/v2/filemgr/rename`, `/v1/filemgr/fileUploadV2`, `/v2/filemgr/addPathsTask`, `/v2/filemgr/getDownloadToken`, `/v2/filemgr/downloadFile`, `/v1/filemgr/pathExist`, `/v1/filemgr/getVolumes`, `/v1/filemgr/getPathFreeSize`, `/v1/filemgr/determinePath`, `/v1/desktop/task/list`, `/v1/desktop/task/count` |
 | iSCSI | `iscsi` | S5 | _pending_ |
 | Volumes / storage | `volumes` | S6 | `/storage/volume/list`, `/storage/volume/name`, `/storage/volume/createWithPool`, `/storage/volume/delete`, `/storage/volume/spaceUsage` |
 | Apps | `apps` | S7 | _pending_ |

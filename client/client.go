@@ -38,8 +38,9 @@ const (
 // headers, the response envelope, pagination, and authentication (login,
 // per-request token sealing).
 type Client struct {
-	baseURL string
-	http    *http.Client
+	baseURL   string
+	v2BaseURL string // v2 API prefix, https://<host>:9443/ugreen/v2/
+	http      *http.Client
 
 	clientID      string
 	clientVersion string
@@ -182,6 +183,7 @@ func New(host string, opts ...Option) (*Client, error) {
 	}
 	c := &Client{
 		baseURL:       base,
+		v2BaseURL:     v2BaseURL(base),
 		clientID:      o.clientID,
 		clientVersion: o.clientVersion,
 		ugAgent:       o.ugAgent,
@@ -207,6 +209,17 @@ func New(host string, opts ...Option) (*Client, error) {
 // https://192.168.20.20:9443/ugreen/v1/.
 func (c *Client) BaseURL() string {
 	return c.baseURL
+}
+
+// v2BaseURL returns the v2 API base URL derived from the v1 base URL: the
+// /ugreen/v1/ suffix is replaced with /ugreen/v2/. When the base does not
+// carry the v1 suffix (e.g. a custom proxy base), the v2 base is the v1
+// base with "v2/" appended.
+func v2BaseURL(base string) string {
+	if strings.HasSuffix(base, "/ugreen/v1/") {
+		return strings.TrimSuffix(base, "/ugreen/v1/") + "/ugreen/v2/"
+	}
+	return base + "v2/"
 }
 
 // buildBaseURL returns the base URL for a host, or the explicit base URL
@@ -290,11 +303,86 @@ func (c *Client) DoWithHeaders(ctx context.Context, method, path string, body an
 	return nil
 }
 
+// DoRaw performs a request with a raw body and extra headers, decoding the
+// response envelope into out. It is Do for non-JSON bodies: body is sent
+// verbatim and Content-Type is left to the caller (pass it via extra, e.g.
+// application/octet-stream for file uploads). The request is sealed like
+// Do (the session's auth headers are applied), and the automatic re-auth
+// on auth expiry (1024) applies exactly as in Do.
+func (c *Client) DoRaw(ctx context.Context, method, path string, body []byte, query url.Values, extra http.Header, out any) error {
+	env, err := c.doWithReauthRaw(ctx, method, path, body, query, extra)
+	if err != nil {
+		return err
+	}
+	if out != nil {
+		if err := json.Unmarshal(env.Data, out); err != nil {
+			return requestError(method, path, fmt.Errorf("decode data: %w", err))
+		}
+	}
+	return nil
+}
+
+// GetRaw performs a GET without the session's auth headers and returns the
+// raw response body. It exists for token-based endpoints: the file download
+// (GET /v2/filemgr/downloadFile?token=...) is authenticated by a query
+// token, not session headers (verified against the real NAS, UGOS Pro
+// 1.17.0.0095). The standard headers are still applied; the response is
+// returned verbatim, not as an envelope. A non-200 status is classified
+// like Do; a 200 body that is an error envelope (the mock's stand-in for
+// a failed download) is surfaced as the envelope's error instead of being
+// returned as bytes.
+func (c *Client) GetRaw(ctx context.Context, path string, query url.Values, extra http.Header) ([]byte, error) {
+	req, err := c.newRequest(ctx, http.MethodGet, path, nil, query, false, false, extra)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, requestError(http.MethodGet, req.URL.Path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, requestError(http.MethodGet, req.URL.Path, classifyError(resp.StatusCode, http.StatusText(resp.StatusCode), ""))
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, requestError(http.MethodGet, req.URL.Path, err)
+	}
+	// The download endpoint answers errors as envelopes (e.g. 1301 for an
+	// unknown token, captured from the real NAS). A raw endpoint that
+	// answers an error envelope is a failed download, not file bytes.
+	if env, err := decodeEnvelope(bytes.NewReader(body)); err == nil && env.Code != 0 {
+		if e := envelopeError(env); e != nil {
+			return nil, requestError(http.MethodGet, req.URL.Path, e)
+		}
+	}
+	return body, nil
+}
+
 // doWithReauth performs a sealed request, retrying once after an automatic
 // re-login when the session expired (1024). The retry is not repeated: a
 // second 1024 is returned as-is, so a broken re-login cannot loop.
 func (c *Client) doWithReauth(ctx context.Context, method, path string, body any, query url.Values, extra http.Header) (envelope, error) {
-	env, _, err := c.do(ctx, method, path, body, query, true, extra)
+	return c.doWithReauthOnce(ctx, method, path, func() (envelope, error) {
+		env, _, err := c.do(ctx, method, path, body, query, true, extra)
+		return env, err
+	})
+}
+
+// doWithReauthRaw is doWithReauth for raw-body requests (DoRaw).
+func (c *Client) doWithReauthRaw(ctx context.Context, method, path string, body []byte, query url.Values, extra http.Header) (envelope, error) {
+	return c.doWithReauthOnce(ctx, method, path, func() (envelope, error) {
+		env, _, err := c.doRaw(ctx, method, path, body, query, true, extra)
+		return env, err
+	})
+}
+
+// doWithReauthOnce runs fn, retrying once after an automatic re-login when
+// the response is an auth-expired envelope (1024). The retry is not
+// repeated: a second 1024 is returned as-is, so a broken re-login cannot
+// loop.
+func (c *Client) doWithReauthOnce(ctx context.Context, method, path string, fn func() (envelope, error)) (envelope, error) {
+	env, err := fn()
 	if err != nil {
 		return envelope{}, err
 	}
@@ -305,7 +393,7 @@ func (c *Client) doWithReauth(ctx context.Context, method, path string, body any
 		if rerr := c.reauth(ctx); rerr != nil {
 			return envelope{}, requestError(method, path, fmt.Errorf("re-auth: %w", rerr))
 		}
-		env, _, err = c.do(ctx, method, path, body, query, true, extra)
+		env, err = fn()
 		if err != nil {
 			return envelope{}, err
 		}
@@ -324,13 +412,6 @@ func (c *Client) doWithReauth(ctx context.Context, method, path string, body any
 // web UI's wire traffic. extra headers are applied last, so they can
 // override the standard and auth headers.
 func (c *Client) do(ctx context.Context, method, path string, body any, query url.Values, seal bool, extra http.Header) (envelope, http.Header, error) {
-	u, err := url.Parse(c.baseURL + strings.TrimPrefix(path, "/"))
-	if err != nil {
-		return envelope{}, nil, fmt.Errorf("client: parse request URL: %w", err)
-	}
-	if len(query) > 0 {
-		u.RawQuery = query.Encode()
-	}
 	var rdr io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -339,17 +420,58 @@ func (c *Client) do(ctx context.Context, method, path string, body any, query ur
 		}
 		rdr = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), rdr)
+	req, err := c.newRequest(ctx, method, path, rdr, query, seal, body != nil, extra)
 	if err != nil {
-		return envelope{}, nil, fmt.Errorf("client: new request: %w", err)
+		return envelope{}, nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return envelope{}, nil, requestError(method, req.URL.Path, err)
+	}
+	return c.doResponse(method, req.URL.Path, resp)
+}
+
+// doRaw performs a request with a raw body and returns the decoded envelope
+// and response headers. It is do for non-JSON bodies: body is sent verbatim
+// and Content-Type is left to the caller (pass it via extra, e.g.
+// application/octet-stream for file uploads).
+func (c *Client) doRaw(ctx context.Context, method, path string, body []byte, query url.Values, seal bool, extra http.Header) (envelope, http.Header, error) {
+	var rdr io.Reader
+	if body != nil {
+		rdr = bytes.NewReader(body)
+	}
+	req, err := c.newRequest(ctx, method, path, rdr, query, seal, false, extra)
+	if err != nil {
+		return envelope{}, nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return envelope{}, nil, requestError(method, req.URL.Path, err)
+	}
+	return c.doResponse(method, req.URL.Path, resp)
+}
+
+// newRequest builds the HTTP request for a path: the URL (with v2 routing),
+// the body, the standard headers, and — when seal is true — the session's
+// auth headers. jsonBody sets Content-Type: application/json (before the
+// extra headers, so extra can override it). extra headers are applied last,
+// so they can override the standard and auth headers.
+func (c *Client) newRequest(ctx context.Context, method, path string, body io.Reader, query url.Values, seal, jsonBody bool, extra http.Header) (*http.Request, error) {
+	u, err := c.resolveURL(path, query)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
+	if err != nil {
+		return nil, fmt.Errorf("client: new request: %w", err)
 	}
 	c.setStandardHeaders(req)
-	if body != nil {
+	if jsonBody {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if seal {
 		if err := c.sealRequest(req); err != nil {
-			return envelope{}, nil, err
+			return nil, err
 		}
 	}
 	// Assign the slice directly: Set in a loop would keep only the last
@@ -359,10 +481,38 @@ func (c *Client) do(ctx context.Context, method, path string, body any, query ur
 	for k, vs := range extra {
 		req.Header[k] = vs
 	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return envelope{}, nil, requestError(method, u.Path, err)
+	return req, nil
+}
+
+// resolveURL builds the request URL for a path relative to the base URL.
+// Paths may carry an explicit API version prefix, matching the endpoint
+// notation of docs/api.md: /v1/... routes to the v1 base URL (the
+// default) and /v2/... to the v2 base URL (the real NAS's v2 endpoints
+// live under /ugreen/v2/). Paths without a prefix use the v1 base.
+func (c *Client) resolveURL(path string, query url.Values) (*url.URL, error) {
+	base := c.baseURL
+	p := strings.TrimPrefix(path, "/")
+	switch {
+	case strings.HasPrefix(p, "v2/"):
+		base = c.v2BaseURL
+		p = strings.TrimPrefix(p, "v2/")
+	case strings.HasPrefix(p, "v1/"):
+		p = strings.TrimPrefix(p, "v1/")
 	}
+	u, err := url.Parse(base + p)
+	if err != nil {
+		return nil, fmt.Errorf("client: parse request URL: %w", err)
+	}
+	if len(query) > 0 {
+		u.RawQuery = query.Encode()
+	}
+	return u, nil
+}
+
+// doResponse decodes the response of a request: non-200 statuses are
+// classified (the envelope when one is present, else the bare status), and
+// the 200 envelope is decoded.
+func (c *Client) doResponse(method, path string, resp *http.Response) (envelope, http.Header, error) {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		// The real NAS answers unknown routes with a bare HTTP 404 and an
@@ -372,14 +522,14 @@ func (c *Client) do(ctx context.Context, method, path string, body any, query ur
 		// and fall back to the bare status when there is no envelope.
 		if env, err := decodeEnvelope(resp.Body); err == nil && env.Code != 0 {
 			if e := envelopeError(env); e != nil {
-				return envelope{}, nil, requestError(method, u.Path, e)
+				return envelope{}, nil, requestError(method, path, e)
 			}
 		}
-		return envelope{}, nil, requestError(method, u.Path, classifyError(resp.StatusCode, http.StatusText(resp.StatusCode), ""))
+		return envelope{}, nil, requestError(method, path, classifyError(resp.StatusCode, http.StatusText(resp.StatusCode), ""))
 	}
 	env, err := decodeEnvelope(resp.Body)
 	if err != nil {
-		return envelope{}, nil, requestError(method, u.Path, fmt.Errorf("decode envelope (HTTP %d): %w", resp.StatusCode, err))
+		return envelope{}, nil, requestError(method, path, fmt.Errorf("decode envelope (HTTP %d): %w", resp.StatusCode, err))
 	}
 	return env, resp.Header, nil
 }

@@ -11,25 +11,30 @@ import (
 // UGOS protocol error codes (docs/api.md). Match *Error.Code against these
 // to branch on specific failures (e.g. re-auth on CodeAuthExpired).
 //
-// 404, 1005, 1006, 1115, and 9999 are captured from the real NAS (UGOS
-// Pro 1.17.0.0095): unknown routes answer with a bare HTTP 404 and an
-// empty body (no envelope), malformed requests answer 1005 "Parameter
-// error!", a password sealed with the wrong key answers 1006 "Password
-// decryption failed!", password-protected operations (e.g. volume
-// deletion) answer 1115 when the submitted password is wrong, and an
+// 404, 1005, 1006, 1115, 9999, 1301, and 1321 are captured from the real
+// NAS (UGOS Pro 1.17.0.0095): unknown routes answer with a bare HTTP 404
+// and an empty body (no envelope), malformed requests answer 1005
+// "Parameter error!", a password sealed with the wrong key answers 1006
+// "Password decryption failed!", password-protected operations (e.g.
+// volume deletion) answer 1115 when the submitted password is wrong, an
 // operation already in progress (e.g. a volume already being deleted)
-// answers 9999 "Operation failed". The task-failed code (5000) is the
+// answers 9999 "Operation failed", a download token issued for the wrong
+// parameters answers 1301 "Access not allowed", and a file move/copy with
+// the same source and destination answers 1321 "File source and
+// destination cannot be the same". The task-failed code (5000) is the
 // mock's contract, provisional until captured (ADR-0001).
 const (
-	CodeBadCredentials  = 1003
-	CodeTokenEmpty      = 1010
-	CodeAuthExpired     = 1024
-	CodeNotFound        = 404
-	CodeValidation      = 1005
-	CodePasswordDecrypt = 1006
-	CodeBadPassword     = 1115
-	CodeOperationFailed = 9999
-	CodeTaskFailed      = 5000
+	CodeBadCredentials   = 1003
+	CodeTokenEmpty       = 1010
+	CodeAuthExpired      = 1024
+	CodeNotFound         = 404
+	CodeValidation       = 1005
+	CodePasswordDecrypt  = 1006
+	CodeBadPassword      = 1115
+	CodeAccessNotAllowed = 1301
+	CodeSamePath         = 1321
+	CodeOperationFailed  = 9999
+	CodeTaskFailed       = 5000
 )
 
 // ugosError is the UGOS API error: the envelope's code, msg, and optional
@@ -149,6 +154,10 @@ func CodeName(code int) string {
 		return "password decryption failed"
 	case CodeBadPassword:
 		return "incorrect password"
+	case CodeAccessNotAllowed:
+		return "access not allowed"
+	case CodeSamePath:
+		return "source and destination are the same"
 	case CodeOperationFailed:
 		return "operation failed"
 	case CodeTaskFailed:

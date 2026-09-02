@@ -1,20 +1,75 @@
 # files — API documentation
 
-> **Status: placeholder (S0).** This page is filled in when the files domain
-> lands with its delivery slice.
+> **Status: landed (issue #16).** File operations end-to-end through the
+> SDK, CLI, and MCP: list, create, upload, download, move, copy, delete,
+> and rename. The long-running move/copy operations return task handles
+> polled via the desktop task list and blocked on with `Wait`.
 
 ## Endpoints
 
-See the [endpoint inventory](../api.md) for the canonical list.
+See the [endpoint inventory](../api.md#files) for the canonical list. The
+filemgr endpoints live under **v2** (`/ugreen/v2/`); the upload and the
+validator endpoints stay under v1. All endpoints require auth headers
+except the download, which is token-authenticated.
 
 ## Models
 
-_To be documented._
+- `FileEntry` — one file or folder: `path`, `name`, `size`, `ext`,
+  `file_type` (1 = folder, 0 = file), timestamps, owner, recycle status,
+  permission mask, and the mount/network fields captured from the web UI.
+  `IsDir()` reports whether the entry is a folder.
+- `Volume` — a browsable volume of the file manager (`getVolumes`):
+  `name`, `path`, `fs_type`, `free`/`used`/`all` (bytes), `describe`.
+- `UploadMode` — the conflict mode of an upload: `UploadSkip` (0),
+  `UploadOverwrite` (1), `UploadKeep` (3).
 
 ## Operations
 
-_To be documented._
+| Function | Endpoint | Notes |
+| --- | --- | --- |
+| `List(ctx, c, path)` | POST `/v2/filemgr/getDirFileListV2` | Children of a directory; uses the web UI's captured request defaults |
+| `CreateFolder(ctx, c, path)` | POST `/v2/filemgr/createFolder` | Returns the created entry; the parent must exist |
+| `Move(ctx, c, src, dst)` | POST `/v2/filemgr/cpOrMvPath` | **Async** — returns a `*client.Task`; block with `Wait` |
+| `Copy(ctx, c, src, dst)` | POST `/v2/filemgr/cpOrMvPath` | **Async** — returns a `*client.Task`; block with `Wait` |
+| `Delete(ctx, c, paths, forever)` | POST `/v2/filemgr/delPaths` | Synchronous; `forever: false` goes to the recycle bin |
+| `Rename(ctx, c, path, newName)` | POST `/v2/filemgr/rename` | Returns the renamed entry |
+| `Upload(ctx, c, dir, name, data, mode)` | POST `/v1/filemgr/fileUploadV2` | Raw bytes, `ug-param` header |
+| `Download(ctx, c, path)` | POST `/v2/filemgr/addPathsTask` → GET `/v2/filemgr/getDownloadToken` → GET `/v2/filemgr/downloadFile` | Returns the file bytes |
+| `PathExists(ctx, c, path)` | POST `/v1/filemgr/pathExist` | |
+| `Volumes(ctx, c)` | GET `/v1/filemgr/getVolumes` | Browsable volumes |
+| `PathFreeSize(ctx, c, path)` | POST `/v1/filemgr/getPathFreeSize` | Free bytes |
+| `DeterminePath(ctx, c, path)` | GET `/v1/filemgr/determinePath` | Canonical path |
+
+All functions validate their required fields with the `validate` package
+(issue #8) before any request is sent.
+
+## Async operations
+
+Move and copy are asynchronous: the NAS answers `cpOrMvPath` with a
+`task_id` and performs the operation in the background. The SDK returns a
+`*client.Task` handle polled via the desktop task list
+(`client.NewTaskList` — the real NAS has no per-task status endpoint for
+file tasks). Callers either block on completion with `Wait` (returning
+the task's result, or a `*client.TaskFailedError` on failure) or poll
+explicitly with `Status`. The CLI and MCP tools block via `Wait`.
+
+The desktop task list reports **numeric** statuses: 3 = completed
+(`is_completed: true`); 0/1/2/4 are inferred as pending/running/paused/
+failed. `client.TaskListStatus` maps them to the string constants
+(`TaskRunning`/`TaskSuccess`/`TaskFailed`); unknown values map to
+`TaskRunning` (non-terminal, so `Wait` keeps polling). File tasks are
+`type` 1 (copy) and 2 (move).
 
 ## Notes
 
-_To be documented._
+- The upload `uuid` is client-side: the web UI sends
+  `<task-uuid>_<md5-of-name>`, but any unique string works (verified
+  against the real NAS).
+- The download's final request carries **no auth headers** — it is
+  authenticated by the query token (verified against the real NAS).
+- Moving a path onto itself answers **1321** "File source and destination
+  cannot be the same"; a download token issued for the wrong parameters
+  answers **1301** "Access not allowed" (both captured).
+- The `files` package models folders, not shared-folder creation (the
+  shares domain, S2+). Integration tests create their test folder
+  directly under the volume root.
