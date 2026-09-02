@@ -101,7 +101,7 @@ func TestVolumesCreateDryRun(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("volumes create --dry-run exit code = %d, stderr = %q", code, stderr)
 	}
-	if !strings.Contains(stdout, "POST /storage/volume/createWithPool") {
+	if !strings.Contains(stdout, "POST /v1/storage/volume/createWithPool") {
 		t.Errorf("stdout = %q, want the request preview", stdout)
 	}
 	if !strings.Contains(stdout, `"pool": "pool1"`) {
@@ -182,7 +182,7 @@ func TestVolumesDeleteDryRun(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("volumes delete --dry-run exit code = %d, stderr = %q", code, stderr)
 	}
-	if !strings.Contains(stdout, "POST /storage/volume/delete") {
+	if !strings.Contains(stdout, "POST /v1/storage/volume/delete") {
 		t.Errorf("stdout = %q, want the request preview", stdout)
 	}
 	if got := s.VolumeDeleteCount(); got != 0 {

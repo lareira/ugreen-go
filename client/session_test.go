@@ -33,7 +33,7 @@ func TestRestoreSession(t *testing.T) {
 	}
 	// A protected request must carry a valid seal: the mock's requireAuth
 	// decrypts x-ugreen-token with its private key.
-	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, nil); err != nil {
 		t.Fatalf("Get with restored session: %v", err)
 	}
 	if got := s.LoginCount(); got != 1 {
@@ -59,7 +59,7 @@ func TestRestoreSessionReauthOnExpiry(t *testing.T) {
 	if err := c.RestoreSession(sess, "admin", "hunter2"); err != nil {
 		t.Fatalf("RestoreSession: %v", err)
 	}
-	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, nil); err != nil {
 		t.Fatalf("Get after expiry: %v", err)
 	}
 	if got := s.LoginCount(); got != 2 {

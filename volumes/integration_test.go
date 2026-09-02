@@ -92,7 +92,7 @@ func TestVolumeIntegration(t *testing.T) {
 			Name string `json:"name"`
 		} `json:"result"`
 	}
-	if err := c.Get(ctx, "/storage/pool/list", nil, &pools); err != nil {
+	if err := c.Get(ctx, "/v1/storage/pool/list", nil, &pools); err != nil {
 		t.Fatalf("pool list: %v", err)
 	}
 	if len(pools.Result) == 0 {
@@ -170,7 +170,7 @@ func TestVolumeIntegration(t *testing.T) {
 	// unique marker). The describe endpoint is captured but not part of
 	// the SDK slice, so the test calls it through the client directly.
 	marker := fmt.Sprintf("voltest-%d", time.Now().UnixNano())
-	if err := c.Post(ctx, "/storage/volume/describe", map[string]string{
+	if err := c.Post(ctx, "/v1/storage/volume/describe", map[string]string{
 		"device":   created.Device,
 		"describe": marker,
 	}, nil); err != nil {

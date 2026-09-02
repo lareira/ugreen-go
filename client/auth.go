@@ -30,22 +30,22 @@ type Session struct {
 	SystemVersion string `json:"system_version,omitempty"`
 }
 
-// checkRequest is the body of POST /verify/check, as captured from the web
-// UI: only the username.
+// checkRequest is the body of POST /v1/verify/check, as captured from the
+// web UI: only the username.
 type checkRequest struct {
 	Username string `json:"username"`
 }
 
-// loginRequest is the body of POST /verify/login, as captured from the web
-// UI: only the username and the RSA-encrypted password.
+// loginRequest is the body of POST /v1/verify/login, as captured from the
+// web UI: only the username and the RSA-encrypted password.
 type loginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"` // base64(RSA-PKCS1v1.5(password))
 }
 
-// loginResponse is the data of a successful POST /verify/login. The real
-// NAS sends many more fields (model, network info, flags); the client
-// decodes the ones it needs.
+// loginResponse is the data of a successful POST /v1/verify/login. The
+// real NAS sends many more fields (model, network info, flags); the
+// client decodes the ones it needs.
 type loginResponse struct {
 	Token         string `json:"token"`
 	TokenID       string `json:"token_id"`
@@ -54,12 +54,13 @@ type loginResponse struct {
 	SystemVersion string `json:"system_version"`
 }
 
-// Login performs the RSA login handshake: POST /verify/check fetches the
-// RSA-2048 public key from the X-Rsa-Token response header, then POST
-// /verify/login submits the password base64-encoded after RSA-PKCS1v1.5
-// encryption. On success the client stores the session and seals the token
-// on every subsequent request (see sealRequest); the returned Session
-// carries the token, token_id, public key, and auth type.
+// Login performs the RSA login handshake: POST /v1/verify/check fetches
+// the RSA-2048 public key from the X-Rsa-Token response header, then POST
+// /v1/verify/login submits the password base64-encoded after
+// RSA-PKCS1v1.5 encryption. On success the client stores the session and
+// seals the token on every subsequent request (see sealRequest); the
+// returned Session carries the token, token_id, public key, and auth
+// type.
 //
 // Username and password are required: empty or whitespace-only values
 // return a *validate.Error before any request is sent (issue #8).
@@ -79,7 +80,7 @@ func (c *Client) Login(ctx context.Context, username, password string) (*Session
 	}
 	// 1. Fetch the RSA public key from the X-Rsa-Token response header.
 	// The handshake is pre-auth: no session headers are attached.
-	env, hdr, err := c.do(ctx, http.MethodPost, "/verify/check", checkRequest{Username: username}, nil, false, nil)
+	env, hdr, err := c.do(ctx, http.MethodPost, "/v1/verify/check", checkRequest{Username: username}, nil, false, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +101,7 @@ func (c *Client) Login(ctx context.Context, username, password string) (*Session
 	if err != nil {
 		return nil, fmt.Errorf("client: login: encrypt password: %w", err)
 	}
-	env, _, err = c.do(ctx, http.MethodPost, "/verify/login", loginRequest{
+	env, _, err = c.do(ctx, http.MethodPost, "/v1/verify/login", loginRequest{
 		Username: username,
 		Password: sealed,
 	}, nil, false, nil)
@@ -205,7 +206,7 @@ var ErrNoCredentials = errors.New("client: re-auth: no credentials, call Login f
 // it in the X-CurPass-Token and X-Cloud-Token headers, as captured from
 // the web UI) use it.
 //
-// The password is sealed with a fresh key from POST /verify/check, not
+// The password is sealed with a fresh key from POST /v1/verify/check, not
 // the session's public key: the web UI re-fetches the key per operation,
 // and the NAS rejects a password sealed with the session key (1006
 // "Password decryption failed!", captured from UGOS Pro 1.17.0.0095).
@@ -220,7 +221,7 @@ func (c *Client) SealPassword(ctx context.Context, password string) (string, err
 	if username == "" {
 		return "", errors.New("client: seal password: no session, call Login first")
 	}
-	env, hdr, err := c.do(ctx, http.MethodPost, "/verify/check", checkRequest{Username: username}, nil, false, nil)
+	env, hdr, err := c.do(ctx, http.MethodPost, "/v1/verify/check", checkRequest{Username: username}, nil, false, nil)
 	if err != nil {
 		return "", err
 	}
@@ -248,8 +249,9 @@ type reauthFlight struct {
 
 // reauth re-authenticates with the credentials from the last Login,
 // single-flight: concurrent callers share one login attempt instead of
-// stampeding /verify/login. It returns nil on success, or the login error.
-// A failed attempt is not cached: the next caller starts a fresh flight.
+// stampeding /v1/verify/login. It returns nil on success, or the login
+// error. A failed attempt is not cached: the next caller starts a fresh
+// flight.
 //
 // The shared login runs with the first caller's context detached
 // (context.WithoutCancel) and bounded by the client's re-auth timeout
@@ -286,7 +288,7 @@ func (c *Client) reauth(ctx context.Context) error {
 // Reauth re-authenticates with the credentials from the last Login,
 // sharing the automatic re-auth's single-flight (see reauth): concurrent
 // callers — automatic 1024 recovery and explicit re-logins — share one
-// /verify/login attempt instead of stampeding it. It returns nil on
+// /v1/verify/login attempt instead of stampeding it. It returns nil on
 // success, the login error, or ErrNoCredentials when no credentials are
 // stored (Login was never called, or a successful Logout cleared them).
 func (c *Client) Reauth(ctx context.Context) error {
@@ -308,7 +310,7 @@ func (c *Client) relogin(ctx context.Context) error {
 	return err
 }
 
-// Logout ends the current session: PUT /verify/logout with the sealed
+// Logout ends the current session: PUT /v1/verify/logout with the sealed
 // token, then clears the client's session state (token, token_id, seal
 // key) and the stored login credentials. After a successful logout every
 // request goes out unsealed and the server rejects it with 1010 (token
@@ -319,7 +321,7 @@ func (c *Client) relogin(ctx context.Context) error {
 // whether to retry or re-login. Logout without a session returns 1010
 // (token empty).
 func (c *Client) Logout(ctx context.Context) error {
-	env, _, err := c.do(ctx, http.MethodPut, "/verify/logout", nil, nil, true, nil)
+	env, _, err := c.do(ctx, http.MethodPut, "/v1/verify/logout", nil, nil, true, nil)
 	if err != nil {
 		return err
 	}
@@ -336,7 +338,7 @@ func (c *Client) Logout(ctx context.Context) error {
 }
 
 // IsLoggedIn reports whether the current session is still valid, via GET
-// /verify/is_login with the sealed token. It returns true for a valid
+// /v1/verify/is_login with the sealed token. It returns true for a valid
 // session, and false with a nil error when the session is missing (1010
 // token empty) or no longer valid (1024 auth expired) — the two states
 // that mean "not logged in". An expired session is kept: the next
@@ -345,7 +347,7 @@ func (c *Client) Logout(ctx context.Context) error {
 // returned as *Error. The response's profile data (wallpaper, avatar,
 // ...) is ignored; only the envelope code matters.
 func (c *Client) IsLoggedIn(ctx context.Context) (bool, error) {
-	env, _, err := c.do(ctx, http.MethodGet, "/verify/is_login", nil, nil, true, nil)
+	env, _, err := c.do(ctx, http.MethodGet, "/v1/verify/is_login", nil, nil, true, nil)
 	if err != nil {
 		return false, err
 	}

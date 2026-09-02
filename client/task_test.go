@@ -29,10 +29,10 @@ func TestTaskStatus(t *testing.T) {
 	var created struct {
 		TaskID string `json:"task_id"`
 	}
-	if err := c.Post(context.Background(), "/test/task", nil, &created); err != nil {
+	if err := c.Post(context.Background(), "/v1/test/task", nil, &created); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	task := client.NewTask(c, created.TaskID, "/test/task/status")
+	task := client.NewTask(c, created.TaskID, "/v1/test/task/status")
 
 	st, err := task.Status(context.Background())
 	if err != nil {
@@ -79,10 +79,10 @@ func TestTaskWait(t *testing.T) {
 	var created struct {
 		TaskID string `json:"task_id"`
 	}
-	if err := c.Post(context.Background(), "/test/task", nil, &created); err != nil {
+	if err := c.Post(context.Background(), "/v1/test/task", nil, &created); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	task := client.NewTask(c, created.TaskID, "/test/task/status", client.WithPollInterval(10*time.Millisecond))
+	task := client.NewTask(c, created.TaskID, "/v1/test/task/status", client.WithPollInterval(10*time.Millisecond))
 
 	// Complete the task once Wait's first poll has been served: Wait must
 	// keep polling until the task reaches a terminal state.
@@ -123,13 +123,13 @@ func TestTaskWaitAlreadyDone(t *testing.T) {
 	var created struct {
 		TaskID string `json:"task_id"`
 	}
-	if err := c.Post(context.Background(), "/test/task", nil, &created); err != nil {
+	if err := c.Post(context.Background(), "/v1/test/task", nil, &created); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	s.Task(created.TaskID).Complete(map[string]any{"done": true})
 
 	// A task that already finished returns on the first poll.
-	task := client.NewTask(c, created.TaskID, "/test/task/status", client.WithPollInterval(10*time.Millisecond))
+	task := client.NewTask(c, created.TaskID, "/v1/test/task/status", client.WithPollInterval(10*time.Millisecond))
 	result, err := task.Wait(context.Background())
 	if err != nil {
 		t.Fatalf("Wait: %v", err)
@@ -156,7 +156,7 @@ func TestTaskWaitFailed(t *testing.T) {
 	var created struct {
 		TaskID string `json:"task_id"`
 	}
-	if err := c.Post(context.Background(), "/test/task", nil, &created); err != nil {
+	if err := c.Post(context.Background(), "/v1/test/task", nil, &created); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	s.Task(created.TaskID).Fail("disk full")
@@ -165,7 +165,7 @@ func TestTaskWaitFailed(t *testing.T) {
 	// handling, Wait would poll forever.
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	task := client.NewTask(c, created.TaskID, "/test/task/status", client.WithPollInterval(10*time.Millisecond))
+	task := client.NewTask(c, created.TaskID, "/v1/test/task/status", client.WithPollInterval(10*time.Millisecond))
 	_, err := task.Wait(ctx)
 	if err == nil {
 		t.Fatal("Wait: want error, got nil")
@@ -198,12 +198,12 @@ func TestTaskWaitContextCancel(t *testing.T) {
 	var created struct {
 		TaskID string `json:"task_id"`
 	}
-	if err := c.Post(context.Background(), "/test/task", nil, &created); err != nil {
+	if err := c.Post(context.Background(), "/v1/test/task", nil, &created); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	task := client.NewTask(c, created.TaskID, "/test/task/status", client.WithPollInterval(10*time.Millisecond))
+	task := client.NewTask(c, created.TaskID, "/v1/test/task/status", client.WithPollInterval(10*time.Millisecond))
 
 	// Cancel while Wait is polling: Wait must return promptly.
 	go func() {
@@ -234,7 +234,7 @@ func TestTaskWaitStatusError(t *testing.T) {
 
 	// An unknown task id: the status endpoint answers 404, and Wait must
 	// surface it instead of polling forever.
-	task := client.NewTask(c, "nope", "/test/task/status", client.WithPollInterval(10*time.Millisecond))
+	task := client.NewTask(c, "nope", "/v1/test/task/status", client.WithPollInterval(10*time.Millisecond))
 	_, err := task.Wait(context.Background())
 	if err == nil {
 		t.Fatal("Wait: want error, got nil")

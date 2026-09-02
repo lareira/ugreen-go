@@ -65,29 +65,29 @@ func TestTypedErrors(t *testing.T) {
 	assertTyped[*client.AuthError](t, err, client.CodeBadCredentials)
 
 	// 1010 token empty → *AuthError.
-	err = c.Get(context.Background(), "/test/error", nil, nil)
+	err = c.Get(context.Background(), "/v1/test/error", nil, nil)
 	assertTyped[*client.AuthError](t, err, client.CodeTokenEmpty)
 
 	// 404 not found → *NotFoundError.
 	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
 		t.Fatalf("Login: %v", err)
 	}
-	err = c.Get(context.Background(), "/no/such/route", nil, nil)
+	err = c.Get(context.Background(), "/v1/no/such/route", nil, nil)
 	assertTyped[*client.NotFoundError](t, err, client.CodeNotFound)
 
 	// 400 validation → *ValidationError.
 	errorRoute(s, client.CodeValidation, "invalid input", "")
-	err = c.Get(context.Background(), "/test/error", nil, nil)
+	err = c.Get(context.Background(), "/v1/test/error", nil, nil)
 	assertTyped[*client.ValidationError](t, err, client.CodeValidation)
 
 	// 5000 task failed → *TaskFailedError.
 	errorRoute(s, client.CodeTaskFailed, "task failed", "")
-	err = c.Get(context.Background(), "/test/error", nil, nil)
+	err = c.Get(context.Background(), "/v1/test/error", nil, nil)
 	assertTyped[*client.TaskFailedError](t, err, client.CodeTaskFailed)
 
 	// Unknown code → plain *Error.
 	errorRoute(s, 500, "internal error", "")
-	err = c.Get(context.Background(), "/test/error", nil, nil)
+	err = c.Get(context.Background(), "/v1/test/error", nil, nil)
 	assertTyped[*client.Error](t, err, 500)
 
 	// 1024 auth expired → *AuthError. Logout does not re-authenticate, so
@@ -111,7 +111,7 @@ func TestHTTPErrorStatusWithEnvelope(t *testing.T) {
 	// An HTTP error status that still carries an error envelope must
 	// surface the envelope's typed error, not a generic *Error with the
 	// HTTP status as code.
-	err := c.Get(context.Background(), "/test/http-error", nil, nil)
+	err := c.Get(context.Background(), "/v1/test/http-error", nil, nil)
 	var ve *client.ValidationError
 	if !errors.As(err, &ve) {
 		t.Fatalf("error = %T (%v), want *client.ValidationError", err, err)
@@ -134,7 +134,7 @@ func TestHTTPErrorStatusWithoutEnvelope(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 	// A non-envelope body falls back to the bare HTTP status.
-	err := c.Get(context.Background(), "/test/http-error", nil, nil)
+	err := c.Get(context.Background(), "/v1/test/http-error", nil, nil)
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
@@ -153,7 +153,7 @@ func TestErrorDebugField(t *testing.T) {
 	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
 		t.Fatalf("Login: %v", err)
 	}
-	err := c.Get(context.Background(), "/test/error", nil, nil)
+	err := c.Get(context.Background(), "/v1/test/error", nil, nil)
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
@@ -181,7 +181,7 @@ func TestRetryable(t *testing.T) {
 	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
 		t.Fatalf("Login: %v", err)
 	}
-	err = c.Get(context.Background(), "/no/such/route", nil, nil)
+	err = c.Get(context.Background(), "/v1/no/such/route", nil, nil)
 	if client.Retryable(err) {
 		t.Errorf("Retryable(404) = true, want false")
 	}

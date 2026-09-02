@@ -9,11 +9,11 @@
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/storage/volume/list` | List volumes |
-| GET | `/storage/volume/name` | Next auto-generated volume name (e.g. "Volume 2") |
-| POST | `/storage/volume/createWithPool` | Create a volume on a storage pool (synchronous) |
-| POST | `/storage/volume/delete` | Delete a volume (password-protected) |
-| GET | `/storage/volume/spaceUsage` | Per-volume space usage breakdown |
+| GET | `/v1/storage/volume/list` | List volumes |
+| GET | `/v1/storage/volume/name` | Next auto-generated volume name (e.g. "Volume 2") |
+| POST | `/v1/storage/volume/createWithPool` | Create a volume on a storage pool (synchronous) |
+| POST | `/v1/storage/volume/delete` | Delete a volume (password-protected) |
+| GET | `/v1/storage/volume/spaceUsage` | Per-volume space usage breakdown |
 
 All endpoints require auth headers. The create and delete operations are
 mutating; delete additionally requires the current user's password.
@@ -21,7 +21,7 @@ mutating; delete additionally requires the current user's password.
 ## Models
 
 `volumes.Volume` is one storage volume, the data of
-`GET /storage/volume/list`:
+`GET /v1/storage/volume/list`:
 
 | Field | Meaning |
 | --- | --- |
@@ -43,7 +43,7 @@ mutating; delete additionally requires the current user's password.
 | `is_home` | whether this is the home volume |
 | `cache_mode` | SSD cache mode |
 
-`volumes.SpaceUsage` is the data of `GET /storage/volume/spaceUsage`:
+`volumes.SpaceUsage` is the data of `GET /v1/storage/volume/spaceUsage`:
 `total`, `available`, and the space consumed by shared folders
 (`share_size`), LUNs (`lun_size`), snapshots (`snapshot_size`), and system
 directories (`other_size`), with `finished` reporting whether the
@@ -66,7 +66,7 @@ breakdown is complete.
   is **password-protected**: the current user's password is RSA-sealed
   and sent in the `X-CurPass-Token` and `X-Cloud-Token` headers, exactly
   as the web UI does. The password is sealed with a **fresh key from
-  `POST /verify/check`** (the web UI re-fetches it per operation; a
+  `POST /v1/verify/check`** (the web UI re-fetches it per operation; a
   password sealed with the session key answers 1006 "Password decryption
   failed!"). A wrong password answers **1115** "Incorrect password.
   Operation failed" (captured from UGOS Pro 1.17.0.0095). The delete is
@@ -87,7 +87,7 @@ breakdown is complete.
   volume formats.
 - **The delete password is the session user's password, sealed with a
   fresh key.** The web UI re-fetches the RSA public key (`POST
-  /verify/check`) before sealing the password; the SDK does the same in
+  /v1/verify/check`) before sealing the password; the SDK does the same in
   `client.SealPassword` (a password sealed with the session key answers
   1006 "Password decryption failed!", captured from UGOS Pro
   1.17.0.0095).

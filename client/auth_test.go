@@ -100,7 +100,7 @@ func TestLoginReturnsIndependentSession(t *testing.T) {
 	// copy: the next request still seals with the real token and token_id.
 	sess.Token = ""
 	sess.TokenID = ""
-	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, nil); err != nil {
 		t.Fatalf("Get after mutating returned session: %v", err)
 	}
 }
@@ -116,7 +116,7 @@ func TestFailedLoginWithoutSession(t *testing.T) {
 	}
 	// A failed login must not leave a session behind: the next request
 	// still goes out unsealed.
-	err := c.Get(context.Background(), "/test/echo", nil, nil)
+	err := c.Get(context.Background(), "/v1/test/echo", nil, nil)
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
@@ -139,7 +139,7 @@ func TestFailedReloginKeepsSession(t *testing.T) {
 	if _, err := c.Login(context.Background(), "admin", "wrong-password"); err == nil {
 		t.Fatal("second Login: want error, got nil")
 	}
-	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, nil); err != nil {
 		t.Fatalf("Get after failed re-login: %v", err)
 	}
 }
@@ -155,7 +155,7 @@ func TestAuthenticatedRequest(t *testing.T) {
 	}
 	// The route is protected: reaching it proves the sealed token passed
 	// the mock's auth validation.
-	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, nil); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 }
@@ -176,7 +176,7 @@ func TestSealedHeaders(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 	for i := 0; i < 2; i++ {
-		if err := c.Get(context.Background(), "/test/seal", nil, nil); err != nil {
+		if err := c.Get(context.Background(), "/v1/test/seal", nil, nil); err != nil {
 			t.Fatalf("Get %d: %v", i, err)
 		}
 	}
@@ -199,7 +199,7 @@ func TestRequestWithoutLogin(t *testing.T) {
 	echoOK(s)
 	c := newTestClient(t, s)
 
-	err := c.Get(context.Background(), "/test/echo", nil, nil)
+	err := c.Get(context.Background(), "/v1/test/echo", nil, nil)
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
@@ -254,7 +254,7 @@ func TestRelogin(t *testing.T) {
 		t.Error("re-login returned the same token_id, want a fresh session")
 	}
 	// Subsequent requests seal with the new session.
-	if err := c.Get(context.Background(), "/test/seal", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/seal", nil, nil); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 	if len(keys) != 1 || keys[0] != second.TokenID {
@@ -276,7 +276,7 @@ func TestLogout(t *testing.T) {
 	}
 	// The session is cleared: the next request goes out unsealed and the
 	// mock rejects it with 1010 (token empty).
-	err := c.Get(context.Background(), "/test/echo", nil, nil)
+	err := c.Get(context.Background(), "/v1/test/echo", nil, nil)
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("error = %T, want *client.Error", err)
@@ -319,7 +319,7 @@ func TestLogoutFailureKeepsSession(t *testing.T) {
 		t.Errorf("Code = %d, want 500", ugosErr.Code)
 	}
 	// A failed logout must not destroy the working session.
-	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, nil); err != nil {
 		t.Fatalf("Get after failed logout: %v", err)
 	}
 }
@@ -360,7 +360,7 @@ func TestIsLoggedInExpired(t *testing.T) {
 	}
 	// The expired session is kept: the next request re-seals with the
 	// revoked token, hits 1024, and recovers via the automatic re-auth.
-	if err := c.Get(context.Background(), "/test/echo", nil, nil); err != nil {
+	if err := c.Get(context.Background(), "/v1/test/echo", nil, nil); err != nil {
 		t.Fatalf("Get after IsLoggedIn: %v", err)
 	}
 	if got := s.LoginCount(); got != 2 {

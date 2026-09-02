@@ -112,9 +112,9 @@ func TestLoginDryRun(t *testing.T) {
 	// The handshake is two requests; both are previewed, and the sealed
 	// password is shown as a placeholder.
 	for _, want := range []string{
-		"POST /verify/check",
+		"POST /v1/verify/check",
 		`"username": "agent"`,
-		"POST /verify/login",
+		"POST /v1/verify/login",
 		`"password": "<sealed-on-send>"`,
 	} {
 		if !strings.Contains(stdout, want) {
@@ -157,10 +157,10 @@ func TestLoginDryRunJSON(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("preview has %d requests, want 2", len(got))
 	}
-	if got[0]["method"] != "POST" || got[0]["path"] != "/verify/check" {
+	if got[0]["method"] != "POST" || got[0]["path"] != "/v1/verify/check" {
 		t.Errorf("first preview = %v, want the check request", got[0])
 	}
-	if got[1]["method"] != "POST" || got[1]["path"] != "/verify/login" {
+	if got[1]["method"] != "POST" || got[1]["path"] != "/v1/verify/login" {
 		t.Errorf("second preview = %v, want the login request", got[1])
 	}
 	if got := s.RequestCount(); got != 0 {
@@ -343,7 +343,7 @@ func TestLogoutDryRun(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("logout --dry-run exit code = %d, stderr = %q", code, stderr)
 	}
-	if want := "PUT /verify/logout\n"; stdout != want {
+	if want := "PUT /v1/verify/logout\n"; stdout != want {
 		t.Errorf("stdout = %q, want %q", stdout, want)
 	}
 	if got := s.RequestCount(); got != 0 {
