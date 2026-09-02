@@ -60,6 +60,11 @@ import (
 // basePath is the API prefix of the real NAS: https://<host>:9443/ugreen/v1/.
 const basePath = "/ugreen/v1/"
 
+// v2BasePath is the v2 API prefix of the real NAS: https://<host>:9443/ugreen/v2/.
+// The filemgr endpoints (list, create, move/copy, delete, rename, download)
+// live under v2; the upload and the validator endpoints stay under v1.
+const v2BasePath = "/ugreen/v2/"
+
 // The mock's own code for wrong methods. The UGOS protocol error codes
 // (1003, 1010, 1024, 404) are the client package's exported constants
 // (client.CodeBadCredentials, client.CodeTokenEmpty,
@@ -86,6 +91,7 @@ type Server struct {
 	tasks           map[string]*Task
 	taskSeq         int
 	taskStatusCount int // /test/task/status requests served
+	taskListCount   int // /v1/desktop/task/list requests served
 
 	systemVersion string // UGOS version reported by the system endpoints, default "1.17.0.0095"
 
@@ -132,6 +138,48 @@ type Server struct {
 	volumeDeleteErrMsg  string
 	volumeUsageErrCode  int // when != 0, /storage/volume/spaceUsage fails with this code
 	volumeUsageErrMsg   string
+
+	files        map[string]map[string]any // path -> file entry (filemgr)
+	fileContents map[string][]byte         // path -> file bytes (upload/download)
+	downloads    map[string]string         // addPathsTask task_uuid -> path
+	dlSeq        int
+	dlTokens     map[string]string // download token -> path
+	dlTokenSeq   int
+
+	fileUploadCount   int // /v1/filemgr/fileUploadV2 requests served
+	fileDeleteCount   int // /v2/filemgr/delPaths requests served
+	fileCreateCount   int // /v2/filemgr/createFolder requests served
+	fileMoveCount     int // /v2/filemgr/cpOrMvPath requests served
+	fileDownloadCount int // /v2/filemgr/downloadFile requests served
+
+	fileListErrCode       int // when != 0, /v2/filemgr/getDirFileListV2 fails with this code
+	fileListErrMsg        string
+	fileCreateErrCode     int // when != 0, /v2/filemgr/createFolder fails with this code
+	fileCreateErrMsg      string
+	fileMoveErrCode       int // when != 0, /v2/filemgr/cpOrMvPath fails with this code
+	fileMoveErrMsg        string
+	fileDeleteErrCode     int // when != 0, /v2/filemgr/delPaths fails with this code
+	fileDeleteErrMsg      string
+	fileRenameErrCode     int // when != 0, /v2/filemgr/rename fails with this code
+	fileRenameErrMsg      string
+	fileUploadErrCode     int // when != 0, /v1/filemgr/fileUploadV2 fails with this code
+	fileUploadErrMsg      string
+	fileDlTokenErrCode    int // when != 0, addPathsTask/getDownloadToken fail with this code
+	fileDlTokenErrMsg     string
+	fileDownloadErrCode   int // when != 0, /v2/filemgr/downloadFile fails with this code
+	fileDownloadErrMsg    string
+	filePathExistErrCode  int // when != 0, /v1/filemgr/pathExist fails with this code
+	filePathExistErrMsg   string
+	fileGetVolumesErrCode int // when != 0, /v1/filemgr/getVolumes fails with this code
+	fileGetVolumesErrMsg  string
+	fileFreeSizeErrCode   int // when != 0, /v1/filemgr/getPathFreeSize fails with this code
+	fileFreeSizeErrMsg    string
+	fileDetermineErrCode  int // when != 0, /v1/filemgr/determinePath fails with this code
+	fileDetermineErrMsg   string
+	taskListErrCode       int // when != 0, /v1/desktop/task/list fails with this code
+	taskListErrMsg        string
+	taskCountErrCode      int // when != 0, /v1/desktop/task/count fails with this code
+	taskCountErrMsg       string
 }
 
 // session is an issued login session. user is the session's username,
@@ -168,6 +216,10 @@ func New(t *testing.T) *Server {
 		firmwareVersion: firmwareVersionData,
 		volumes:         defaultVolumes(),
 		volumeSeq:       2, // the default volume is "Volume 1", so the next is "Volume 2"
+		files:           defaultFiles(),
+		fileContents:    map[string][]byte{"/volume1/ugtest16/hello.txt": []byte("hello ugreen\n")},
+		downloads:       make(map[string]string),
+		dlTokens:        make(map[string]string),
 	}
 	s.srv = httptest.NewTLSServer(http.HandlerFunc(s.serveHTTP))
 	t.Cleanup(s.Close)
@@ -430,8 +482,12 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	path := strings.TrimPrefix(r.URL.Path, basePath)
 	if path == r.URL.Path {
-		w.WriteHeader(http.StatusNotFound)
-		return
+		// v2 endpoints live under /ugreen/v2/ (the filemgr endpoints).
+		path = strings.TrimPrefix(r.URL.Path, v2BasePath)
+		if path == r.URL.Path {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 	}
 	switch path {
 	case "verify/check":
@@ -460,6 +516,14 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if pubData {
 		s.handlePaginated(w, r, path)
+		return
+	}
+	// The download endpoint is token-authenticated, not session-authenticated:
+	// the real NAS serves the file bytes to a request carrying only the query
+	// token (verified from UGOS Pro 1.17.0.0095), so it is routed before the
+	// session check.
+	if path == "filemgr/downloadFile" {
+		s.handleFileDownload(w, r)
 		return
 	}
 	if _, ok := s.requireAuth(w, r); !ok {
@@ -499,6 +563,48 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	case "storage/volume/spaceUsage":
 		s.handleVolumeUsage(w, r)
 		return
+	case "filemgr/getDirFileListV2":
+		s.handleFileList(w, r)
+		return
+	case "filemgr/createFolder":
+		s.handleFileCreateFolder(w, r)
+		return
+	case "filemgr/cpOrMvPath":
+		s.handleFileMoveCopy(w, r)
+		return
+	case "filemgr/delPaths":
+		s.handleFileDelete(w, r)
+		return
+	case "filemgr/rename":
+		s.handleFileRename(w, r)
+		return
+	case "filemgr/fileUploadV2":
+		s.handleFileUpload(w, r)
+		return
+	case "filemgr/addPathsTask":
+		s.handleFileAddPathsTask(w, r)
+		return
+	case "filemgr/getDownloadToken":
+		s.handleFileGetDownloadToken(w, r)
+		return
+	case "filemgr/pathExist":
+		s.handleFilePathExist(w, r)
+		return
+	case "filemgr/getVolumes":
+		s.handleFileGetVolumes(w, r)
+		return
+	case "filemgr/getPathFreeSize":
+		s.handleFilePathFreeSize(w, r)
+		return
+	case "filemgr/determinePath":
+		s.handleFileDeterminePath(w, r)
+		return
+	case "desktop/task/list":
+		s.handleTaskList(w, r)
+		return
+	case "desktop/task/count":
+		s.handleTaskCount(w, r)
+		return
 	}
 	s.handleRoute(w, r, path)
 }
@@ -533,12 +639,33 @@ func (s *Server) Task(id string) *Task {
 	return s.tasks[id]
 }
 
+// LastTaskID returns the id of the most recently created task, or "" when
+// no task exists. Tests that create a task through an endpoint (e.g. the
+// file move/copy) use it to drive the task to completion.
+func (s *Server) LastTaskID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.taskSeq == 0 {
+		return ""
+	}
+	return fmt.Sprintf("task-%d", s.taskSeq)
+}
+
 // TaskStatusCount returns how many /test/task/status requests the mock has
 // served. Task polling tests use it to assert Wait polls repeatedly.
 func (s *Server) TaskStatusCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.taskStatusCount
+}
+
+// TaskListCount returns how many /v1/desktop/task/list requests the mock
+// has served. List-based task polling tests use it to assert Wait polls
+// repeatedly.
+func (s *Server) TaskListCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.taskListCount
 }
 
 // newTaskID allocates the next sequential task id.

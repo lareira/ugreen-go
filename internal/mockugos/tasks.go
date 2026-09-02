@@ -24,19 +24,27 @@ type Task struct {
 	progress int
 	result   json.RawMessage
 	errMsg   string
+	taskType int    // desktop task list type: 1 = copy, 2 = move
+	onDone   func() // applied when the task completes (Complete)
 }
 
-// Complete marks the task as successful with the given result.
+// Complete marks the task as successful with the given result. When the
+// task carries a completion hook (e.g. a file move/copy that must be
+// applied), the hook runs after the status is set.
 func (t *Task) Complete(result any) {
 	b, err := json.Marshal(result)
 	if err != nil {
 		t.s.t.Fatalf("mockugos: marshal task result: %v", err)
 	}
 	t.s.mu.Lock()
-	defer t.s.mu.Unlock()
 	t.status = taskSuccess
 	t.progress = 100
 	t.result = b
+	onDone := t.onDone
+	t.s.mu.Unlock()
+	if onDone != nil {
+		onDone()
+	}
 }
 
 // Fail marks the task as failed with the given message.
@@ -45,6 +53,13 @@ func (t *Task) Fail(msg string) {
 	defer t.s.mu.Unlock()
 	t.status = taskFailed
 	t.errMsg = msg
+}
+
+// IsRunning reports whether the task is still in the running state.
+func (t *Task) IsRunning() bool {
+	t.s.mu.Lock()
+	defer t.s.mu.Unlock()
+	return t.status == taskRunning
 }
 
 // handleTaskCreate serves POST /test/task: it creates a task in the

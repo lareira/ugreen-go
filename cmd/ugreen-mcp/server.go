@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/lareira/ugreen-go/client"
+	"github.com/lareira/ugreen-go/files"
 	"github.com/lareira/ugreen-go/system"
 	"github.com/lareira/ugreen-go/volumes"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -93,6 +95,38 @@ func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 		Name:        "ugreen_volumes_usage",
 		Description: "Report a volume's space usage breakdown: total, available, and the space consumed by shared folders, LUNs, snapshots, and system directories.",
 	}, u.volumesUsage)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_files_list",
+		Description: "List the files and folders in a directory: name, type, and size.",
+	}, u.filesList)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_files_create",
+		Description: "Create a folder. The parent must exist.",
+	}, u.filesCreate)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_files_move",
+		Description: "Move one or more paths into a destination directory. The operation is asynchronous; the tool waits for the task to complete.",
+	}, u.filesMove)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_files_copy",
+		Description: "Copy one or more paths into a destination directory. The operation is asynchronous; the tool waits for the task to complete.",
+	}, u.filesCopy)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_files_delete",
+		Description: "Delete one or more paths. Without forever the paths go to the recycle bin.",
+	}, u.filesDelete)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_files_rename",
+		Description: "Rename a file or folder. name is the new name, not a path.",
+	}, u.filesRename)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_files_upload",
+		Description: "Upload a file. The file bytes are sent raw with the upload parameters in the ug-param header, as the web UI does. mode is overwrite (default), skip, or keep.",
+	}, u.filesUpload)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_files_download",
+		Description: "Download a file. The final request carries no auth headers — the download is token-authenticated.",
+	}, u.filesDownload)
 	return s
 }
 
@@ -263,6 +297,146 @@ func (u *ugreenServer) volumesUsage(ctx context.Context, _ *mcp.CallToolRequest,
 		return nil, nil, errors.New(client.ErrorString(err))
 	}
 	return jsonResult(usage), nil, nil
+}
+
+// filesListArgs are the arguments of ugreen_files_list.
+type filesListArgs struct {
+	Path string `json:"path" jsonschema:"Directory to list, e.g. /volume1/ugtest16"`
+}
+
+// filesList reports the children of a directory.
+func (u *ugreenServer) filesList(ctx context.Context, _ *mcp.CallToolRequest, args filesListArgs) (*mcp.CallToolResult, any, error) {
+	entries, err := files.List(ctx, u.c, args.Path)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"path": args.Path, "entries": entries}), nil, nil
+}
+
+// filesCreateArgs are the arguments of ugreen_files_create.
+type filesCreateArgs struct {
+	Path string `json:"path" jsonschema:"Full path of the new folder, e.g. /volume1/ugtest16/newdir"`
+}
+
+// filesCreate creates a folder.
+func (u *ugreenServer) filesCreate(ctx context.Context, _ *mcp.CallToolRequest, args filesCreateArgs) (*mcp.CallToolResult, any, error) {
+	entry, err := files.CreateFolder(ctx, u.c, args.Path)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(entry), nil, nil
+}
+
+// filesMoveArgs are the arguments of ugreen_files_move and
+// ugreen_files_copy.
+type filesMoveArgs struct {
+	Src []string `json:"src" jsonschema:"Source paths"`
+	Dst string   `json:"dst" jsonschema:"Destination directory"`
+}
+
+// runFilesMoveCopy runs a move or copy, waiting for the async task to
+// complete. The two tools share it — only the SDK call and the result
+// word differ.
+func (u *ugreenServer) runFilesMoveCopy(ctx context.Context, args filesMoveArgs, move bool, done string) (*mcp.CallToolResult, any, error) {
+	var task *client.Task
+	var err error
+	if move {
+		task, err = files.Move(ctx, u.c, args.Src, args.Dst)
+	} else {
+		task, err = files.Copy(ctx, u.c, args.Src, args.Dst)
+	}
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	if _, err := task.Wait(ctx); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{done: true, "src": args.Src, "dst": args.Dst}), nil, nil
+}
+
+// filesMove moves paths into a destination directory, waiting for the
+// async task to complete.
+func (u *ugreenServer) filesMove(ctx context.Context, _ *mcp.CallToolRequest, args filesMoveArgs) (*mcp.CallToolResult, any, error) {
+	return u.runFilesMoveCopy(ctx, args, true, "moved")
+}
+
+// filesCopy copies paths into a destination directory, waiting for the
+// async task to complete.
+func (u *ugreenServer) filesCopy(ctx context.Context, _ *mcp.CallToolRequest, args filesMoveArgs) (*mcp.CallToolResult, any, error) {
+	return u.runFilesMoveCopy(ctx, args, false, "copied")
+}
+
+// filesDeleteArgs are the arguments of ugreen_files_delete.
+type filesDeleteArgs struct {
+	Paths   []string `json:"paths" jsonschema:"Paths to delete"`
+	Forever bool     `json:"forever,omitempty" jsonschema:"Delete permanently instead of to the recycle bin"`
+}
+
+// filesDelete deletes paths.
+func (u *ugreenServer) filesDelete(ctx context.Context, _ *mcp.CallToolRequest, args filesDeleteArgs) (*mcp.CallToolResult, any, error) {
+	if err := files.Delete(ctx, u.c, args.Paths, args.Forever); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"deleted": true, "paths": args.Paths, "forever": args.Forever}), nil, nil
+}
+
+// filesRenameArgs are the arguments of ugreen_files_rename.
+type filesRenameArgs struct {
+	Path string `json:"path" jsonschema:"Path to rename"`
+	Name string `json:"name" jsonschema:"New name, not a path"`
+}
+
+// filesRename renames a path.
+func (u *ugreenServer) filesRename(ctx context.Context, _ *mcp.CallToolRequest, args filesRenameArgs) (*mcp.CallToolResult, any, error) {
+	entry, err := files.Rename(ctx, u.c, args.Path, args.Name)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(entry), nil, nil
+}
+
+// filesUploadArgs are the arguments of ugreen_files_upload.
+type filesUploadArgs struct {
+	Dir  string `json:"dir" jsonschema:"Destination directory, e.g. /volume1/ugtest16"`
+	Name string `json:"name" jsonschema:"File name"`
+	Data string `json:"data" jsonschema:"File contents (base64-encoded)"`
+	Mode string `json:"mode,omitempty" jsonschema:"Conflict mode: overwrite (default), skip, or keep"`
+}
+
+// filesUpload uploads a file. The contents arrive base64-encoded (MCP
+// arguments are JSON strings); the tool decodes them and sends the raw
+// bytes, as the web UI does.
+func (u *ugreenServer) filesUpload(ctx context.Context, _ *mcp.CallToolRequest, args filesUploadArgs) (*mcp.CallToolResult, any, error) {
+	mode, err := files.ParseUploadMode(args.Mode)
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err := base64.StdEncoding.DecodeString(args.Data)
+	if err != nil {
+		return nil, nil, fmt.Errorf("data is not base64: %w", err)
+	}
+	if err := files.Upload(ctx, u.c, args.Dir, args.Name, data, mode); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"uploaded": true, "dir": args.Dir, "name": args.Name, "size": len(data)}), nil, nil
+}
+
+// filesDownloadArgs are the arguments of ugreen_files_download.
+type filesDownloadArgs struct {
+	Path string `json:"path" jsonschema:"Path to download"`
+}
+
+// filesDownload downloads a file and returns its contents base64-encoded.
+func (u *ugreenServer) filesDownload(ctx context.Context, _ *mcp.CallToolRequest, args filesDownloadArgs) (*mcp.CallToolResult, any, error) {
+	data, err := files.Download(ctx, u.c, args.Path)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{
+		"path": args.Path,
+		"size": len(data),
+		"data": base64.StdEncoding.EncodeToString(data),
+	}), nil, nil
 }
 
 // textResult returns a tool result carrying a single text content block.
