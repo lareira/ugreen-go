@@ -46,7 +46,20 @@
 > and the file tools in `cmd/ugreen-mcp/server_test.go`; the env-flag-gated
 > integration tests live in `files/integration_test.go`. The files capture
 > also added two new error codes to the client's code table (1301 access
-> not allowed, 1321 source and destination are the same).
+> not allowed, 1321 source and destination are the same). The apps domain —
+> list, inspect, install, uninstall, start, stop, and service status —
+> landed with issue #19 and is covered by `apps/apps_test.go`,
+> `client/task_test.go` (the `NewTaskFunc` polling path),
+> `cmd/ugreen/apps_test.go`, and the app tools in
+> `cmd/ugreen-mcp/server_test.go`; the env-flag-gated integration tests
+> live in `apps/integration_test.go` (`UGREEN_TEST_APPS=1`). The apps
+> capture added error code 7026 "app workflow running" to the client's
+> code table. Live validation against UGOS Pro 1.17.0.0095 found three
+> wire details now pinned by tests and docs: `install` is an enum
+> (0/1/2, with 2 = installed + update available), the NAS filters the
+> catalog by `client-version` (a value that parses to 0 hides two Docker
+> apps, 38 vs 40), and start/stop are eventually consistent, so the
+> integration test polls `Status` for the state flip.
 
 ## Single test seam
 

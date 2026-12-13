@@ -24,17 +24,18 @@ import (
 // destination cannot be the same". The task-failed code (5000) is the
 // mock's contract, provisional until captured (ADR-0001).
 const (
-	CodeBadCredentials   = 1003
-	CodeTokenEmpty       = 1010
-	CodeAuthExpired      = 1024
-	CodeNotFound         = 404
-	CodeValidation       = 1005
-	CodePasswordDecrypt  = 1006
-	CodeBadPassword      = 1115
-	CodeAccessNotAllowed = 1301
-	CodeSamePath         = 1321
-	CodeOperationFailed  = 9999
-	CodeTaskFailed       = 5000
+	CodeBadCredentials     = 1003
+	CodeTokenEmpty         = 1010
+	CodeAuthExpired        = 1024
+	CodeNotFound           = 404
+	CodeValidation         = 1005
+	CodePasswordDecrypt    = 1006
+	CodeBadPassword        = 1115
+	CodeAccessNotAllowed   = 1301
+	CodeSamePath           = 1321
+	CodeOperationFailed    = 9999
+	CodeTaskFailed         = 5000
+	CodeAppWorkflowRunning = 7026
 )
 
 // ugosError is the UGOS API error: the envelope's code, msg, and optional
@@ -162,6 +163,8 @@ func CodeName(code int) string {
 		return "operation failed"
 	case CodeTaskFailed:
 		return "task failed"
+	case CodeAppWorkflowRunning:
+		return "app workflow running"
 	}
 	return ""
 }
