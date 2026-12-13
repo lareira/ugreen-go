@@ -41,7 +41,7 @@ jobs:
                   OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               with:
-                  model: opencode-go/deepseek-v4-flash
+                  model: opencode-go/deepseek-v4.1-flash
                   agent: code-reviewer
                   use_github_token: true
                   prompt: |
