@@ -151,8 +151,10 @@ other than the tested one, `ugreen system info` / `firmware` print a
 warning to stderr — the command still succeeds (issue #12). Volume
 creation and deletion preview their request with `--dry-run`; deletion
 is password-protected and defaults `--password` to the login password
-(issue #17). Domain commands (`ugreen user list`, …) land with their
-delivery slices.
+(issue #17). Update commands are read-modify-write: only the named fields
+change, and list fields support `--set-<field>` / `--add-<field>` /
+`--rm-<field>` (with `match=` selectors for object lists; issue #10).
+Domain commands (`ugreen user list`, …) land with their delivery slices.
 
 ### MCP server
 

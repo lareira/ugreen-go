@@ -183,7 +183,12 @@ The CLI's session-store tests (`cmd/ugreen/session_test.go`) are a third
 exception of the same kind: auth.json / session.json are pure file I/O
 (modes, missing/corrupt files) with no network involvement, so they are
 tested directly. The CLI's command tests (`cmd/ugreen/auth_test.go`,
-`cmd/ugreen/root_test.go`) go through the mock like everything else.
+`cmd/ugreen/root_test.go`) go through the mock like everything else. The
+list-edit helpers (`cmd/ugreen/update.go`) are pure logic with no network
+involvement, so `cmd/ugreen/update_test.go` exercises them directly
+(including the object-list `match=` selector); the overlay helpers and
+the CLI proof that update commands apply them read-modify-write run
+against the mock in `cmd/ugreen/syncbackup_test.go` (issue #10).
 
 `client/errors_test.go`'s `TestRetryableNetworkErrors` is a fourth, narrow
 exception: the mock cannot produce network-level failures (connection
@@ -210,7 +215,7 @@ against the mock.
 | `syncbackup` | general settings, warnings, connections (list/create, protocol validation), tasks (create/update/list/detail, read-modify-write update), task control (start/stop/delete), task name/path checks, storage pools, logs, Syncthing device settings, pagination, validation, error paths (issue #26) |
 | `logs` | query defaults, repeated module/level/operator filters, keyword and time range, pagination by `size`, null `log_list`, transfer log, users and modules, CSV/HTML export, error paths, format validation (issue #21) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #12, #17, #16, #19, #26, #21) |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21) |
 | `cmd/ugreen-mcp` | tool registration and invocation (auth + system + volumes + files + apps + syncbackup + logs), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #17, #16, #19, #26, #21) |
 
 ## Running unit tests

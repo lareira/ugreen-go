@@ -354,7 +354,8 @@ type updateTaskRequest struct {
 
 // UpdateTask updates a task (POST /v2/web/syncbackup/task/update). The
 // server requires the id, name, and both path lists, so the request is a
-// full replacement, not a partial patch.
+// full replacement, not a partial patch: an optional field left empty is
+// omitted from the body and therefore cleared.
 func UpdateTask(ctx context.Context, c *client.Client, taskID int, req TaskRequest) error {
 	if err := requireTaskID(taskID); err != nil {
 		return err

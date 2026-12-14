@@ -7,6 +7,7 @@ package main
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -403,6 +404,235 @@ func TestSyncBackupTasksUpdate(t *testing.T) {
 	}
 	if task["task_type"] != "sync" {
 		t.Errorf("task_type = %v, want sync preserved", task["task_type"])
+	}
+}
+
+// taskStrings reads a JSON-decoded string list from a mock task.
+func taskStrings(t *testing.T, task map[string]any, key string) []string {
+	t.Helper()
+	raw, ok := task[key].([]any)
+	if !ok {
+		t.Fatalf("%s = %v, want a list", key, task[key])
+	}
+	out := make([]string, len(raw))
+	for i, v := range raw {
+		s, ok := v.(string)
+		if !ok {
+			t.Fatalf("%s[%d] = %v, want a string", key, i, v)
+		}
+		out[i] = s
+	}
+	return out
+}
+
+// taskInts reads a JSON-decoded number list from a mock task.
+func taskInts(t *testing.T, task map[string]any, key string) []int {
+	t.Helper()
+	raw, ok := task[key].([]any)
+	if !ok {
+		t.Fatalf("%s = %v, want a list", key, task[key])
+	}
+	out := make([]int, len(raw))
+	for i, v := range raw {
+		f, ok := v.(float64)
+		if !ok {
+			t.Fatalf("%s[%d] = %v, want a number", key, i, v)
+		}
+		out[i] = int(f)
+	}
+	return out
+}
+
+func TestSyncBackupTasksUpdateListEdits(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	// --add-* / --rm-* edit the current path lists in place; unrelated
+	// fields stay untouched.
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1",
+		"--add-local-path", "/volume1/ugtest16/src2",
+		"--rm-local-path", "/volume1/ugtest16/src",
+		"--add-remote-path", "/volume1/ugtest16/dst2",
+		"--rm-remote-path", "/volume1/ugtest16/dst",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("tasks update exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "updated task 1") {
+		t.Errorf("stdout = %q, want the update confirmation", stdout)
+	}
+	task, _ := s.SyncBackupTask(1)
+	if got, want := taskStrings(t, task, "local_paths"), []string{"/volume1/ugtest16/src2"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("local_paths = %v, want %v", got, want)
+	}
+	if got, want := taskStrings(t, task, "remote_paths"), []string{"/volume1/ugtest16/dst2"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("remote_paths = %v, want %v", got, want)
+	}
+	if task["task_name"] != "tf-syncbackup-demo" {
+		t.Errorf("task name = %v, want it preserved", task["task_name"])
+	}
+	if task["connect_id"] != float64(1) {
+		t.Errorf("connect_id = %v, want the current connection preserved", task["connect_id"])
+	}
+}
+
+func TestSyncBackupTasksUpdateSetPaths(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	// --set-local-path replaces the whole local list; the remote list is
+	// preserved (read-modify-write per field).
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1",
+		"--set-local-path", "/volume1/new/src",
+		"--set-local-path", "/volume1/new/src2",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("tasks update exit code = %d, stderr = %q", code, stderr)
+	}
+	task, _ := s.SyncBackupTask(1)
+	if got, want := taskStrings(t, task, "local_paths"), []string{"/volume1/new/src", "/volume1/new/src2"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("local_paths = %v, want %v", got, want)
+	}
+	if got, want := taskStrings(t, task, "remote_paths"), []string{"/volume1/ugtest16/dst"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("remote_paths = %v, want the current value %v", got, want)
+	}
+}
+
+func TestSyncBackupTasksUpdateLegacyLocalPath(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	// --local-path remains the whole-list setter for the existing UX.
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1", "--local-path", "/volume1/new/src",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("tasks update exit code = %d, stderr = %q", code, stderr)
+	}
+	task, _ := s.SyncBackupTask(1)
+	if got, want := taskStrings(t, task, "local_paths"), []string{"/volume1/new/src"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("local_paths = %v, want %v", got, want)
+	}
+}
+
+func TestSyncBackupTasksUpdateConflictingSetters(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1",
+		"--local-path", "/volume1/new/src",
+		"--set-local-path", "/volume1/new/other",
+	}, syncBackupArgs(s)...)...)
+	if code == 0 {
+		t.Fatal("tasks update accepted --local-path and --set-local-path together")
+	}
+	if !strings.Contains(stderr, "use only one of") {
+		t.Errorf("stderr = %q, want the conflicting-setter error", stderr)
+	}
+}
+
+func TestSyncBackupTasksUpdateWeeks(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1",
+		"--set-week", "1", "--set-week", "3", "--add-week", "5", "--rm-week", "1",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("tasks update exit code = %d, stderr = %q", code, stderr)
+	}
+	task, _ := s.SyncBackupTask(1)
+	if got, want := taskInts(t, task, "week_list"), []int{3, 5}; !reflect.DeepEqual(got, want) {
+		t.Errorf("week_list = %v, want %v", got, want)
+	}
+}
+
+func TestSyncBackupTasksUpdateClearWeeks(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	if _, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1", "--set-week", "1", "--set-week", "2",
+	}, syncBackupArgs(s)...)...); code != 0 {
+		t.Fatalf("tasks update seed exit code = %d, stderr = %q", code, stderr)
+	}
+	// An empty --set-week clears the optional list. The update is a full
+	// replacement, so the empty list is omitted from the request (the
+	// documented way a full replacement clears an optional field).
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1", "--set-week", "", "--dry-run",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("tasks update --dry-run exit code = %d, stderr = %q", code, stderr)
+	}
+	if strings.Contains(stdout, `"week_list"`) {
+		t.Errorf("clear preview still sends week_list:\n%s", stdout)
+	}
+	if got := s.SyncBackupCount("web/syncbackup/task/update"); got != 1 {
+		t.Errorf("update count = %d, want 1 (the seed only, dry-run sends nothing)", got)
+	}
+
+	_, stderr, code = runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1", "--set-week", "",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("tasks update exit code = %d, stderr = %q", code, stderr)
+	}
+	task, _ := s.SyncBackupTask(1)
+	if v, ok := task["week_list"]; ok {
+		t.Errorf("week_list = %v, want the key dropped by the full-replacement clear", v)
+	}
+	if task["task_name"] != "tf-syncbackup-demo" {
+		t.Errorf("task name = %v, want it preserved", task["task_name"])
+	}
+}
+
+func TestSyncBackupTasksUpdateInvalidWeek(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1", "--add-week", "monday",
+	}, syncBackupArgs(s)...)...)
+	if code == 0 {
+		t.Fatal("tasks update --add-week monday succeeded, want an error")
+	}
+	if !strings.Contains(stderr, "invalid integer") {
+		t.Errorf("stderr = %q, want the invalid integer error", stderr)
+	}
+	if task, _ := s.SyncBackupTask(1); task["task_name"] != "tf-syncbackup-demo" {
+		t.Errorf("task was updated despite the invalid week: %v", task)
+	}
+}
+
+func TestSyncBackupTasksUpdateListEditsDryRun(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1",
+		"--add-local-path", "/volume1/ugtest16/src2",
+		"--set-week", "2",
+		"--dry-run",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("tasks update --dry-run exit code = %d, stderr = %q", code, stderr)
+	}
+	for _, want := range []string{
+		"POST /v2/web/syncbackup/task/update",
+		`"/volume1/ugtest16/src2"`,
+		"\"week_list\": [\n    2\n  ]",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout missing %q:\n%s", want, stdout)
+		}
+	}
+	if got := s.SyncBackupCount("web/syncbackup/task/update"); got != 0 {
+		t.Errorf("update count = %d, want 0 on dry-run", got)
 	}
 }
 

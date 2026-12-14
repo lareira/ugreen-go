@@ -325,7 +325,8 @@ func newSyncBackupTasksListCmd(a *app) *cobra.Command {
 }
 
 // taskRequestFlags are the flags shared by "tasks create" and "tasks
-// update".
+// update". The create command sets whole values; the update command also
+// registers incremental list edits for the fields that are lists.
 type taskRequestFlags struct {
 	name           string
 	protocol       string
@@ -335,6 +336,10 @@ type taskRequestFlags struct {
 	fileBackupType int
 	syncMode       string
 	executeNow     int
+
+	localPathEdits  listFlags
+	remotePathEdits listFlags
+	weekEdits       listFlags
 }
 
 func (f *taskRequestFlags) add(cmd *cobra.Command, required bool) {
@@ -351,7 +356,13 @@ func (f *taskRequestFlags) add(cmd *cobra.Command, required bool) {
 		_ = cmd.MarkFlagRequired("local-path")
 		_ = cmd.MarkFlagRequired("remote-path")
 		_ = cmd.MarkFlagRequired("connect-id")
+		return
 	}
+	// Update only: --local-path / --remote-path remain as the legacy whole-list
+	// setters; --set-local-path / --set-remote-path are the generic aliases.
+	f.localPathEdits.register(cmd, "local-path", "local path")
+	f.remotePathEdits.register(cmd, "remote-path", "remote path")
+	f.weekEdits.register(cmd, "week", "scheduled week day")
 }
 
 func (f *taskRequestFlags) request() syncbackup.TaskRequest {
@@ -459,29 +470,33 @@ func (a *app) currentTaskRequest(cmd *cobra.Command, c *client.Client, id int, f
 		return syncbackup.TaskRequest{}, fmt.Errorf("task %d not found", id)
 	}
 	req := syncbackup.TaskRequestFromTask(*current)
-	if cmd.Flags().Changed("name") {
-		req.TaskName = f.name
+	overlayString(cmd, "name", &req.TaskName, f.name)
+	overlayString(cmd, "protocol", &req.Protocol, f.protocol)
+	overlayInt(cmd, "connect-id", &req.ConnectID, f.connectID)
+	overlayInt(cmd, "file-backup-type", &req.FileBackupType, f.fileBackupType)
+	overlayString(cmd, "sync-mode", &req.SyncMode, f.syncMode)
+	overlayInt(cmd, "execute-now", &req.ExecuteNow, f.executeNow)
+
+	// Paths and weeks are lists: --local-path / --remote-path (and the
+	// generic --set-* aliases) replace the whole list, while --add-* /
+	// --rm-* edit the current entries.
+	if cmd.Flags().Changed("local-path") || f.localPathEdits.changed(cmd, "local-path") {
+		req.LocalPaths, err = f.localPathEdits.applyStrings(cmd, "local-path", "local-path", req.LocalPaths, f.localPaths)
+		if err != nil {
+			return syncbackup.TaskRequest{}, err
+		}
 	}
-	if cmd.Flags().Changed("protocol") {
-		req.Protocol = f.protocol
+	if cmd.Flags().Changed("remote-path") || f.remotePathEdits.changed(cmd, "remote-path") {
+		req.RemotePaths, err = f.remotePathEdits.applyStrings(cmd, "remote-path", "remote-path", req.RemotePaths, f.remotePaths)
+		if err != nil {
+			return syncbackup.TaskRequest{}, err
+		}
 	}
-	if cmd.Flags().Changed("local-path") {
-		req.LocalPaths = f.localPaths
-	}
-	if cmd.Flags().Changed("remote-path") {
-		req.RemotePaths = f.remotePaths
-	}
-	if cmd.Flags().Changed("connect-id") {
-		req.ConnectID = f.connectID
-	}
-	if cmd.Flags().Changed("file-backup-type") {
-		req.FileBackupType = f.fileBackupType
-	}
-	if cmd.Flags().Changed("sync-mode") {
-		req.SyncMode = f.syncMode
-	}
-	if cmd.Flags().Changed("execute-now") {
-		req.ExecuteNow = f.executeNow
+	if f.weekEdits.changed(cmd, "week") {
+		req.WeekList, err = f.weekEdits.applyInts(cmd, "week", req.WeekList)
+		if err != nil {
+			return syncbackup.TaskRequest{}, err
+		}
 	}
 	if err := req.Validate(); err != nil {
 		return syncbackup.TaskRequest{}, err
