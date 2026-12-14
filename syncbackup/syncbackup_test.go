@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/lareira/ugreen-go/client"
@@ -421,9 +422,12 @@ func TestCreateTaskRequiresConnection(t *testing.T) {
 		LocalPaths:  []string{"/volume1/ugtest16/src"},
 		RemotePaths: []string{"/volume1/ugtest16/dst"},
 	})
-	var ugosErr *client.Error
-	if !errors.As(err, &ugosErr) || ugosErr.Code != 1014 {
-		t.Fatalf("error = %v, want ugos error 1014", err)
+	var verr *validate.Error
+	if !errors.As(err, &verr) {
+		t.Fatalf("error = %v, want *validate.Error", err)
+	}
+	if got := s.SyncBackupCount("web/syncbackup/task/create"); got != 0 {
+		t.Errorf("create count = %d, want 0 (validated before send)", got)
 	}
 }
 
@@ -474,7 +478,7 @@ func TestUpdateTask(t *testing.T) {
 		t.Errorf("update body id = %v, want 1", body["id"])
 	}
 	if err := syncbackup.UpdateTask(context.Background(), c, 0, syncbackup.TaskRequest{
-		TaskName: "x", LocalPaths: []string{"/a"}, RemotePaths: []string{"/b"},
+		TaskName: "x", ConnectID: 1, LocalPaths: []string{"/a"}, RemotePaths: []string{"/b"},
 	}); err == nil {
 		t.Error("UpdateTask with id 0 accepted")
 	}
@@ -510,5 +514,47 @@ func TestCreateConnection(t *testing.T) {
 	}
 	if err := syncbackup.CreateConnection(context.Background(), c, "rsync", syncbackup.ConnectionRequest{}); err == nil {
 		t.Error("empty name accepted")
+	}
+}
+
+func TestCreateConnectionRejectsInvalidProtocol(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	for _, protocol := range []string{"rsync/../x", "rsync?x=1", "rsync#frag", "RSYNC"} {
+		err := syncbackup.CreateConnection(context.Background(), c, protocol, syncbackup.ConnectionRequest{Name: "x"})
+		var verr *validate.Error
+		if !errors.As(err, &verr) {
+			t.Errorf("protocol %q: error = %v, want *validate.Error", protocol, err)
+		}
+	}
+}
+
+func TestTaskRequestFromTask(t *testing.T) {
+	got := syncbackup.TaskRequestFromTask(syncbackup.Task{
+		ID:                  7,
+		Name:                "tf-task",
+		Protocol:            "rsync",
+		ConnectID:           3,
+		BackupLocalPaths:    []string{"/src"},
+		BackupRemotePaths:   []string{"/dst"},
+		FileBackupType:      2,
+		SyncMode:            "mirror",
+		StartBackupSchedule: true,
+		IntervalType:        1,
+		WeekList:            []int{1, 2},
+		StartBackupPolicy:   true,
+		SaveVersions:        5,
+		LimitSize:           1024,
+	})
+	want := syncbackup.TaskRequest{
+		TaskName: "tf-task", Protocol: "rsync", ConnectID: 3,
+		LocalPaths: []string{"/src"}, RemotePaths: []string{"/dst"},
+		FileBackupType: 2, SyncMode: "mirror", StartBackupSchedule: true,
+		IntervalType: 1, WeekList: []int{1, 2}, StartBackupPolicy: true,
+		SaveVersions: 5, LimitSize: 1024,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("TaskRequestFromTask = %+v, want %+v", got, want)
 	}
 }

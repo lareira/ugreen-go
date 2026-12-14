@@ -86,9 +86,9 @@ the older **v1** web API (`/v1/web/sync/...`).
 | `GetWarnings(ctx, c)` | GET `/v1/web/sync/warn/list` | Warnings + log level |
 | `ListConnections(ctx, c)` | GET `/v1/web/sync/connection/list` | Remote connections |
 | `ListTasks(ctx, c, opts...)` | GET `/v2/web/syncbackup/task/list` | Default page 1, size 100; `WithPage` / `WithSize` |
-| `CreateTask(ctx, c, req)` | POST `/v2/web/syncbackup/task/create` | Returns the new task id; requires a connection |
-| `UpdateTask(ctx, c, taskID, req)` | POST `/v2/web/syncbackup/task/update` | Full replacement |
-| `CreateConnection(ctx, c, protocol, req)` | POST `/v1/web/sync/<protocol>/connection/create` | Creates a remote connection |
+| `CreateTask(ctx, c, req)` | POST `/v2/web/syncbackup/task/create` | Returns the new task id; requires a connection id |
+| `UpdateTask(ctx, c, taskID, req)` | POST `/v2/web/syncbackup/task/update` | Full replacement; `TaskRequestFromTask` + overlays give read-modify-write |
+| `CreateConnection(ctx, c, protocol, req)` | POST `/v1/web/sync/<protocol>/connection/create` | Creates a remote connection; protocol is a validated lowercase segment |
 | `GetTaskDetail(ctx, c, taskID)` | GET `/v1/web/sync/task/detail` | Live progress |
 | `StartTask(ctx, c, taskID)` | POST `/v2/web/syncbackup/task/action/start` | Synchronous request |
 | `StopTask(ctx, c, taskID)` | POST `/v2/web/syncbackup/task/action/stop` | Synchronous request |
@@ -106,8 +106,9 @@ the older **v1** web API (`/v1/web/sync/...`).
 
 Functions validate their required fields with the `validate` package
 (issue #8) before any request: a task id must be positive, a task name
-must be non-empty, a path list must be non-empty with no blank paths, and
-a connection needs a protocol and a name.
+must be non-empty, a path list must be non-empty with no blank paths, a
+task needs a positive connection id, and a connection needs a valid
+lowercase protocol segment and a name.
 
 ## Request bodies
 
@@ -115,12 +116,15 @@ a connection needs a protocol and a name.
   remote_paths, connect_id, protocol, file_backup_type, sync_mode, …}`;
   the name and both path lists are required, and a configured connection
   is needed (without one the NAS answers 1014 "Connection error. Please
-  recreate the connection"). Answers `{task_id}`.
+  recreate the connection"). Answers `{task_id}`. The SDK validates the
+  connection id before sending.
 - `POST /v2/web/syncbackup/task/update` — the same fields plus `id`; a
   full replacement, not a partial patch.
 - `POST /v1/web/sync/<protocol>/connection/create` — `{connect_name,
   protocol, ip, remote_user, remote_password, port, …}`; the protocol
-  also selects the endpoint segment.
+  also selects the endpoint segment, which must be lowercase letters,
+  digits, hyphens, or underscores (path separators and reserved
+  characters are rejected).
 - `POST /v2/web/syncbackup/task/action/start` / `.../stop` —
   `{id: <taskID>}`.
 - `DELETE /v2/web/syncbackup/task/delete` — `id` as a query parameter.
@@ -136,10 +140,10 @@ a connection needs a protocol and a name.
 Backup-version management
 (`/v2/web/syncbackup/task/backup/version/list` and `.../delete`) and the
 v1 task policy list (`/v1/web/sync/task/policy/list`, which answers 9999
-"record not found" on the test NAS) are listed in the inventory for a
-later slice. Task creation requires a configured connection; the test NAS
-has none, so create/update are covered by the mock-based unit tests and
-documented as needing a connection.
+"record not found" on the test NAS) are tracked in follow-up #67. Task
+creation requires a configured connection; the test NAS has none, so
+create/update are covered by the mock-based unit tests and documented as
+needing a connection.
 
 ## CLI
 
@@ -165,9 +169,12 @@ ugreen syncbackup device
 ugreen syncbackup api-key
 ```
 
-`connections create`, `tasks create`, `tasks update`, `tasks start`,
-`tasks stop`, and `tasks delete` accept `--dry-run`, which previews the
-request body; the read-only commands reject it.
+`tasks update` reads the current task and overlays only the flags you
+pass (read-modify-write), so unexposed fields are preserved under the
+full-replacement API. `connections create`, `tasks create`, `tasks
+update`, `tasks start`, `tasks stop`, and `tasks delete` accept
+`--dry-run`, which previews the request body; the read-only commands
+reject it.
 
 ## MCP tools
 

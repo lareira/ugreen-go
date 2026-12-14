@@ -379,11 +379,11 @@ func TestSyncBackupTasksUpdate(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)
 
+	// Only --name is passed: the command reads the current task and
+	// overlays the flag, preserving the unexposed fields (read-modify-write
+	// under the full-replacement API).
 	stdout, stderr, code := runCLI(t, dir, append([]string{
-		"syncbackup", "tasks", "update", "1",
-		"--name", "tf-renamed",
-		"--local-path", "/volume1/ugtest16/src",
-		"--remote-path", "/volume1/ugtest16/dst",
+		"syncbackup", "tasks", "update", "1", "--name", "tf-renamed",
 	}, syncBackupArgs(s)...)...)
 	if code != 0 {
 		t.Fatalf("tasks update exit code = %d, stderr = %q", code, stderr)
@@ -391,8 +391,15 @@ func TestSyncBackupTasksUpdate(t *testing.T) {
 	if !strings.Contains(stdout, "updated task 1") {
 		t.Errorf("stdout = %q, want the update confirmation", stdout)
 	}
-	if task, _ := s.SyncBackupTask(1); task["task_name"] != "tf-renamed" {
+	task, _ := s.SyncBackupTask(1)
+	if task["task_name"] != "tf-renamed" {
 		t.Errorf("task name = %v, want tf-renamed", task["task_name"])
+	}
+	if paths, _ := task["local_paths"].([]any); len(paths) != 1 || paths[0] != "/volume1/ugtest16/src" {
+		t.Errorf("local_paths = %v, want the current paths preserved", task["local_paths"])
+	}
+	if task["connect_id"] != float64(1) && task["connect_id"] != 1 {
+		t.Errorf("connect_id = %v, want the current connection preserved", task["connect_id"])
 	}
 }
 

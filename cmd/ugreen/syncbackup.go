@@ -203,7 +203,11 @@ func (r syncBackupTasksResult) String() string {
 	}
 	var b strings.Builder
 	for _, t := range r.Tasks {
-		fmt.Fprintf(&b, "%d\t%s\t%s\tstatus=%d\t%d%%\n", t.ID, t.Name, t.TaskType, t.Status, t.Progress)
+		id := t.ID
+		if id == 0 {
+			id = t.TaskID
+		}
+		fmt.Fprintf(&b, "%d\t%s\t%s\tstatus=%d\t%d%%\n", id, t.Name, t.TaskType, t.Status, t.Progress)
 	}
 	return strings.TrimSuffix(b.String(), "\n")
 }
@@ -324,7 +328,7 @@ type taskRequestFlags struct {
 	executeNow     int
 }
 
-func (f *taskRequestFlags) add(cmd *cobra.Command) {
+func (f *taskRequestFlags) add(cmd *cobra.Command, required bool) {
 	cmd.Flags().StringVar(&f.name, "name", "", "task name (required)")
 	cmd.Flags().StringVar(&f.protocol, "protocol", "", "connection protocol, e.g. rsync or nas")
 	cmd.Flags().StringArrayVar(&f.localPaths, "local-path", nil, "local path (repeatable, required)")
@@ -333,9 +337,12 @@ func (f *taskRequestFlags) add(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&f.fileBackupType, "file-backup-type", 0, "file backup type (1 incremental, 2 mirror, 3 multiversion)")
 	cmd.Flags().StringVar(&f.syncMode, "sync-mode", "", "sync mode: increment, mirror, or version")
 	cmd.Flags().IntVar(&f.executeNow, "execute-now", 0, "run immediately (1) or not (0)")
-	_ = cmd.MarkFlagRequired("name")
-	_ = cmd.MarkFlagRequired("local-path")
-	_ = cmd.MarkFlagRequired("remote-path")
+	if required {
+		_ = cmd.MarkFlagRequired("name")
+		_ = cmd.MarkFlagRequired("local-path")
+		_ = cmd.MarkFlagRequired("remote-path")
+		_ = cmd.MarkFlagRequired("connect-id")
+	}
 }
 
 func (f *taskRequestFlags) request() syncbackup.TaskRequest {
@@ -386,7 +393,7 @@ it.`,
 			return a.printResult(syncBackupTaskCreateResult{TaskID: id})
 		},
 	}
-	f.add(cmd)
+	f.add(cmd, true)
 	return cmd
 }
 
@@ -396,15 +403,24 @@ func newSyncBackupTasksUpdateCmd(a *app) *cobra.Command {
 		Use:   "update <taskID>",
 		Short: "Update a sync or backup task",
 		Long: `Updates a task (POST /v2/web/syncbackup/task/update). The
-server requires the full task: name and both path lists. With --dry-run
-the request is previewed without sending it.`,
+API is a full replacement, so the command reads the current task and
+overlays only the flags you pass (read-modify-write); unexposed fields
+are preserved. With --dry-run the request is previewed without sending
+the update.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := parseTaskID(args[0])
 			if err != nil {
 				return err
 			}
-			req := f.request()
+			c, _, err := a.clientWithSession()
+			if err != nil {
+				return err
+			}
+			req, err := a.currentTaskRequest(cmd, c, id, f)
+			if err != nil {
+				return err
+			}
 			if a.dryRun {
 				preview := struct {
 					ID int `json:"id"`
@@ -412,18 +428,63 @@ the request is previewed without sending it.`,
 				}{ID: id, TaskRequest: req}
 				return a.previewRequest(http.MethodPost, "/v2/web/syncbackup/task/update", preview)
 			}
-			c, _, err := a.clientWithSession()
-			if err != nil {
-				return err
-			}
 			if err := syncbackup.UpdateTask(cmd.Context(), c, id, req); err != nil {
 				return err
 			}
 			return a.printResult(syncBackupTaskActionResult{TaskID: id, Action: "updated"})
 		},
 	}
-	f.add(cmd)
+	f.add(cmd, false)
 	return cmd
+}
+
+// currentTaskRequest reads the task and overlays only the flags the user
+// passed, so a full-replacement update does not clobber unexposed fields.
+func (a *app) currentTaskRequest(cmd *cobra.Command, c *client.Client, id int, f *taskRequestFlags) (syncbackup.TaskRequest, error) {
+	page, err := syncbackup.ListTasks(cmd.Context(), c, syncbackup.WithPage(1), syncbackup.WithSize(1000))
+	if err != nil {
+		return syncbackup.TaskRequest{}, err
+	}
+	var current *syncbackup.Task
+	for i := range page.List {
+		t := &page.List[i]
+		if t.ID == id || t.TaskID == id {
+			current = t
+			break
+		}
+	}
+	if current == nil {
+		return syncbackup.TaskRequest{}, fmt.Errorf("task %d not found", id)
+	}
+	req := syncbackup.TaskRequestFromTask(*current)
+	if cmd.Flags().Changed("name") {
+		req.TaskName = f.name
+	}
+	if cmd.Flags().Changed("protocol") {
+		req.Protocol = f.protocol
+	}
+	if cmd.Flags().Changed("local-path") {
+		req.LocalPaths = f.localPaths
+	}
+	if cmd.Flags().Changed("remote-path") {
+		req.RemotePaths = f.remotePaths
+	}
+	if cmd.Flags().Changed("connect-id") {
+		req.ConnectID = f.connectID
+	}
+	if cmd.Flags().Changed("file-backup-type") {
+		req.FileBackupType = f.fileBackupType
+	}
+	if cmd.Flags().Changed("sync-mode") {
+		req.SyncMode = f.syncMode
+	}
+	if cmd.Flags().Changed("execute-now") {
+		req.ExecuteNow = f.executeNow
+	}
+	if err := req.Validate(); err != nil {
+		return syncbackup.TaskRequest{}, err
+	}
+	return req, nil
 }
 
 func newSyncBackupTasksGetCmd(a *app) *cobra.Command {

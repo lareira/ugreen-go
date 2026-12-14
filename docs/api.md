@@ -344,7 +344,9 @@ transfer_log_reserved_time, uid, user, version_enable}`.
 
 `POST /v1/web/sync/<protocol>/connection/create` creates a remote
 connection; `protocol` selects the endpoint segment (`rsync`, `nas`,
-`syncthing`, `webdav`, …). The body carries `connect_name` plus the
+`syncthing`, `webdav`, …) and must be a lowercase letters/digits/hyphen/
+underscore segment (the SDK rejects path separators and reserved
+characters). The body carries `connect_name` plus the
 protocol-specific fields (`ip`, `remote_user`, `remote_password`, `port`,
 `note`, speed limits, …). The connection appears in the list afterwards.
 
@@ -357,7 +359,8 @@ connection carries `connect_id`, `connect_uuid`, `connect_name`,
 `POST /v2/web/syncbackup/task/create` takes `{task_name, local_paths,
 remote_paths, connect_id, protocol, …}`; the server requires the name and
 both path lists, and task creation additionally needs a configured
-connection (`connect_id` — without one the NAS answers 1014 "Connection
+connection (`connect_id` — the SDK requires it to be positive; without
+one the NAS answers 1014 "Connection
 error. Please recreate the connection"). `POST
 /v2/web/syncbackup/task/update` takes the same fields plus `id`; it is a
 full replacement, not a partial patch. Both answer `{task_id}` (create)

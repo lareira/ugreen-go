@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/lareira/ugreen-go/client"
 	"github.com/lareira/ugreen-go/syncbackup"
@@ -181,9 +182,51 @@ func (u *ugreenServer) syncbackupTasksCreate(ctx context.Context, _ *mcp.CallToo
 	return jsonResult(map[string]any{"created": true, "taskId": id}), nil, nil
 }
 
-// syncbackupTasksUpdate updates a task.
+// syncbackupTasksUpdate updates a task. The API is a full replacement, so
+// the handler reads the current task and overlays the provided fields,
+// preserving the ones the caller did not set (read-modify-write).
 func (u *ugreenServer) syncbackupTasksUpdate(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupTaskWriteArgs) (*mcp.CallToolResult, any, error) {
-	if err := syncbackup.UpdateTask(ctx, u.c, args.TaskID, args.request()); err != nil {
+	page, err := syncbackup.ListTasks(ctx, u.c, syncbackup.WithPage(1), syncbackup.WithSize(1000))
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	var current *syncbackup.Task
+	for i := range page.List {
+		t := &page.List[i]
+		if t.ID == args.TaskID || t.TaskID == args.TaskID {
+			current = t
+			break
+		}
+	}
+	if current == nil {
+		return nil, nil, fmt.Errorf("syncbackup: task %d not found", args.TaskID)
+	}
+	req := syncbackup.TaskRequestFromTask(*current)
+	if args.Name != "" {
+		req.TaskName = args.Name
+	}
+	if args.Protocol != "" {
+		req.Protocol = args.Protocol
+	}
+	if len(args.LocalPaths) > 0 {
+		req.LocalPaths = args.LocalPaths
+	}
+	if len(args.RemotePaths) > 0 {
+		req.RemotePaths = args.RemotePaths
+	}
+	if args.ConnectID > 0 {
+		req.ConnectID = args.ConnectID
+	}
+	if args.FileBackupType != 0 {
+		req.FileBackupType = args.FileBackupType
+	}
+	if args.SyncMode != "" {
+		req.SyncMode = args.SyncMode
+	}
+	if args.ExecuteNow != 0 {
+		req.ExecuteNow = args.ExecuteNow
+	}
+	if err := syncbackup.UpdateTask(ctx, u.c, args.TaskID, req); err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
 	}
 	return jsonResult(map[string]any{"updated": true, "taskId": args.TaskID}), nil, nil

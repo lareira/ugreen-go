@@ -162,7 +162,7 @@ The server logs in at startup — fail fast on bad credentials — and the
 client re-authenticates automatically when the session expires. When the
 NAS runs a UGOS version other than the tested one, the server logs a
 warning at startup (issue #12). The current tools are the auth, system,
-volumes, files, apps, and Sync & Backup domains (S1/S6/S7/S11):
+volumes, files, and Sync & Backup domains (S1/S6/S11):
 
 - `ugreen_auth_login` / `ugreen_auth_logout` — manage the NAS session
 - `ugreen_auth_status` — is the session logged in?
@@ -181,10 +181,6 @@ volumes, files, apps, and Sync & Backup domains (S1/S6/S7/S11):
 - `ugreen_files_rename` — rename a file or folder
 - `ugreen_files_upload` — upload a file (base64 contents)
 - `ugreen_files_download` — download a file (base64 contents)
-- `ugreen_apps_list` — list App Center apps
-- `ugreen_apps_install` / `ugreen_apps_uninstall` — install/uninstall an app (waits for the workflow)
-- `ugreen_apps_start` / `ugreen_apps_stop` — start/stop an app
-- `ugreen_apps_status` — live app service state
 - `ugreen_syncbackup_status` — Sync & Backup settings and warnings
 - `ugreen_syncbackup_tasks_list` / `ugreen_syncbackup_tasks_get` — sync/backup tasks and live progress
 - `ugreen_syncbackup_tasks_create` / `ugreen_syncbackup_tasks_update` — create/update a task

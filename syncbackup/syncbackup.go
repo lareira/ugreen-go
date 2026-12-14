@@ -230,11 +230,15 @@ type TaskRequest struct {
 	InsertExtBackup     bool     `json:"insert_ext_backup,omitempty"`
 }
 
-// validate checks the fields the server requires: a non-empty name and
-// non-empty local and remote path lists with no blank paths.
-func (r TaskRequest) validate() error {
+// Validate checks the fields the server requires: a non-empty name, a
+// connection id, and non-empty local and remote path lists with no blank
+// paths.
+func (r TaskRequest) Validate() error {
 	var v validate.Validator
 	v.Required("name", r.TaskName)
+	if r.ConnectID <= 0 {
+		v.Required("connectID", "")
+	}
 	if len(r.LocalPaths) == 0 {
 		v.Required("localPaths", "")
 	}
@@ -250,12 +254,46 @@ func (r TaskRequest) validate() error {
 	return v.Err()
 }
 
+// TaskRequestFromTask builds a TaskRequest from a listed Task, so an
+// update can start from the current values and overlay only the changed
+// fields (the API is a full replacement, not a patch).
+func TaskRequestFromTask(t Task) TaskRequest {
+	local := t.LocalPaths
+	if len(local) == 0 {
+		local = t.BackupLocalPaths
+	}
+	remote := t.RemotePaths
+	if len(remote) == 0 {
+		remote = t.BackupRemotePaths
+	}
+	return TaskRequest{
+		TaskName:            t.Name,
+		Protocol:            t.Protocol,
+		BackupDest:          t.BackupDest,
+		SyncDest:            t.SyncDest,
+		ConnectID:           t.ConnectID,
+		LocalPaths:          local,
+		RemotePaths:         remote,
+		FileBackupType:      t.FileBackupType,
+		SyncMode:            t.SyncMode,
+		StartBackupSchedule: t.StartBackupSchedule,
+		IntervalType:        t.IntervalType,
+		IntervalUnit:        t.IntervalUnit,
+		WeekList:            t.WeekList,
+		Hour:                t.Hour,
+		Minute:              t.Minute,
+		StartBackupPolicy:   t.StartBackupPolicy,
+		SaveVersions:        t.SaveVersions,
+		LimitSize:           t.LimitSize,
+	}
+}
+
 // CreateTask creates a sync or backup task (POST
 // /v2/web/syncbackup/task/create) and returns its id. The request must
 // carry a connection id for the NAS to accept it; without one the server
 // answers 1014 "Connection error. Please recreate the connection".
 func CreateTask(ctx context.Context, c *client.Client, req TaskRequest) (int, error) {
-	if err := req.validate(); err != nil {
+	if err := req.Validate(); err != nil {
 		return 0, err
 	}
 	var out struct {
@@ -281,7 +319,7 @@ func UpdateTask(ctx context.Context, c *client.Client, taskID int, req TaskReque
 	if err := requireTaskID(taskID); err != nil {
 		return err
 	}
-	if err := req.validate(); err != nil {
+	if err := req.Validate(); err != nil {
 		return err
 	}
 	return c.Post(ctx, "/v2/web/syncbackup/task/update", updateTaskRequest{ID: taskID, TaskRequest: req}, nil)
@@ -313,11 +351,32 @@ func CreateConnection(ctx context.Context, c *client.Client, protocol string, re
 	if err := v.Err(); err != nil {
 		return err
 	}
+	if !validProtocolSegment(protocol) {
+		return &validate.Error{Fields: []validate.FieldError{{
+			Field: "protocol", Msg: "must be a lowercase protocol name",
+		}}}
+	}
 	if req.Protocol == "" {
 		req.Protocol = protocol
 	}
-	path := "/v1/web/sync/" + protocol + "/connection/create"
+	path := "/v1/web/sync/" + url.PathEscape(protocol) + "/connection/create"
 	return c.Post(ctx, path, req, nil)
+}
+
+// validProtocolSegment reports whether p is safe as one URL path segment:
+// lowercase letters, digits, hyphen, and underscore only. It rejects
+// path separators and reserved characters that could change the request
+// target.
+func validProtocolSegment(p string) bool {
+	if p == "" {
+		return false
+	}
+	for _, r := range p {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' && r != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // /v1/web/sync/task/detail captured from UGOS Pro 1.17.0.0095.

@@ -748,14 +748,22 @@ func (s *Server) handleSyncBackupTaskUpdate(w http.ResponseWriter, r *http.Reque
 	}
 	s.mu.Lock()
 	found := false
-	for _, t := range s.syncbackupTasks {
+	for i, t := range s.syncbackupTasks {
 		if taskID(t) != id {
 			continue
 		}
+		// The API is a full replacement: start from the request, not the
+		// stored task, so omitted fields are dropped rather than kept.
+		replacement := make(map[string]any, len(req)+2)
 		for k, v := range req {
-			if k != "id" && k != "task_id" {
-				t[k] = v
-			}
+			replacement[k] = v
+		}
+		replacement["id"] = id
+		replacement["task_id"] = id
+		s.syncbackupTasks[i] = replacement
+		if d, ok := s.syncbackupDetails[id]; ok {
+			name, _ := replacement["task_name"].(string)
+			d["task_name"] = name
 		}
 		found = true
 		break
