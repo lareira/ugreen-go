@@ -11,11 +11,12 @@ import (
 // UGOS protocol error codes (docs/api.md). Match *Error.Code against these
 // to branch on specific failures (e.g. re-auth on CodeAuthExpired).
 //
-// 404, 1005, 1006, 1115, 9999, 1301, and 1321 are captured from the real
-// NAS (UGOS Pro 1.17.0.0095): unknown routes answer with a bare HTTP 404
+// 404, 1005, 1006, 1007, 1115, 9999, 1301, and 1321 are captured from the
+// real NAS (UGOS Pro 1.17.0.0095): unknown routes answer with a bare HTTP 404
 // and an empty body (no envelope), malformed requests answer 1005
 // "Parameter error!", a password sealed with the wrong key answers 1006
-// "Password decryption failed!", password-protected operations (e.g.
+// "Password decryption failed!", a taken username answers 1007
+// "Username already exists", password-protected operations (e.g.
 // volume deletion) answer 1115 when the submitted password is wrong, an
 // operation already in progress (e.g. a volume already being deleted)
 // answers 9999 "Operation failed", a download token issued for the wrong
@@ -29,6 +30,7 @@ const (
 	CodeAuthExpired        = 1024
 	CodeNotFound           = 404
 	CodeValidation         = 1005
+	CodeUsernameExists     = 1007
 	CodePasswordDecrypt    = 1006
 	CodeBadPassword        = 1115
 	CodeAccessNotAllowed   = 1301
@@ -165,6 +167,8 @@ func CodeName(code int) string {
 		return "task failed"
 	case CodeAppWorkflowRunning:
 		return "app workflow running"
+	case CodeUsernameExists:
+		return "username already exists"
 	}
 	return ""
 }

@@ -470,12 +470,12 @@ func (a *app) currentTaskRequest(cmd *cobra.Command, c *client.Client, id int, f
 		return syncbackup.TaskRequest{}, fmt.Errorf("task %d not found", id)
 	}
 	req := syncbackup.TaskRequestFromTask(*current)
-	overlayString(cmd, "name", &req.TaskName, f.name)
-	overlayString(cmd, "protocol", &req.Protocol, f.protocol)
-	overlayInt(cmd, "connect-id", &req.ConnectID, f.connectID)
-	overlayInt(cmd, "file-backup-type", &req.FileBackupType, f.fileBackupType)
-	overlayString(cmd, "sync-mode", &req.SyncMode, f.syncMode)
-	overlayInt(cmd, "execute-now", &req.ExecuteNow, f.executeNow)
+	overlayFlag(cmd, "name", &req.TaskName, f.name)
+	overlayFlag(cmd, "protocol", &req.Protocol, f.protocol)
+	overlayFlag(cmd, "connect-id", &req.ConnectID, f.connectID)
+	overlayFlag(cmd, "file-backup-type", &req.FileBackupType, f.fileBackupType)
+	overlayFlag(cmd, "sync-mode", &req.SyncMode, f.syncMode)
+	overlayFlag(cmd, "execute-now", &req.ExecuteNow, f.executeNow)
 
 	// Paths and weeks are lists: --local-path / --remote-path (and the
 	// generic --set-* aliases) replace the whole list, while --add-* /
