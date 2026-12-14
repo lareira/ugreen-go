@@ -59,7 +59,13 @@
 > (0/1/2, with 2 = installed + update available), the NAS filters the
 > catalog by `client-version` (a value that parses to 0 hides two Docker
 > apps, 38 vs 40), and start/stop are eventually consistent, so the
-> integration test polls `Status` for the state flip.
+> integration test polls `Status` for the state flip. The Sync & Backup
+> domain — settings, warnings, connections, tasks, task control, task
+> name/path checks, storage pools, logs, and Syncthing device settings —
+> landed with issue #26 and is covered by `syncbackup/syncbackup_test.go`,
+> `cmd/ugreen/syncbackup_test.go`, and
+> `cmd/ugreen-mcp/syncbackup_test.go`; the read-only build-tagged
+> integration tests live in `syncbackup/integration_test.go`.
 
 ## Single test seam
 
@@ -105,6 +111,24 @@ built-in test endpoints are:
 | POST | `/v1/storage/volume/createWithPool` | create a volume (auth required) |
 | POST | `/v1/storage/volume/delete` | delete a volume, password-protected (auth required) |
 | GET | `/v1/storage/volume/spaceUsage` | volume space usage (auth required) |
+| GET | `/v1/web/sync/general/get` | Sync & Backup global settings (auth required) |
+| GET | `/v1/web/sync/warn/list` | Sync & Backup warnings + log level (auth required) |
+| GET | `/v1/web/sync/connection/list` | remote sync/backup connections (auth required) |
+| GET | `/v2/web/syncbackup/task/list` | sync/backup tasks, paginated (auth required) |
+| GET | `/v1/web/sync/task/detail` | one task's live progress (auth required) |
+| POST | `/v2/web/syncbackup/task/action/start` | start a task (auth required) |
+| POST | `/v2/web/syncbackup/task/action/stop` | stop a task (auth required) |
+| DELETE | `/v2/web/syncbackup/task/delete` | delete a task (auth required) |
+| GET | `/v1/web/sync/taskname/check` | task-name duplicate check (auth required) |
+| POST | `/v2/web/syncbackup/task/path/check` | NAS path readability check (auth required) |
+| GET | `/v2/web/syncbackup/depend/storage/pool` | storage pools available as backup targets (auth required) |
+| GET | `/v1/web/sync/log/task/summary` | transfer log summary (auth required) |
+| GET | `/v1/web/sync/log/task/list` | task log-filter entries (auth required) |
+| GET | `/v1/web/sync/log/transfer/search` | transfer log (auth required) |
+| GET | `/v1/web/sync/log/operation/search` | operation log (auth required) |
+| GET | `/v1/web/sync/syncthing/device/sn` | Syncthing device serial number (auth required) |
+| GET | `/v1/sync/syncthing/apiKey` | Syncthing API key (auth required) |
+| GET | `/v1/web/sync/syncthing/connection/config` | Syncthing relay configuration (auth required) |
 | POST | `/v2/filemgr/getDirFileListV2` | list a directory's children (auth required) |
 | POST | `/v2/filemgr/createFolder` | create a folder (auth required) |
 | POST | `/v2/filemgr/cpOrMvPath` | move/copy paths — creates an async task (auth required) |
@@ -219,6 +243,15 @@ folder, upload, list, download (round-tripping the bytes), move (async,
 waited), copy (async, waited), rename, and delete. Cleanup is registered
 immediately after creation and deletes the test folder, so a failed or
 interrupted run cannot leave test data behind.
+
+The Sync & Backup domain's integration tests
+(`syncbackup/integration_test.go`, issue #26) are gated by the
+integration build tag and are read-only: they read the app's settings,
+warnings, connections, tasks (and the first task's detail), storage
+pools, logs, and Syncthing device settings, and check a fresh task name
+is free. Task control (start/stop/delete) is not exercised against the
+real NAS because it mutates a real backup schedule; it is covered by the
+mock-based unit tests.
 
 ### Integration hygiene
 

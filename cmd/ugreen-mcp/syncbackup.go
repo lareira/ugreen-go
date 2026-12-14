@@ -1,0 +1,255 @@
+package main
+
+// Sync & Backup MCP tools (issue #26): settings, connections, tasks, task
+// control, logs, storage pools, and Syncthing device settings. The tools
+// are named ugreen_syncbackup_<action> and mirror the CLI.
+
+import (
+	"context"
+	"errors"
+
+	"github.com/lareira/ugreen-go/client"
+	"github.com/lareira/ugreen-go/syncbackup"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// addSyncBackupTools registers the Sync & Backup tools on s.
+func addSyncBackupTools(s *mcp.Server, u *ugreenServer) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_status",
+		Description: "Report the Sync & Backup app's global settings and home-status warnings.",
+	}, u.syncbackupStatus)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_connections_list",
+		Description: "List the configured remote sync/backup connections.",
+	}, u.syncbackupConnectionsList)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_tasks_list",
+		Description: "List the sync and backup tasks, one page at a time.",
+	}, u.syncbackupTasksList)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_tasks_get",
+		Description: "Report one task's live progress.",
+	}, u.syncbackupTasksGet)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_tasks_start",
+		Description: "Start a task.",
+	}, u.syncbackupTasksStart)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_tasks_stop",
+		Description: "Stop a running task.",
+	}, u.syncbackupTasksStop)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_tasks_delete",
+		Description: "Delete a task.",
+	}, u.syncbackupTasksDelete)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_tasks_check_name",
+		Description: "Report whether a task name is already taken.",
+	}, u.syncbackupTasksCheckName)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_tasks_check_paths",
+		Description: "Check that NAS paths are readable for a task.",
+	}, u.syncbackupTasksCheckPaths)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_logs_summary",
+		Description: "Report the Transfer log summary counters.",
+	}, u.syncbackupLogsSummary)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_logs_tasks",
+		Description: "List the task entries used by the log filters.",
+	}, u.syncbackupLogsTasks)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_logs_transfers",
+		Description: "List the Transfer log.",
+	}, u.syncbackupLogsTransfers)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_logs_operations",
+		Description: "List the Operation log.",
+	}, u.syncbackupLogsOperations)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_pools",
+		Description: "List the storage pools available as backup targets.",
+	}, u.syncbackupPools)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_device",
+		Description: "Report the Syncthing device settings: serial number and relay configuration.",
+	}, u.syncbackupDevice)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_api_key",
+		Description: "Report the Syncthing API key.",
+	}, u.syncbackupAPIKey)
+}
+
+// syncbackupStatus reports the app's settings and warnings.
+func (u *ugreenServer) syncbackupStatus(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	general, err := syncbackup.GetGeneral(ctx, u.c)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	warnings, err := syncbackup.GetWarnings(ctx, u.c)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"general": general, "warnings": warnings}), nil, nil
+}
+
+// syncbackupConnectionsList lists the remote connections.
+func (u *ugreenServer) syncbackupConnectionsList(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	conns, err := syncbackup.ListConnections(ctx, u.c)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"result": conns}), nil, nil
+}
+
+// syncbackupPageArgs are the page/size arguments shared by the paginated
+// Sync & Backup tools.
+type syncbackupPageArgs struct {
+	Page int `json:"page,omitempty" jsonschema:"Page number (default 1)"`
+	Size int `json:"size,omitempty" jsonschema:"Page size (default 100)"`
+}
+
+// syncbackupTasksList lists a page of tasks.
+func (u *ugreenServer) syncbackupTasksList(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupPageArgs) (*mcp.CallToolResult, any, error) {
+	page, err := syncbackup.ListTasks(ctx, u.c, syncbackup.WithPage(args.Page), syncbackup.WithSize(args.Size))
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(page), nil, nil
+}
+
+// syncbackupTaskArgs are the arguments of the single-task tools.
+type syncbackupTaskArgs struct {
+	TaskID int `json:"taskId" jsonschema:"Task id"`
+}
+
+// syncbackupTasksGet reports one task's live progress.
+func (u *ugreenServer) syncbackupTasksGet(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupTaskArgs) (*mcp.CallToolResult, any, error) {
+	detail, err := syncbackup.GetTaskDetail(ctx, u.c, args.TaskID)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"task": detail}), nil, nil
+}
+
+// syncbackupTasksStart starts a task.
+func (u *ugreenServer) syncbackupTasksStart(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupTaskArgs) (*mcp.CallToolResult, any, error) {
+	if err := syncbackup.StartTask(ctx, u.c, args.TaskID); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"started": true, "taskId": args.TaskID}), nil, nil
+}
+
+// syncbackupTasksStop stops a task.
+func (u *ugreenServer) syncbackupTasksStop(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupTaskArgs) (*mcp.CallToolResult, any, error) {
+	if err := syncbackup.StopTask(ctx, u.c, args.TaskID); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"stopped": true, "taskId": args.TaskID}), nil, nil
+}
+
+// syncbackupTasksDelete deletes a task.
+func (u *ugreenServer) syncbackupTasksDelete(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupTaskArgs) (*mcp.CallToolResult, any, error) {
+	if err := syncbackup.DeleteTask(ctx, u.c, args.TaskID); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"deleted": true, "taskId": args.TaskID}), nil, nil
+}
+
+// syncbackupTaskNameArgs are the arguments of
+// ugreen_syncbackup_tasks_check_name.
+type syncbackupTaskNameArgs struct {
+	Name string `json:"name" jsonschema:"Task name to check"`
+}
+
+// syncbackupTasksCheckName reports whether a task name is taken.
+func (u *ugreenServer) syncbackupTasksCheckName(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupTaskNameArgs) (*mcp.CallToolResult, any, error) {
+	exists, err := syncbackup.TaskNameExists(ctx, u.c, args.Name)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"name": args.Name, "exists": exists}), nil, nil
+}
+
+// syncbackupPathsArgs are the arguments of
+// ugreen_syncbackup_tasks_check_paths.
+type syncbackupPathsArgs struct {
+	Paths []string `json:"paths" jsonschema:"NAS paths to check, e.g. [/volume1/ugtest16/src]"`
+}
+
+// syncbackupTasksCheckPaths checks that NAS paths are readable.
+func (u *ugreenServer) syncbackupTasksCheckPaths(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupPathsArgs) (*mcp.CallToolResult, any, error) {
+	invalid, err := syncbackup.CheckTaskPaths(ctx, u.c, args.Paths)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"invalid": invalid}), nil, nil
+}
+
+// syncbackupLogsSummary reports the Transfer log summary counters.
+func (u *ugreenServer) syncbackupLogsSummary(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	summary, err := syncbackup.TaskLogSummary(ctx, u.c)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"summary": summary}), nil, nil
+}
+
+// syncbackupLogsTasks lists the task entries used by the log filters.
+func (u *ugreenServer) syncbackupLogsTasks(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupPageArgs) (*mcp.CallToolResult, any, error) {
+	page, err := syncbackup.TaskLogs(ctx, u.c, syncbackup.WithPage(args.Page), syncbackup.WithSize(args.Size))
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(page), nil, nil
+}
+
+// syncbackupLogsTransfers lists the Transfer log.
+func (u *ugreenServer) syncbackupLogsTransfers(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupPageArgs) (*mcp.CallToolResult, any, error) {
+	page, err := syncbackup.TransferLogs(ctx, u.c, syncbackup.WithPage(args.Page), syncbackup.WithSize(args.Size))
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(page), nil, nil
+}
+
+// syncbackupLogsOperations lists the Operation log.
+func (u *ugreenServer) syncbackupLogsOperations(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupPageArgs) (*mcp.CallToolResult, any, error) {
+	page, err := syncbackup.OperationLogs(ctx, u.c, syncbackup.WithPage(args.Page), syncbackup.WithSize(args.Size))
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(page), nil, nil
+}
+
+// syncbackupPools lists the storage pools available as backup targets.
+func (u *ugreenServer) syncbackupPools(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	pools, err := syncbackup.StoragePools(ctx, u.c)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"result": pools}), nil, nil
+}
+
+// syncbackupDevice reports the Syncthing device settings.
+func (u *ugreenServer) syncbackupDevice(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	sn, err := syncbackup.DeviceSN(ctx, u.c)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	relay, err := syncbackup.GetRelayConfig(ctx, u.c)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"sn": sn, "relay": relay}), nil, nil
+}
+
+// syncbackupAPIKey reports the Syncthing API key.
+func (u *ugreenServer) syncbackupAPIKey(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	key, err := syncbackup.APIKey(ctx, u.c)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"apiKey": key}), nil, nil
+}

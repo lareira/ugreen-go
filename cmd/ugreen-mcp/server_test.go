@@ -113,6 +113,22 @@ func TestToolRegistration(t *testing.T) {
 		"ugreen_apps_start",
 		"ugreen_apps_stop",
 		"ugreen_apps_status",
+		"ugreen_syncbackup_status",
+		"ugreen_syncbackup_connections_list",
+		"ugreen_syncbackup_tasks_list",
+		"ugreen_syncbackup_tasks_get",
+		"ugreen_syncbackup_tasks_start",
+		"ugreen_syncbackup_tasks_stop",
+		"ugreen_syncbackup_tasks_delete",
+		"ugreen_syncbackup_tasks_check_name",
+		"ugreen_syncbackup_tasks_check_paths",
+		"ugreen_syncbackup_logs_summary",
+		"ugreen_syncbackup_logs_tasks",
+		"ugreen_syncbackup_logs_transfers",
+		"ugreen_syncbackup_logs_operations",
+		"ugreen_syncbackup_pools",
+		"ugreen_syncbackup_device",
+		"ugreen_syncbackup_api_key",
 	}
 	for _, name := range want {
 		if !got[name] {

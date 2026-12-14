@@ -151,6 +151,7 @@ func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 		Name:        "ugreen_apps_status",
 		Description: "Report the live service state of one or more apps: version, installed, and running state.",
 	}, u.appsStatus)
+	addSyncBackupTools(s, u)
 	return s
 }
 

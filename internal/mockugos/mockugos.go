@@ -52,6 +52,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -151,6 +152,25 @@ type Server struct {
 	dlTokenSeq   int
 
 	apps map[string]map[string]any // appId -> app entry (App Center)
+
+	syncbackupGeneral       map[string]any
+	syncbackupWarnings      []map[string]any
+	syncbackupLogLevel      int
+	syncbackupConnections   []map[string]any
+	syncbackupTasks         []map[string]any
+	syncbackupDetails       map[int]map[string]any
+	syncbackupPools         []map[string]any
+	syncbackupPathResults   []map[string]any
+	syncbackupTaskLogs      []map[string]any
+	syncbackupTransferLogs  []map[string]any
+	syncbackupOperationLogs []map[string]any
+	syncbackupDeviceSN      string
+	syncbackupAPIKey        string
+	syncbackupRelay         map[string]any
+	syncbackupCounts        map[string]int
+	syncbackupLastQuery     map[string]url.Values
+	syncbackupLastBody      map[string]string
+	syncbackupErrors        map[string]syncBackupErr
 
 	appStates map[string]map[string]any // appId -> workflow state (app/states)
 
@@ -257,6 +277,24 @@ func New(t *testing.T) *Server {
 		dlTokens:        make(map[string]string),
 		apps:            defaultApps(),
 		appStates:       map[string]map[string]any{},
+
+		syncbackupGeneral:       defaultSyncBackupGeneral(),
+		syncbackupWarnings:      []map[string]any{},
+		syncbackupLogLevel:      1,
+		syncbackupConnections:   defaultSyncBackupConnections(),
+		syncbackupTasks:         defaultSyncBackupTasks(),
+		syncbackupDetails:       defaultSyncBackupDetail(),
+		syncbackupPools:         defaultSyncBackupPools(),
+		syncbackupTaskLogs:      defaultSyncBackupTaskLogs(),
+		syncbackupTransferLogs:  defaultSyncBackupTransferLogs(),
+		syncbackupOperationLogs: defaultSyncBackupOperationLogs(),
+		syncbackupDeviceSN:      "EC752JJ36253CF6C",
+		syncbackupAPIKey:        "test-syncthing-api-key",
+		syncbackupRelay:         map[string]any{"server": "relay.example", "tips": "ba908e9895097b0b640a181e1b3150c1"},
+		syncbackupCounts:        make(map[string]int),
+		syncbackupLastQuery:     make(map[string]url.Values),
+		syncbackupLastBody:      make(map[string]string),
+		syncbackupErrors:        make(map[string]syncBackupErr),
 	}
 	s.srv = httptest.NewTLSServer(http.HandlerFunc(s.serveHTTP))
 	t.Cleanup(s.Close)
@@ -673,6 +711,60 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "app/states":
 		s.handleAppStates(w, r)
+		return
+	case "web/sync/general/get":
+		s.handleSyncBackupGeneral(w, r)
+		return
+	case "web/sync/warn/list":
+		s.handleSyncBackupWarnings(w, r)
+		return
+	case "web/sync/connection/list":
+		s.handleSyncBackupConnections(w, r)
+		return
+	case "web/syncbackup/task/list":
+		s.handleSyncBackupTaskList(w, r)
+		return
+	case "web/sync/task/detail":
+		s.handleSyncBackupTaskDetail(w, r)
+		return
+	case "web/syncbackup/task/action/start":
+		s.handleSyncBackupTaskStart(w, r)
+		return
+	case "web/syncbackup/task/action/stop":
+		s.handleSyncBackupTaskStop(w, r)
+		return
+	case "web/syncbackup/task/delete":
+		s.handleSyncBackupTaskDelete(w, r)
+		return
+	case "web/sync/taskname/check":
+		s.handleSyncBackupTaskNameCheck(w, r)
+		return
+	case "web/syncbackup/task/path/check":
+		s.handleSyncBackupPathCheck(w, r)
+		return
+	case "web/syncbackup/depend/storage/pool":
+		s.handleSyncBackupPools(w, r)
+		return
+	case "web/sync/log/task/summary":
+		s.handleSyncBackupLogSummary(w, r)
+		return
+	case "web/sync/log/task/list":
+		s.handleSyncBackupTaskLogs(w, r)
+		return
+	case "web/sync/log/transfer/search":
+		s.handleSyncBackupTransferLogs(w, r)
+		return
+	case "web/sync/log/operation/search":
+		s.handleSyncBackupOperationLogs(w, r)
+		return
+	case "web/sync/syncthing/device/sn":
+		s.handleSyncBackupDeviceSN(w, r)
+		return
+	case "sync/syncthing/apiKey":
+		s.handleSyncBackupAPIKey(w, r)
+		return
+	case "web/sync/syncthing/connection/config":
+		s.handleSyncBackupRelayConfig(w, r)
 		return
 	}
 	s.handleRoute(w, r, path)
