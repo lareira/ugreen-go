@@ -1,6 +1,6 @@
 # Testing
 
-> **Status: auth + system + volumes + files landed (S1/S6).** The mock UGOS server in
+> **Status: auth + system + volumes + files + apps + syncbackup + logs landed.** The mock UGOS server in
 > `internal/mockugos` is in place and exercised end-to-end by
 > `client/mock_test.go`. The client package's transport — base URL, standard
 > headers, envelope parsing, TLS options, pagination — landed with issue #4
@@ -65,7 +65,14 @@
 > landed with issue #26 and is covered by `syncbackup/syncbackup_test.go`,
 > `cmd/ugreen/syncbackup_test.go`, and
 > `cmd/ugreen-mcp/syncbackup_test.go`; the read-only build-tagged
-> integration tests live in `syncbackup/integration_test.go`.
+> integration tests live in `syncbackup/integration_test.go`. The logs
+> domain — event/transfer query with filters and pagination, the
+> users-and-modules filter metadata, and the CSV/HTML export — landed with
+> issue #21 and is covered by `logs/logs_test.go`, `client/raw_test.go`
+> (the authenticated raw GET, `GetRawWithSession`),
+> `cmd/ugreen/logs_test.go`, and `cmd/ugreen-mcp/logs_test.go`; the
+> read-only build-tagged integration tests live in
+> `logs/integration_test.go`.
 
 ## Single test seam
 
@@ -130,6 +137,9 @@ built-in test endpoints are:
 | GET | `/v1/web/sync/log/transfer/search` | transfer log (auth required) |
 | GET | `/v1/web/sync/log/operation/search` | operation log (auth required) |
 | GET | `/v1/web/sync/syncthing/device/sn` | Syncthing device serial number (auth required) |
+| GET | `/v1/log/query` | event/transfer log query, filtered and paginated by `size` (auth required) |
+| GET | `/v1/log/usersandmodules` | users and modules that appear in the log (auth required) |
+| GET | `/v1/log/export` | CSV/HTML log export, raw body (auth required) |
 | GET | `/v1/sync/syncthing/apiKey` | Syncthing API key (auth required) |
 | GET | `/v1/web/sync/syncthing/connection/config` | Syncthing relay configuration (auth required) |
 | POST | `/v2/filemgr/getDirFileListV2` | list a directory's children (auth required) |
@@ -192,15 +202,16 @@ against the mock.
 
 | Module | Coverage |
 | --- | --- |
-| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login and New's conditional host (issue #8); session restore, session getter, error-code names, auth-expired classification, login system-version capture (issues #9, #12); raw-body requests, token-authenticated raw GET, v1/v2 path routing (issue #16); list-based task polling with numeric-status mapping (issue #16); function-backed task status (`NewTaskFunc`, issue #19) |
+| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login and New's conditional host (issue #8); session restore, session getter, error-code names, auth-expired classification, login system-version capture (issues #9, #12); raw-body requests, token-authenticated raw GET, authenticated raw GET with re-auth, v1/v2 path routing (issues #16, #21); list-based task polling with numeric-status mapping (issue #16); function-backed task status (`NewTaskFunc`, issue #19) |
 | `validate` | required-field and conditional checks, error aggregation (issue #8) |
 | `system` | machine info, firmware version/status, live readings, error paths, version contract (CheckVersion/VersionString) (issue #12) |
 | `files` | list, create folder, move/copy (async task flow), delete, rename, upload (raw bytes), download (3-step token flow), path validators, error paths, validation (issue #16) |
 | `apps` | list (installed and full-catalog request bodies), install/uninstall async tasks (expected-type terminal detection, missing/stale state guards, response seed), start/stop/status, info, states, install enum, error paths (issue #19) |
 | `syncbackup` | general settings, warnings, connections (list/create, protocol validation), tasks (create/update/list/detail, read-modify-write update), task control (start/stop/delete), task name/path checks, storage pools, logs, Syncthing device settings, pagination, validation, error paths (issue #26) |
+| `logs` | query defaults, repeated module/level/operator filters, keyword and time range, pagination by `size`, null `log_list`, transfer log, users and modules, CSV/HTML export, error paths, format validation (issue #21) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #12, #17, #16, #19, #26) |
-| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + volumes + files + apps + syncbackup), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #17, #16, #19, #26) |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #12, #17, #16, #19, #26, #21) |
+| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + volumes + files + apps + syncbackup + logs), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #17, #16, #19, #26, #21) |
 
 ## Running unit tests
 
@@ -256,6 +267,12 @@ pools, logs, and Syncthing device settings, and check a fresh task name
 is free. Task control (start/stop/delete) is not exercised against the
 real NAS because it mutates a real backup schedule; it is covered by the
 mock-based unit tests.
+
+The logs domain's integration tests (`logs/integration_test.go`, issue
+#21) are gated by the integration build tag and are read-only: they query
+the event log (default and ascending), filter by a module reported by
+`usersandmodules`, query the transfer log, and export the log as CSV
+(byte order mark) and HTML. Nothing is cleared or archived.
 
 ### Integration hygiene
 

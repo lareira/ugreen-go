@@ -33,6 +33,9 @@
 //	GET  /v1/firmware/version/is_new  firmware version check (auth required)
 //	GET  /v1/firmware/status          firmware update state (auth required)
 //	GET  /v1/taskmgr/stat/get_all     live system readings (auth required)
+//	GET  /v1/log/query                event/transfer log query (auth required)
+//	GET  /v1/log/usersandmodules      log filter metadata (auth required)
+//	GET  /v1/log/export               CSV/HTML log export, raw body (auth required)
 //	GET  /v1/test/paginated     paginated dataset (see SetPaginatedData)
 //	POST /v1/test/task          creates an async task
 //	GET  /v1/test/task/status   polls a task's status
@@ -201,6 +204,24 @@ type Server struct {
 	appStatesErrCode    int // when != 0, /v1/app/states fails with this code
 	appStatesErrMsg     string
 
+	eventLogs           []map[string]any // event log entries (log_type absent/0)
+	transferLogs        []map[string]any // transfer log entries (log_type 1)
+	logUsers            []string         // /v1/log/usersandmodules users
+	logModules          []string         // /v1/log/usersandmodules event modules
+	logTransferModules  []string         // /v1/log/usersandmodules transfer modules
+	logQueryCount       int              // /v1/log/query requests served
+	logLastQuery        url.Values       // last /v1/log/query query params, for tests
+	logFiltersCount     int              // /v1/log/usersandmodules requests served
+	logFiltersLastQuery url.Values       // last /v1/log/usersandmodules query params, for tests
+	logExportCount      int              // /v1/log/export requests served
+	logExportLastQuery  url.Values       // last /v1/log/export query params, for tests
+	logQueryErrCode     int              // when != 0, /v1/log/query fails with this code
+	logQueryErrMsg      string
+	logFiltersErrCode   int // when != 0, /v1/log/usersandmodules fails with this code
+	logFiltersErrMsg    string
+	logExportErrCode    int // when != 0, /v1/log/export fails with this code
+	logExportErrMsg     string
+
 	fileUploadCount   int // /v1/filemgr/fileUploadV2 requests served
 	fileDeleteCount   int // /v2/filemgr/delPaths requests served
 	fileCreateCount   int // /v2/filemgr/createFolder requests served
@@ -295,6 +316,12 @@ func New(t *testing.T) *Server {
 		syncbackupLastQuery:     make(map[string]url.Values),
 		syncbackupLastBody:      make(map[string]string),
 		syncbackupErrors:        make(map[string]syncBackupErr),
+
+		eventLogs:          defaultEventLogs(),
+		transferLogs:       defaultTransferLogs(),
+		logUsers:           []string{"admin", "agent"},
+		logModules:         []string{"login", "storage_manager", "app_center", "snapshot", "file_manager"},
+		logTransferModules: []string{"samba", "ftp", "webdav"},
 	}
 	s.srv = httptest.NewTLSServer(http.HandlerFunc(s.serveHTTP))
 	t.Cleanup(s.Close)
@@ -716,6 +743,15 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "app/states":
 		s.handleAppStates(w, r)
+		return
+	case "log/query":
+		s.handleLogQuery(w, r)
+		return
+	case "log/usersandmodules":
+		s.handleLogUsersAndModules(w, r)
+		return
+	case "log/export":
+		s.handleLogExport(w, r)
 		return
 	case "web/sync/general/get":
 		s.handleSyncBackupGeneral(w, r)

@@ -29,7 +29,10 @@ from Go, a terminal, or an AI assistant.
 > domain — App Center list, inspect, install, uninstall, start, stop, and
 > service status — landed with issue #19, with install/uninstall returning
 > task handles polled through `/v1/app/states` and blocked on with `Wait`.
-> Domain slices (users, groups, shares, …) and their MCP tools land with
+> The logs domain — event/transfer query with filters and pagination, the
+> users-and-modules filter metadata, and the CSV/HTML export — landed with
+> issue #21. Domain slices (users, groups, shares, …) and their MCP tools
+> land with
 > delivery slices S2+ (see
 > [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
 
@@ -130,6 +133,14 @@ ugreen apps uninstall com.ugreen.editor                   # waits for the uninst
 ugreen apps start com.ugreen.editor
 ugreen apps stop com.ugreen.editor
 ugreen apps status com.ugreen.editor
+
+# Log Center operations (issue #21).
+ugreen logs list                          # newest page of the event log
+ugreen logs list --module login --level warning --asc
+ugreen logs list --transfer               # Samba, FTP, WebDAV, file manager
+ugreen logs filters                       # users and modules to filter by
+ugreen logs export --out log.csv          # CSV with a byte order mark
+ugreen logs export --format html --out log.html
 ```
 
 Credentials can also come from the `UGREEN_HOST` / `UGREEN_USER` /
@@ -161,8 +172,8 @@ configured entirely via environment variables:
 The server logs in at startup — fail fast on bad credentials — and the
 client re-authenticates automatically when the session expires. When the
 NAS runs a UGOS version other than the tested one, the server logs a
-warning at startup (issue #12). The current tools are the auth, system,
-volumes, files, and Sync & Backup domains (S1/S6/S11):
+warning at startup (issue #12). The current tools cover the auth, system,
+volumes, files, apps, logs, and Sync & Backup domains:
 
 - `ugreen_auth_login` / `ugreen_auth_logout` — manage the NAS session
 - `ugreen_auth_status` — is the session logged in?
@@ -181,6 +192,9 @@ volumes, files, and Sync & Backup domains (S1/S6/S11):
 - `ugreen_files_rename` — rename a file or folder
 - `ugreen_files_upload` — upload a file (base64 contents)
 - `ugreen_files_download` — download a file (base64 contents)
+- `ugreen_logs_list` — query the event or transfer log
+- `ugreen_logs_filters` — users and modules that appear in the log
+- `ugreen_logs_export` — export the log as CSV or HTML (base64 contents)
 - `ugreen_syncbackup_status` — Sync & Backup settings and warnings
 - `ugreen_syncbackup_tasks_list` / `ugreen_syncbackup_tasks_get` — sync/backup tasks and live progress
 - `ugreen_syncbackup_tasks_create` / `ugreen_syncbackup_tasks_update` — create/update a task

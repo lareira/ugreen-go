@@ -11,7 +11,7 @@ with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth + system + volumes + files + apps + Sync & Backup captured (S1/S6/S7/S11).** The auth endpoints below were
+> **Status: auth + system + volumes + files + apps + Sync & Backup + Logs captured (S1/S6/S7/S8/S11).** The auth endpoints below were
 > captured from the web UI; `/v1/verify/check`, `/v1/verify/login`,
 > `/v1/verify/heartbeat`, `/v1/verify/is_login`, and `/v1/verify/logout` are
 > additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
@@ -35,7 +35,11 @@ timestamp. Pagination via `page` / `page_size` query parameters.
 > checks, storage pools, transfer/operation logs, and Syncthing device
 > settings — were discovered from the app's web bundle, called against the
 > same NAS (Sync & Backup 1.19.0.0058), and implemented with the
-> `syncbackup` package (issue #26). The rest of the inventory is
+> `syncbackup` package (issue #26). The Log Center endpoints —
+> `/v1/log/query`, `/v1/log/usersandmodules`, and `/v1/log/export` — follow
+> the Log Center's web bundle as recorded below and are implemented with
+> the `logs` package (issue #21); the env-gated integration tests are the
+> live verification step. The rest of the inventory is
 > populated as endpoints are captured and verified; each entry is added
 > together with its delivery slice and its per-domain doc in
 > [docs/domains/](domains/).
@@ -298,6 +302,47 @@ when no workflow is running. The **completed** workflow types are 11
 (uninstall), 12 (install), and 13 (update); the entry lingers briefly
 after completion and then disappears. Install and uninstall are
 polled through this endpoint (see [Async tasks](#async-tasks)).
+
+## Logs
+
+Log Center operations (issue #21): query the event and transfer logs,
+read the users and modules that appear in them, and export them. All
+endpoints live under **v1** and require auth headers.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v1/log/query` | Query the event log, or the transfer log with `log_type=1` |
+| GET | `/v1/log/usersandmodules` | Users and modules that appear in the log (`log_type=0` or `1`) |
+| GET | `/v1/log/export` | Export the log as CSV (with a byte order mark) or HTML |
+
+`GET /v1/log/query` takes `page` and **`size`** (not `page_size`; `limit`,
+`page_size`, and `pageSize` are silently ignored, leaving the default of
+20), plus the optional filters `module`, `level` (`info`, `warning`,
+`critical`), `operator`, `keyword`, `from_time` and `to_time` (Unix
+seconds), `order` (`down` newest first, `up` oldest first), `visualizer`
+(`false` for the live log), and `log_type` (`1` for the transfer log;
+absent or `0` for the event log). The web UI repeats `module`, `level`, and
+`operator` to filter on several values (OR within a dimension); the
+dimensions combine as AND. The keyword accepts logical statements with
+parentheses, but the grammar is not documented.
+
+The response is `{log_list: [Entry] | null, total, cur_page}`. An `Entry`
+is `{content, level, module, operator, create_time, log_id}`; `log_list`
+is `null` when nothing matches. The event-log modules are
+`control_panel`, `file_manager`, `app_center`, `storage_manager`,
+`snapshot`, `login`, `vault`, `iscsi`, `camera`, `voicememo`, and
+`other`; Samba, FTP, and WebDAV belong to the transfer log.
+
+`GET /v1/log/usersandmodules` takes `visualizer=false` and `log_type` (`0`
+or `1`) and answers `{users: [...], modules: [...]}` — the filter values
+that appear in that log.
+
+`GET /v1/log/export` answers the file itself, not the envelope: a CSV
+with a UTF-8 byte order mark, or HTML. It takes `export_type` (`csv` or
+`html`), `visualizer=false`, `lang`, `log_type`, and the time-range
+filters `from_time` / `to_time`. The SDK reads the response as an
+authenticated raw body (the client's `GetRawWithSession`); the export is
+session-authenticated, unlike the token-authenticated file download.
 
 ## Sync & Backup
 
@@ -572,7 +617,7 @@ lands in this inventory together with its domain slice.
 | Apps | `apps` | S7 | `/v1/app/list`, `/v1/app/info`, `/v1/app/preCheckInstall`, `/v1/app/install`, `/v1/app/uninstall`, `/v1/app/ctl`, `/v1/app/service/status`, `/v1/app/states` |
 | Network | `network` | S7 | _pending_ |
 | System | `system` | S1 | `/v1/sysinfo/machine/common`, `/v1/firmware/version/is_new`, `/v1/firmware/status`, `/v1/taskmgr/stat/get_all` |
-| Logs | `logs` | S8 | _pending_ |
+| Logs | `logs` | S8 | `/v1/log/query`, `/v1/log/usersandmodules`, `/v1/log/export` |
 | Snapshots | `snapshots` | S8 | _pending_ |
 | Downloads | `downloads` | S8 | _pending_ |
 | Photos | `photos` | S9 | _pending_ |
