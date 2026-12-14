@@ -561,17 +561,30 @@ func TestSyncBackupTasksUpdateClearWeeks(t *testing.T) {
 		t.Fatalf("tasks update seed exit code = %d, stderr = %q", code, stderr)
 	}
 	// An empty --set-week clears the optional list. The update is a full
-	// replacement, so the empty list is omitted from the request and the
-	// stored task loses its week list.
-	_, stderr, code := runCLI(t, dir, append([]string{
+	// replacement, so the empty list is omitted from the request (the
+	// documented way a full replacement clears an optional field).
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1", "--set-week", "", "--dry-run",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("tasks update --dry-run exit code = %d, stderr = %q", code, stderr)
+	}
+	if strings.Contains(stdout, `"week_list"`) {
+		t.Errorf("clear preview still sends week_list:\n%s", stdout)
+	}
+	if got := s.SyncBackupCount("web/syncbackup/task/update"); got != 1 {
+		t.Errorf("update count = %d, want 1 (the seed only, dry-run sends nothing)", got)
+	}
+
+	_, stderr, code = runCLI(t, dir, append([]string{
 		"syncbackup", "tasks", "update", "1", "--set-week", "",
 	}, syncBackupArgs(s)...)...)
 	if code != 0 {
 		t.Fatalf("tasks update exit code = %d, stderr = %q", code, stderr)
 	}
 	task, _ := s.SyncBackupTask(1)
-	if raw, ok := task["week_list"].([]any); ok && len(raw) != 0 {
-		t.Errorf("week_list = %v, want it cleared", raw)
+	if v, ok := task["week_list"]; ok {
+		t.Errorf("week_list = %v, want the key dropped by the full-replacement clear", v)
 	}
 	if task["task_name"] != "tf-syncbackup-demo" {
 		t.Errorf("task name = %v, want it preserved", task["task_name"])

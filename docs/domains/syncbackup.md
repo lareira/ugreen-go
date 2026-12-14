@@ -120,7 +120,9 @@ segment and a name.
   recreate the connection"). Answers `{task_id}`. The SDK validates the
   connection id before sending on create; update does not require it.
 - `POST /v2/web/syncbackup/task/update` — the same fields plus `id`; a
-  full replacement, not a partial patch.
+  full replacement, not a partial patch. An optional field left empty is
+  omitted from the body, which clears it (the API does not preserve
+  omitted fields).
 - `POST /v1/web/sync/<protocol>/connection/create` — `{connect_name,
   protocol, ip, remote_user, remote_password, port, …}`; the protocol
   also selects the endpoint segment, which must be lowercase letters,
