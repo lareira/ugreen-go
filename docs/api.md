@@ -11,7 +11,7 @@ with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth + system + volumes + files + apps captured (S1/S6).** The auth endpoints below were
+> **Status: auth + system + volumes + files + apps + Sync & Backup captured (S1/S6/S7/S11).** The auth endpoints below were
 > captured from the web UI; `/v1/verify/check`, `/v1/verify/login`,
 > `/v1/verify/heartbeat`, `/v1/verify/is_login`, and `/v1/verify/logout` are
 > additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
@@ -30,7 +30,12 @@ timestamp. Pagination via `page` / `page_size` query parameters.
 > `files` package (issue #16). The app endpoints — the v1 App Center
 > operations and the workflow-state poller — were captured from the web UI's
 > App Center and implemented against the same NAS with the `apps` package
-> (issue #19). The rest of the inventory is
+> (issue #19). The Sync & Backup endpoints — the app's settings, warnings,
+> connections, tasks (v2 list + v1 detail), task control, task-name/path
+> checks, storage pools, transfer/operation logs, and Syncthing device
+> settings — were discovered from the app's web bundle, called against the
+> same NAS (Sync & Backup 1.19.0.0058), and implemented with the
+> `syncbackup` package (issue #26). The rest of the inventory is
 > populated as endpoints are captured and verified; each entry is added
 > together with its delivery slice and its per-domain doc in
 > [docs/domains/](domains/).
@@ -294,6 +299,111 @@ when no workflow is running. The **completed** workflow types are 11
 after completion and then disappears. Install and uninstall are
 polled through this endpoint (see [Async tasks](#async-tasks)).
 
+## Sync & Backup
+
+Sync & Backup app management (issue #26), discovered from the app's web
+bundle and verified against a real NAS (UGOS Pro 1.17.0.0095, Sync &
+Backup 1.19.0.0058). All endpoints require auth headers. The current app
+uses a **v2** task API (`/v2/web/syncbackup/...`) alongside the older
+**v1** web API (`/v1/web/sync/...`); the SDK models the v2 task
+create/update/list/control with the v1 connection creation, task detail,
+logs, and Syncthing settings.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v1/web/sync/general/get` | Global settings |
+| GET | `/v1/web/sync/warn/list` | Home-status warnings + `log_level` |
+| GET | `/v1/web/sync/connection/list` | Configured remote connections |
+| GET | `/v2/web/syncbackup/task/list?page=&size=` | Tasks (v2; `page`/`size` required) |
+| POST | `/v2/web/syncbackup/task/create` | Create a task (v2; requires a connection id) |
+| POST | `/v2/web/syncbackup/task/update` | Update a task (v2; full replacement) |
+| POST | `/v1/web/sync/<protocol>/connection/create` | Create a remote connection (v1) |
+| GET | `/v1/web/sync/task/detail?task_id=` | One task's live progress (v1) |
+| POST | `/v2/web/syncbackup/task/action/start` | Start a task (`{id}`) |
+| POST | `/v2/web/syncbackup/task/action/stop` | Stop a task (`{id}`) |
+| DELETE | `/v2/web/syncbackup/task/delete?id=` | Delete a task |
+| GET | `/v1/web/sync/taskname/check?task_name=` | Task-name duplicate check (`{result: bool}`) |
+| POST | `/v2/web/syncbackup/task/path/check` | NAS path readability (`{connect_id, perm, paths}`) |
+| GET | `/v2/web/syncbackup/depend/storage/pool` | Storage pools available as backup targets |
+| GET | `/v2/web/syncbackup/task/backup/version/list` | Backup versions of a task (not modeled) |
+| DELETE | `/v2/web/syncbackup/task/backup/version/delete` | Delete a backup version (not modeled) |
+| GET | `/v1/web/sync/task/policy/list` | Task policies (not modeled; 9999 "record not found" on the test NAS) |
+| GET | `/v1/web/sync/log/task/summary` | Transfer log summary counters |
+| GET | `/v1/web/sync/log/task/list` | Task entries for the log filters |
+| GET | `/v1/web/sync/log/transfer/search?page=&size=` | Transfer log |
+| GET | `/v1/web/sync/log/operation/search?page=&size=` | Operation log |
+| GET | `/v1/web/sync/syncthing/device/sn` | Syncthing device serial number |
+| GET | `/v1/sync/syncthing/apiKey` | Syncthing API key (`{result}`) |
+| GET | `/v1/web/sync/syncthing/connection/config` | Syncthing relay configuration |
+
+`GET /v1/web/sync/general/get` answers `{administrator_mode_enable,
+db_migration_path, def_save_num, default_speed, id, is_admin,
+speed_limit_enable, transfer_log_reserved_items,
+transfer_log_reserved_time, uid, user, version_enable}`.
+`GET /v1/web/sync/warn/list` answers `{list, log_level}`.
+
+`POST /v1/web/sync/<protocol>/connection/create` creates a remote
+connection; `protocol` selects the endpoint segment (`rsync`, `nas`,
+`syncthing`, `webdav`, …) and must be a lowercase letters/digits/hyphen/
+underscore segment (the SDK rejects path separators and reserved
+characters). The body carries `connect_name` plus the
+protocol-specific fields (`ip`, `remote_user`, `remote_password`, `port`,
+`note`, speed limits, …). The connection appears in the list afterwards.
+
+`GET /v1/web/sync/connection/list` answers `{result: [Connection]}`; a
+connection carries `connect_id`, `connect_uuid`, `connect_name`,
+`display_name`, `protocol`, `sync_protocol`, `ip`, `connect_state`,
+`version`, `speed_limit_enable`, `speed_limit`, `note`, `device_type`, and
+`api_version`. The list is null/empty on a NAS with no connections.
+
+`POST /v2/web/syncbackup/task/create` takes `{task_name, local_paths,
+remote_paths, connect_id, protocol, …}`; the server requires the name and
+both path lists, and task creation additionally needs a configured
+connection (`connect_id` — the SDK requires a positive value on create;
+without one the NAS answers 1014 "Connection error. Please recreate the
+connection"). `POST /v2/web/syncbackup/task/update` takes the same fields
+plus `id`; it is a full replacement, not a partial patch, and does not
+require a connection id (the CLI/MCP read the current task and overlay
+changes). Both answer `{task_id}` (create) or an empty data object
+(update).
+
+`GET /v2/web/syncbackup/task/list` requires the `page` and `size` query
+parameters (the app's validator rejects a request without them with 1005
+"Parameter error!") and answers `{all_count, list}`. This v2 API and the
+Sync & Backup log endpoints use `page` / `size`, not the SDK-wide
+`page` / `page_size` convention. A task carries `id` /
+`task_id`, `task_name`, `task_type`, `protocol`, `backup_dest`, `connect_id`,
+`connect_name`, the local/remote paths, `file_backup_type`, `sync_mode`,
+`status`, `progress`, and the schedule fields. The v1 endpoints use
+`backup_local_paths` / `backup_remote_paths` and `sync_mode`
+(`increment` / `mirror` / `version`).
+
+`GET /v1/web/sync/task/detail` answers the live progress counters
+(`completed`, `done`, `failed`, `total`, `progress`, `transfer_size`,
+`start_time`, `end_time`, `status`, `error_str`, …). An unknown task id
+answers a zero-valued record rather than an error.
+
+`POST /v2/web/syncbackup/task/action/start` and `.../stop` take `{id}`;
+`DELETE /v2/web/syncbackup/task/delete` takes `id` as a query parameter.
+The checks answer `{result}`: the name check is a boolean (true = taken),
+and the path check is an array of failed paths (empty = all readable; the
+web UI sends `perm: 1` for read access and `connect_id: 0` for local NAS
+paths).
+
+`GET /v2/web/syncbackup/depend/storage/pool` answers `{result:
+[{label, name, volumes: [{device, label, name, poolname, status}]}]}`.
+
+The logs answer `{all_count, count, list}`; the transfer search also
+carries `transferringCount`, and the task summary answers
+`{transferringCount}`. `GET /v1/web/sync/syncthing/device/sn` answers
+`{sn}`, `/v1/sync/syncthing/apiKey` answers `{result}`, and the relay
+configuration answers `{server, tips}`.
+
+**Not modeled:** backup-version management
+(`/v2/web/syncbackup/task/backup/version/list` and `.../delete`) and the
+v1 task policy list (`/v1/web/sync/task/policy/list`); both are listed in
+the inventory for a later slice.
+
 ## Version contract
 
 The SDK is tested against a specific UGOS build and warns — never fails —
@@ -468,7 +578,7 @@ lands in this inventory together with its domain slice.
 | Photos | `photos` | S9 | _pending_ |
 | Theater | `theater` | S10 | _pending_ |
 | Recycle Bin | `recyclebin` | S10 | _pending_ |
-| Sync & Backup | `syncbackup` | S11 | _pending_ |
+| Sync & Backup | `syncbackup` | S11 | `/v1/web/sync/general/get`, `/v1/web/sync/warn/list`, `/v1/web/sync/connection/list`, `/v2/web/syncbackup/task/list`, `/v2/web/syncbackup/task/create`, `/v2/web/syncbackup/task/update`, `/v1/web/sync/<protocol>/connection/create`, `/v1/web/sync/task/detail`, `/v2/web/syncbackup/task/action/start`, `/v2/web/syncbackup/task/action/stop`, `/v2/web/syncbackup/task/delete`, `/v1/web/sync/taskname/check`, `/v2/web/syncbackup/task/path/check`, `/v2/web/syncbackup/depend/storage/pool`, `/v1/web/sync/log/task/summary`, `/v1/web/sync/log/task/list`, `/v1/web/sync/log/transfer/search`, `/v1/web/sync/log/operation/search`, `/v1/web/sync/syncthing/device/sn`, `/v1/sync/syncthing/apiKey`, `/v1/web/sync/syncthing/connection/config` |
 
 ## Capture
 
