@@ -24,9 +24,21 @@ func addSyncBackupTools(s *mcp.Server, u *ugreenServer) {
 		Description: "List the configured remote sync/backup connections.",
 	}, u.syncbackupConnectionsList)
 	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_connections_create",
+		Description: "Create a remote sync/backup connection.",
+	}, u.syncbackupConnectionsCreate)
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_syncbackup_tasks_list",
 		Description: "List the sync and backup tasks, one page at a time.",
 	}, u.syncbackupTasksList)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_tasks_create",
+		Description: "Create a sync or backup task. The NAS requires a configured connection id.",
+	}, u.syncbackupTasksCreate)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_syncbackup_tasks_update",
+		Description: "Update a sync or backup task. The full task is required: name and both path lists.",
+	}, u.syncbackupTasksUpdate)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_syncbackup_tasks_get",
 		Description: "Report one task's live progress.",
@@ -108,6 +120,73 @@ func (u *ugreenServer) syncbackupConnectionsList(ctx context.Context, _ *mcp.Cal
 type syncbackupPageArgs struct {
 	Page int `json:"page,omitempty" jsonschema:"Page number (default 1)"`
 	Size int `json:"size,omitempty" jsonschema:"Page size (default 100)"`
+}
+
+// syncbackupConnectionCreateArgs are the arguments of
+// ugreen_syncbackup_connections_create.
+type syncbackupConnectionCreateArgs struct {
+	Protocol string `json:"protocol" jsonschema:"Connection protocol, e.g. rsync or nas"`
+	Name     string `json:"name" jsonschema:"Connection name"`
+	IP       string `json:"ip,omitempty" jsonschema:"Remote host address"`
+	User     string `json:"user,omitempty" jsonschema:"Remote username"`
+	Password string `json:"password,omitempty" jsonschema:"Remote password"`
+	Port     int    `json:"port,omitempty" jsonschema:"Remote port"`
+}
+
+// syncbackupConnectionsCreate creates a remote connection.
+func (u *ugreenServer) syncbackupConnectionsCreate(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupConnectionCreateArgs) (*mcp.CallToolResult, any, error) {
+	req := syncbackup.ConnectionRequest{
+		Name: args.Name, Protocol: args.Protocol, IP: args.IP,
+		RemoteUser: args.User, RemotePassword: args.Password, Port: args.Port,
+	}
+	if err := syncbackup.CreateConnection(ctx, u.c, args.Protocol, req); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"created": true, "protocol": args.Protocol, "name": args.Name}), nil, nil
+}
+
+// syncbackupTaskWriteArgs are the arguments of the task create/update
+// tools. TaskID is required only by update.
+type syncbackupTaskWriteArgs struct {
+	TaskID         int      `json:"taskId,omitempty" jsonschema:"Task id (update only)"`
+	Name           string   `json:"name" jsonschema:"Task name"`
+	Protocol       string   `json:"protocol,omitempty" jsonschema:"Connection protocol, e.g. rsync or nas"`
+	LocalPaths     []string `json:"localPaths" jsonschema:"Local paths"`
+	RemotePaths    []string `json:"remotePaths" jsonschema:"Remote paths"`
+	ConnectID      int      `json:"connectId,omitempty" jsonschema:"Connection id (required by the NAS)"`
+	FileBackupType int      `json:"fileBackupType,omitempty" jsonschema:"File backup type: 1 incremental, 2 mirror, 3 multiversion"`
+	SyncMode       string   `json:"syncMode,omitempty" jsonschema:"Sync mode: increment, mirror, or version"`
+	ExecuteNow     int      `json:"executeNow,omitempty" jsonschema:"Run immediately (1) or not (0)"`
+}
+
+func (a syncbackupTaskWriteArgs) request() syncbackup.TaskRequest {
+	return syncbackup.TaskRequest{
+		TaskName:       a.Name,
+		Protocol:       a.Protocol,
+		ConnectID:      a.ConnectID,
+		LocalPaths:     a.LocalPaths,
+		RemotePaths:    a.RemotePaths,
+		FileBackupType: a.FileBackupType,
+		SyncMode:       a.SyncMode,
+		ExecuteNow:     a.ExecuteNow,
+	}
+}
+
+// syncbackupTasksCreate creates a task.
+func (u *ugreenServer) syncbackupTasksCreate(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupTaskWriteArgs) (*mcp.CallToolResult, any, error) {
+	id, err := syncbackup.CreateTask(ctx, u.c, args.request())
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"created": true, "taskId": id}), nil, nil
+}
+
+// syncbackupTasksUpdate updates a task.
+func (u *ugreenServer) syncbackupTasksUpdate(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupTaskWriteArgs) (*mcp.CallToolResult, any, error) {
+	if err := syncbackup.UpdateTask(ctx, u.c, args.TaskID, args.request()); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"updated": true, "taskId": args.TaskID}), nil, nil
 }
 
 // syncbackupTasksList lists a page of tasks.

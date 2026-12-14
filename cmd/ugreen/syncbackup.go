@@ -115,26 +115,79 @@ func newSyncBackupConnectionsCmd(a *app) *cobra.Command {
 		Use:   "connections",
 		Short: "Remote sync/backup connections",
 	}
-	cmd.AddCommand(&cobra.Command{
-		Use:   "list",
-		Short: "List remote sync/backup connections",
-		Long: `Lists the configured remote sync/backup connections (GET
+	cmd.AddCommand(
+		&cobra.Command{
+			Use:   "list",
+			Short: "List remote sync/backup connections",
+			Long: `Lists the configured remote sync/backup connections (GET
 /v1/web/sync/connection/list).`,
+			RunE: func(cmd *cobra.Command, args []string) error {
+				if a.dryRun {
+					return errors.New("--dry-run applies to mutating commands only; 'syncbackup connections list' sends no request")
+				}
+				c, _, err := a.clientWithSession()
+				if err != nil {
+					return err
+				}
+				conns, err := syncbackup.ListConnections(cmd.Context(), c)
+				if err != nil {
+					return err
+				}
+				return a.printResult(syncBackupConnectionsResult{Connections: conns})
+			},
+		},
+		newSyncBackupConnectionsCreateCmd(a),
+	)
+	return cmd
+}
+
+// syncBackupConnectionCreateResult is the output of
+// "ugreen syncbackup connections create".
+type syncBackupConnectionCreateResult struct {
+	Protocol string `json:"protocol"`
+	Name     string `json:"name"`
+}
+
+func (r syncBackupConnectionCreateResult) String() string {
+	return fmt.Sprintf("created %s connection %s", r.Protocol, r.Name)
+}
+
+func newSyncBackupConnectionsCreateCmd(a *app) *cobra.Command {
+	var protocol, name, ip, user, password string
+	var port int
+	cmd := &cobra.Command{
+		Use:   "create",
+		Short: "Create a remote sync/backup connection",
+		Long: `Creates a remote sync/backup connection (POST
+/v1/web/sync/<protocol>/connection/create). Protocol selects the endpoint
+segment, e.g. rsync, nas, syncthing, or webdav. With --dry-run the
+request is previewed without sending it.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			req := syncbackup.ConnectionRequest{
+				Name: name, Protocol: protocol, IP: ip,
+				RemoteUser: user, RemotePassword: password, Port: port,
+			}
 			if a.dryRun {
-				return errors.New("--dry-run applies to mutating commands only; 'syncbackup connections list' sends no request")
+				return a.previewRequest(http.MethodPost, "/v1/web/sync/"+protocol+"/connection/create", req)
 			}
 			c, _, err := a.clientWithSession()
 			if err != nil {
 				return err
 			}
-			conns, err := syncbackup.ListConnections(cmd.Context(), c)
-			if err != nil {
+			if err := syncbackup.CreateConnection(cmd.Context(), c, protocol, req); err != nil {
 				return err
 			}
-			return a.printResult(syncBackupConnectionsResult{Connections: conns})
+			return a.printResult(syncBackupConnectionCreateResult{Protocol: protocol, Name: name})
 		},
-	})
+	}
+	cmd.Flags().StringVar(&protocol, "protocol", "", "connection protocol, e.g. rsync or nas (required)")
+	cmd.Flags().StringVar(&name, "name", "", "connection name (required)")
+	cmd.Flags().StringVar(&ip, "ip", "", "remote host address")
+	cmd.Flags().StringVar(&user, "user", "", "remote username")
+	cmd.Flags().StringVar(&password, "password", "", "remote password")
+	cmd.Flags().IntVar(&port, "port", 0, "remote port")
+	_ = cmd.MarkFlagRequired("protocol")
+	_ = cmd.MarkFlagRequired("name")
 	return cmd
 }
 
@@ -219,6 +272,8 @@ func newSyncBackupTasksCmd(a *app) *cobra.Command {
 	}
 	cmd.AddCommand(
 		newSyncBackupTasksListCmd(a),
+		newSyncBackupTasksCreateCmd(a),
+		newSyncBackupTasksUpdateCmd(a),
 		newSyncBackupTasksGetCmd(a),
 		newSyncBackupTasksStartCmd(a),
 		newSyncBackupTasksStopCmd(a),
@@ -253,6 +308,121 @@ func newSyncBackupTasksListCmd(a *app) *cobra.Command {
 	}
 	cmd.Flags().IntVar(&page, "page", 1, "page number")
 	cmd.Flags().IntVar(&size, "size", 100, "page size")
+	return cmd
+}
+
+// taskRequestFlags are the flags shared by "tasks create" and "tasks
+// update".
+type taskRequestFlags struct {
+	name           string
+	protocol       string
+	localPaths     []string
+	remotePaths    []string
+	connectID      int
+	fileBackupType int
+	syncMode       string
+	executeNow     int
+}
+
+func (f *taskRequestFlags) add(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&f.name, "name", "", "task name (required)")
+	cmd.Flags().StringVar(&f.protocol, "protocol", "", "connection protocol, e.g. rsync or nas")
+	cmd.Flags().StringArrayVar(&f.localPaths, "local-path", nil, "local path (repeatable, required)")
+	cmd.Flags().StringArrayVar(&f.remotePaths, "remote-path", nil, "remote path (repeatable, required)")
+	cmd.Flags().IntVar(&f.connectID, "connect-id", 0, "connection id (required by the NAS)")
+	cmd.Flags().IntVar(&f.fileBackupType, "file-backup-type", 0, "file backup type (1 incremental, 2 mirror, 3 multiversion)")
+	cmd.Flags().StringVar(&f.syncMode, "sync-mode", "", "sync mode: increment, mirror, or version")
+	cmd.Flags().IntVar(&f.executeNow, "execute-now", 0, "run immediately (1) or not (0)")
+	_ = cmd.MarkFlagRequired("name")
+	_ = cmd.MarkFlagRequired("local-path")
+	_ = cmd.MarkFlagRequired("remote-path")
+}
+
+func (f *taskRequestFlags) request() syncbackup.TaskRequest {
+	return syncbackup.TaskRequest{
+		TaskName:       f.name,
+		Protocol:       f.protocol,
+		ConnectID:      f.connectID,
+		LocalPaths:     f.localPaths,
+		RemotePaths:    f.remotePaths,
+		FileBackupType: f.fileBackupType,
+		SyncMode:       f.syncMode,
+		ExecuteNow:     f.executeNow,
+	}
+}
+
+// syncBackupTaskCreateResult is the output of "ugreen syncbackup tasks
+// create".
+type syncBackupTaskCreateResult struct {
+	TaskID int `json:"task_id"`
+}
+
+func (r syncBackupTaskCreateResult) String() string {
+	return fmt.Sprintf("created task %d", r.TaskID)
+}
+
+func newSyncBackupTasksCreateCmd(a *app) *cobra.Command {
+	f := &taskRequestFlags{}
+	cmd := &cobra.Command{
+		Use:   "create",
+		Short: "Create a sync or backup task",
+		Long: `Creates a sync or backup task (POST
+/v2/web/syncbackup/task/create). The NAS requires a configured connection
+(--connect-id). With --dry-run the request is previewed without sending
+it.`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			req := f.request()
+			if a.dryRun {
+				return a.previewRequest(http.MethodPost, "/v2/web/syncbackup/task/create", req)
+			}
+			c, _, err := a.clientWithSession()
+			if err != nil {
+				return err
+			}
+			id, err := syncbackup.CreateTask(cmd.Context(), c, req)
+			if err != nil {
+				return err
+			}
+			return a.printResult(syncBackupTaskCreateResult{TaskID: id})
+		},
+	}
+	f.add(cmd)
+	return cmd
+}
+
+func newSyncBackupTasksUpdateCmd(a *app) *cobra.Command {
+	f := &taskRequestFlags{}
+	cmd := &cobra.Command{
+		Use:   "update <taskID>",
+		Short: "Update a sync or backup task",
+		Long: `Updates a task (POST /v2/web/syncbackup/task/update). The
+server requires the full task: name and both path lists. With --dry-run
+the request is previewed without sending it.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parseTaskID(args[0])
+			if err != nil {
+				return err
+			}
+			req := f.request()
+			if a.dryRun {
+				preview := struct {
+					ID int `json:"id"`
+					syncbackup.TaskRequest
+				}{ID: id, TaskRequest: req}
+				return a.previewRequest(http.MethodPost, "/v2/web/syncbackup/task/update", preview)
+			}
+			c, _, err := a.clientWithSession()
+			if err != nil {
+				return err
+			}
+			if err := syncbackup.UpdateTask(cmd.Context(), c, id, req); err != nil {
+				return err
+			}
+			return a.printResult(syncBackupTaskActionResult{TaskID: id, Action: "updated"})
+		},
+	}
+	f.add(cmd)
 	return cmd
 }
 

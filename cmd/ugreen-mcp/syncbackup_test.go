@@ -128,3 +128,42 @@ func TestSyncBackupToolValidation(t *testing.T) {
 		t.Error("tasks_start with taskId 0 did not fail")
 	}
 }
+
+func TestSyncBackupWriteTools(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser(testUser, testPassword)
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), testUser, testPassword); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	cs := connectClient(t, newHandler(c, testUser, testPassword, ""))
+
+	created := callToolJSONArgs(t, cs, "ugreen_syncbackup_tasks_create", map[string]any{
+		"name":        "tf-new-task",
+		"localPaths":  []string{"/volume1/ugtest16/src"},
+		"remotePaths": []string{"/volume1/ugtest16/dst"},
+		"connectId":   1,
+	})
+	if created["created"] != true || created["taskId"] != float64(2) {
+		t.Errorf("tasks_create = %v", created)
+	}
+
+	updated := callToolJSONArgs(t, cs, "ugreen_syncbackup_tasks_update", map[string]any{
+		"taskId":      2,
+		"name":        "tf-renamed",
+		"localPaths":  []string{"/volume1/ugtest16/src"},
+		"remotePaths": []string{"/volume1/ugtest16/dst"},
+	})
+	if updated["updated"] != true {
+		t.Errorf("tasks_update = %v", updated)
+	}
+
+	conn := callToolJSONArgs(t, cs, "ugreen_syncbackup_connections_create", map[string]any{
+		"protocol": "rsync",
+		"name":     "tf-rsync-2",
+		"ip":       "192.0.2.11",
+	})
+	if conn["created"] != true || conn["name"] != "tf-rsync-2" {
+		t.Errorf("connections_create = %v", conn)
+	}
+}

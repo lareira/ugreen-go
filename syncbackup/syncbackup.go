@@ -200,7 +200,126 @@ func ListTasks(ctx context.Context, c *client.Client, opts ...PageOption) (*Task
 	return &out, nil
 }
 
-// TaskDetail is the live progress of one task, the shape of GET
+// TaskRequest is the body of the v2 task create/update endpoints: the task
+// name, the local and remote paths, the connection, and the optional
+// schedule and backup-mode fields. The server requires the name and both
+// path lists; the rest are optional. Task creation additionally needs a
+// configured connection (connect_id): without one the NAS answers 1014
+// "Connection error. Please recreate the connection".
+type TaskRequest struct {
+	TaskName            string   `json:"task_name"`
+	Protocol            string   `json:"protocol,omitempty"`
+	BackupDest          int      `json:"backup_dest,omitempty"`
+	SyncDest            int      `json:"sync_dest,omitempty"`
+	ConnectID           int      `json:"connect_id,omitempty"`
+	LocalPaths          []string `json:"local_paths"`
+	RemotePaths         []string `json:"remote_paths"`
+	FileBackupType      int      `json:"file_backup_type,omitempty"`
+	SyncMode            string   `json:"sync_mode,omitempty"`
+	StartBackupSchedule bool     `json:"start_backup_schedule,omitempty"`
+	IntervalType        int      `json:"interval_type,omitempty"`
+	IntervalUnit        string   `json:"interval_unit,omitempty"`
+	WeekList            []int    `json:"week_list,omitempty"`
+	Hour                string   `json:"hour,omitempty"`
+	Minute              string   `json:"minute,omitempty"`
+	StartBackupPolicy   bool     `json:"start_backup_policy,omitempty"`
+	SaveVersions        int      `json:"save_versions,omitempty"`
+	LimitSize           int64    `json:"limit_size,omitempty"`
+	ExecuteNow          int      `json:"execute_now,omitempty"`
+	BackupMode          int      `json:"backup_mode,omitempty"`
+	InsertExtBackup     bool     `json:"insert_ext_backup,omitempty"`
+}
+
+// validate checks the fields the server requires: a non-empty name and
+// non-empty local and remote path lists with no blank paths.
+func (r TaskRequest) validate() error {
+	var v validate.Validator
+	v.Required("name", r.TaskName)
+	if len(r.LocalPaths) == 0 {
+		v.Required("localPaths", "")
+	}
+	for _, p := range r.LocalPaths {
+		v.Required("localPaths", p)
+	}
+	if len(r.RemotePaths) == 0 {
+		v.Required("remotePaths", "")
+	}
+	for _, p := range r.RemotePaths {
+		v.Required("remotePaths", p)
+	}
+	return v.Err()
+}
+
+// CreateTask creates a sync or backup task (POST
+// /v2/web/syncbackup/task/create) and returns its id. The request must
+// carry a connection id for the NAS to accept it; without one the server
+// answers 1014 "Connection error. Please recreate the connection".
+func CreateTask(ctx context.Context, c *client.Client, req TaskRequest) (int, error) {
+	if err := req.validate(); err != nil {
+		return 0, err
+	}
+	var out struct {
+		TaskID int `json:"task_id"`
+	}
+	if err := c.Post(ctx, "/v2/web/syncbackup/task/create", req, &out); err != nil {
+		return 0, err
+	}
+	return out.TaskID, nil
+}
+
+// updateTaskRequest is the body of POST
+// /v2/web/syncbackup/task/update: the TaskRequest fields plus the task id.
+type updateTaskRequest struct {
+	ID int `json:"id"`
+	TaskRequest
+}
+
+// UpdateTask updates a task (POST /v2/web/syncbackup/task/update). The
+// server requires the id, name, and both path lists, so the request is a
+// full replacement, not a partial patch.
+func UpdateTask(ctx context.Context, c *client.Client, taskID int, req TaskRequest) error {
+	if err := requireTaskID(taskID); err != nil {
+		return err
+	}
+	if err := req.validate(); err != nil {
+		return err
+	}
+	return c.Post(ctx, "/v2/web/syncbackup/task/update", updateTaskRequest{ID: taskID, TaskRequest: req}, nil)
+}
+
+// ConnectionRequest is the body of the v1 connection-create endpoint: a
+// remote sync/backup target. The exact required fields depend on the
+// protocol; the name is required and the rest are optional.
+type ConnectionRequest struct {
+	Name             string `json:"connect_name"`
+	Protocol         string `json:"protocol,omitempty"`
+	IP               string `json:"ip,omitempty"`
+	RemoteUser       string `json:"remote_user,omitempty"`
+	RemotePassword   string `json:"remote_password,omitempty"`
+	Port             int    `json:"port,omitempty"`
+	Note             string `json:"note,omitempty"`
+	SpeedLimitEnable int    `json:"speed_limit_enable,omitempty"`
+	SpeedLimit       int    `json:"speed_limit,omitempty"`
+}
+
+// CreateConnection creates a remote sync/backup connection (POST
+// /v1/web/sync/<protocol>/connection/create). Protocol selects the
+// endpoint segment (e.g. "rsync", "nas", "syncthing", "webdav"); it is
+// copied into the body when the request does not set it.
+func CreateConnection(ctx context.Context, c *client.Client, protocol string, req ConnectionRequest) error {
+	var v validate.Validator
+	v.Required("protocol", protocol)
+	v.Required("name", req.Name)
+	if err := v.Err(); err != nil {
+		return err
+	}
+	if req.Protocol == "" {
+		req.Protocol = protocol
+	}
+	path := "/v1/web/sync/" + protocol + "/connection/create"
+	return c.Post(ctx, path, req, nil)
+}
+
 // /v1/web/sync/task/detail captured from UGOS Pro 1.17.0.0095.
 type TaskDetail struct {
 	AvgDownloadSpeed  float64 `json:"avg_download_speed"`

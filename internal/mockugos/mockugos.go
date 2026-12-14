@@ -612,6 +612,11 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireAuth(w, r); !ok {
 		return
 	}
+	// Connection creation is protocol-scoped: /v1/web/sync/<protocol>/connection/create.
+	if strings.HasPrefix(path, "web/sync/") && strings.HasSuffix(path, "/connection/create") {
+		s.handleSyncBackupConnectionCreate(w, r, path)
+		return
+	}
 	switch path {
 	case "test/task":
 		s.handleTaskCreate(w, r)
@@ -723,6 +728,12 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "web/syncbackup/task/list":
 		s.handleSyncBackupTaskList(w, r)
+		return
+	case "web/syncbackup/task/create":
+		s.handleSyncBackupTaskCreate(w, r)
+		return
+	case "web/syncbackup/task/update":
+		s.handleSyncBackupTaskUpdate(w, r)
 		return
 	case "web/sync/task/detail":
 		s.handleSyncBackupTaskDetail(w, r)

@@ -372,3 +372,143 @@ func TestSyncBackupErrorSurface(t *testing.T) {
 		t.Errorf("error = %+v", ugosErr)
 	}
 }
+
+func TestCreateTask(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	ctx := context.Background()
+
+	id, err := syncbackup.CreateTask(ctx, c, syncbackup.TaskRequest{
+		TaskName:       "tf-new-task",
+		Protocol:       "rsync",
+		ConnectID:      1,
+		LocalPaths:     []string{"/volume1/ugtest16/src"},
+		RemotePaths:    []string{"/volume1/ugtest16/dst"},
+		FileBackupType: 1,
+		SyncMode:       "increment",
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if id != 2 {
+		t.Errorf("task id = %d, want 2", id)
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(s.LastSyncBackupBody("web/syncbackup/task/create")), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if body["task_name"] != "tf-new-task" || body["connect_id"] != float64(1) || body["sync_mode"] != "increment" {
+		t.Errorf("create body = %v", body)
+	}
+	page, err := syncbackup.ListTasks(ctx, c)
+	if err != nil {
+		t.Fatalf("ListTasks: %v", err)
+	}
+	if page.AllCount != 2 {
+		t.Errorf("all_count = %d, want 2", page.AllCount)
+	}
+	if _, ok := s.SyncBackupTask(2); !ok {
+		t.Error("created task 2 missing")
+	}
+}
+
+func TestCreateTaskRequiresConnection(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	_, err := syncbackup.CreateTask(context.Background(), c, syncbackup.TaskRequest{
+		TaskName:    "tf-new-task",
+		LocalPaths:  []string{"/volume1/ugtest16/src"},
+		RemotePaths: []string{"/volume1/ugtest16/dst"},
+	})
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) || ugosErr.Code != 1014 {
+		t.Fatalf("error = %v, want ugos error 1014", err)
+	}
+}
+
+func TestCreateTaskValidation(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	ctx := context.Background()
+
+	checks := []syncbackup.TaskRequest{
+		{LocalPaths: []string{"/a"}, RemotePaths: []string{"/b"}, ConnectID: 1},
+		{TaskName: "x", RemotePaths: []string{"/b"}, ConnectID: 1},
+		{TaskName: "x", LocalPaths: []string{"/a"}, ConnectID: 1},
+		{TaskName: "x", LocalPaths: []string{"  "}, RemotePaths: []string{"/b"}, ConnectID: 1},
+	}
+	for i, req := range checks {
+		if _, err := syncbackup.CreateTask(ctx, c, req); err == nil {
+			t.Errorf("case %d: invalid request accepted", i)
+		} else {
+			var verr *validate.Error
+			if !errors.As(err, &verr) {
+				t.Errorf("case %d: error = %T, want *validate.Error", i, err)
+			}
+		}
+	}
+}
+
+func TestUpdateTask(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	if err := syncbackup.UpdateTask(context.Background(), c, 1, syncbackup.TaskRequest{
+		TaskName:    "tf-renamed",
+		ConnectID:   1,
+		LocalPaths:  []string{"/volume1/ugtest16/src2"},
+		RemotePaths: []string{"/volume1/ugtest16/dst2"},
+	}); err != nil {
+		t.Fatalf("UpdateTask: %v", err)
+	}
+	task, ok := s.SyncBackupTask(1)
+	if !ok || task["task_name"] != "tf-renamed" {
+		t.Errorf("task after update = %+v", task)
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(s.LastSyncBackupBody("web/syncbackup/task/update")), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if body["id"] != float64(1) {
+		t.Errorf("update body id = %v, want 1", body["id"])
+	}
+	if err := syncbackup.UpdateTask(context.Background(), c, 0, syncbackup.TaskRequest{
+		TaskName: "x", LocalPaths: []string{"/a"}, RemotePaths: []string{"/b"},
+	}); err == nil {
+		t.Error("UpdateTask with id 0 accepted")
+	}
+}
+
+func TestCreateConnection(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	if err := syncbackup.CreateConnection(context.Background(), c, "rsync", syncbackup.ConnectionRequest{
+		Name: "tf-rsync-2",
+		IP:   "192.0.2.11",
+	}); err != nil {
+		t.Fatalf("CreateConnection: %v", err)
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(s.LastSyncBackupBody("web/sync/rsync/connection/create")), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if body["connect_name"] != "tf-rsync-2" || body["protocol"] != "rsync" {
+		t.Errorf("connection body = %v", body)
+	}
+	conns, err := syncbackup.ListConnections(context.Background(), c)
+	if err != nil {
+		t.Fatalf("ListConnections: %v", err)
+	}
+	if len(conns) != 2 {
+		t.Errorf("len(connections) = %d, want 2", len(conns))
+	}
+
+	if err := syncbackup.CreateConnection(context.Background(), c, "", syncbackup.ConnectionRequest{Name: "x"}); err == nil {
+		t.Error("empty protocol accepted")
+	}
+	if err := syncbackup.CreateConnection(context.Background(), c, "rsync", syncbackup.ConnectionRequest{}); err == nil {
+		t.Error("empty name accepted")
+	}
+}

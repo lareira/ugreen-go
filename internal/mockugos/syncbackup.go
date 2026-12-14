@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // syncBackupErr is an injected failure for one Sync & Backup endpoint.
@@ -645,14 +646,15 @@ func pageArgs(q url.Values) (page, size int) {
 	return page, size
 }
 
-// paginate returns one page of a list.
+// paginate returns one page of a list. Extreme page/size values clamp to
+// an empty out-of-range page instead of panicking on the slice bounds.
 func paginate(all []map[string]any, page, size int) []map[string]any {
 	start := (page - 1) * size
-	if start >= len(all) {
-		return []map[string]any{}
+	if start < 0 || start > len(all) {
+		start = len(all)
 	}
 	end := start + size
-	if end > len(all) {
+	if end < start || end > len(all) {
 		end = len(all)
 	}
 	out := make([]map[string]any, 0, end-start)
@@ -684,4 +686,163 @@ func cloneSlice(in []map[string]any) []map[string]any {
 		out[i] = cloneMap(v)
 	}
 	return out
+}
+
+// handleSyncBackupTaskCreate serves POST
+// /v2/web/syncbackup/task/create. It requires the task name and both path
+// lists, and a connection id (the real NAS answers 1014 without one).
+func (s *Server) handleSyncBackupTaskCreate(w http.ResponseWriter, r *http.Request) {
+	const path = "web/syncbackup/task/create"
+	body, e, failed := s.beginSyncBackup(path, r)
+	if failed {
+		s.Error(w, e.code, e.msg)
+		return
+	}
+	if r.Method != http.MethodPost {
+		s.Error(w, codeMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req map[string]any
+	_ = json.Unmarshal([]byte(body), &req)
+	if !hasTaskRequiredFields(req) {
+		s.Error(w, 1005, "Parameter error!")
+		return
+	}
+	if toInt(req["connect_id"]) == 0 {
+		s.Error(w, 1014, "Connection error. Please recreate the connection")
+		return
+	}
+	s.mu.Lock()
+	id := nextTaskID(s.syncbackupTasks)
+	req["id"] = id
+	req["task_id"] = id
+	s.syncbackupTasks = append(s.syncbackupTasks, req)
+	name, _ := req["task_name"].(string)
+	s.syncbackupDetails[id] = map[string]any{
+		"task_id": id, "task_name": name, "status": 0, "progress": 0,
+	}
+	s.mu.Unlock()
+	s.Success(w, map[string]any{"task_id": id})
+}
+
+// handleSyncBackupTaskUpdate serves POST
+// /v2/web/syncbackup/task/update. Only the id and the required fields are
+// validated; the rest replace the stored task.
+func (s *Server) handleSyncBackupTaskUpdate(w http.ResponseWriter, r *http.Request) {
+	const path = "web/syncbackup/task/update"
+	body, e, failed := s.beginSyncBackup(path, r)
+	if failed {
+		s.Error(w, e.code, e.msg)
+		return
+	}
+	if r.Method != http.MethodPost {
+		s.Error(w, codeMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req map[string]any
+	_ = json.Unmarshal([]byte(body), &req)
+	id := toInt(req["id"])
+	if id <= 0 || !hasTaskRequiredFields(req) {
+		s.Error(w, 1005, "Parameter error!")
+		return
+	}
+	s.mu.Lock()
+	found := false
+	for _, t := range s.syncbackupTasks {
+		if taskID(t) != id {
+			continue
+		}
+		for k, v := range req {
+			if k != "id" && k != "task_id" {
+				t[k] = v
+			}
+		}
+		found = true
+		break
+	}
+	s.mu.Unlock()
+	if !found {
+		s.Error(w, 20240, "")
+		return
+	}
+	s.Success(w, map[string]any{})
+}
+
+// handleSyncBackupConnectionCreate serves POST
+// /v1/web/sync/<protocol>/connection/create. It requires the connection
+// name; protocol is taken from the endpoint segment when the body omits it.
+func (s *Server) handleSyncBackupConnectionCreate(w http.ResponseWriter, r *http.Request, path string) {
+	body, e, failed := s.beginSyncBackup(path, r)
+	if failed {
+		s.Error(w, e.code, e.msg)
+		return
+	}
+	if r.Method != http.MethodPost {
+		s.Error(w, codeMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req map[string]any
+	_ = json.Unmarshal([]byte(body), &req)
+	name, _ := req["connect_name"].(string)
+	if name == "" {
+		s.Error(w, 20000, "param error")
+		return
+	}
+	// path is "web/sync/<protocol>/connection/create".
+	parts := strings.Split(path, "/")
+	if len(parts) >= 3 && req["protocol"] == nil {
+		req["protocol"] = parts[2]
+	}
+	s.mu.Lock()
+	id := nextConnectionID(s.syncbackupConnections)
+	req["connect_id"] = id
+	s.syncbackupConnections = append(s.syncbackupConnections, req)
+	s.mu.Unlock()
+	s.Success(w, map[string]any{})
+}
+
+// hasTaskRequiredFields reports whether a task request carries the fields
+// the server requires: a non-empty name and both path lists.
+func hasTaskRequiredFields(req map[string]any) bool {
+	name, _ := req["task_name"].(string)
+	if name == "" {
+		return false
+	}
+	local, _ := req["local_paths"].([]any)
+	remote, _ := req["remote_paths"].([]any)
+	return len(local) > 0 && len(remote) > 0
+}
+
+// toInt converts a JSON number (float64) or int to an int.
+func toInt(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case float64:
+		return int(n)
+	default:
+		return 0
+	}
+}
+
+// nextTaskID returns one past the highest task id.
+func nextTaskID(tasks []map[string]any) int {
+	max := 0
+	for _, t := range tasks {
+		if id := taskID(t); id > max {
+			max = id
+		}
+	}
+	return max + 1
+}
+
+// nextConnectionID returns one past the highest connection id.
+func nextConnectionID(conns []map[string]any) int {
+	max := 0
+	for _, c := range conns {
+		if id := toInt(c["connect_id"]); id > max {
+			max = id
+		}
+	}
+	return max + 1
 }

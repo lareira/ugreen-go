@@ -115,6 +115,9 @@ built-in test endpoints are:
 | GET | `/v1/web/sync/warn/list` | Sync & Backup warnings + log level (auth required) |
 | GET | `/v1/web/sync/connection/list` | remote sync/backup connections (auth required) |
 | GET | `/v2/web/syncbackup/task/list` | sync/backup tasks, paginated (auth required) |
+| POST | `/v2/web/syncbackup/task/create` | create a task (auth required) |
+| POST | `/v2/web/syncbackup/task/update` | update a task (auth required) |
+| POST | `/v1/web/sync/<protocol>/connection/create` | create a remote connection (auth required) |
 | GET | `/v1/web/sync/task/detail` | one task's live progress (auth required) |
 | POST | `/v2/web/syncbackup/task/action/start` | start a task (auth required) |
 | POST | `/v2/web/syncbackup/task/action/stop` | stop a task (auth required) |
@@ -194,9 +197,10 @@ against the mock.
 | `system` | machine info, firmware version/status, live readings, error paths, version contract (CheckVersion/VersionString) (issue #12) |
 | `files` | list, create folder, move/copy (async task flow), delete, rename, upload (raw bytes), download (3-step token flow), path validators, error paths, validation (issue #16) |
 | `apps` | list (installed and full-catalog request bodies), install/uninstall async tasks (expected-type terminal detection, missing/stale state guards, response seed), start/stop/status, info, states, install enum, error paths (issue #19) |
+| `syncbackup` | general settings, warnings, connections (list/create), tasks (create/update/list/detail), task control (start/stop/delete), task name/path checks, storage pools, logs, Syncthing device settings, pagination, validation, error paths (issue #26) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #12, #17, #16, #19) |
-| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + volumes + files + apps), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #17, #16, #19) |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #12, #17, #16, #19, #26) |
+| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + volumes + files + apps + syncbackup), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #17, #16, #19, #26) |
 
 ## Running unit tests
 

@@ -330,3 +330,91 @@ func TestSyncBackupTasksGetInvalidID(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncBackupTasksCreate(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "create",
+		"--name", "tf-new-task",
+		"--local-path", "/volume1/ugtest16/src",
+		"--remote-path", "/volume1/ugtest16/dst",
+		"--connect-id", "1",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("tasks create exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "created task 2") {
+		t.Errorf("stdout = %q, want the create confirmation", stdout)
+	}
+	if _, ok := s.SyncBackupTask(2); !ok {
+		t.Error("task 2 missing after create")
+	}
+}
+
+func TestSyncBackupTasksCreateDryRun(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "create",
+		"--name", "tf-new-task",
+		"--local-path", "/volume1/ugtest16/src",
+		"--remote-path", "/volume1/ugtest16/dst",
+		"--connect-id", "1", "--dry-run",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("tasks create --dry-run exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "POST /v2/web/syncbackup/task/create") || !strings.Contains(stdout, `"task_name": "tf-new-task"`) {
+		t.Errorf("stdout = %q, want the create preview", stdout)
+	}
+	if _, ok := s.SyncBackupTask(2); ok {
+		t.Error("dry-run created a task")
+	}
+}
+
+func TestSyncBackupTasksUpdate(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1",
+		"--name", "tf-renamed",
+		"--local-path", "/volume1/ugtest16/src",
+		"--remote-path", "/volume1/ugtest16/dst",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("tasks update exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "updated task 1") {
+		t.Errorf("stdout = %q, want the update confirmation", stdout)
+	}
+	if task, _ := s.SyncBackupTask(1); task["task_name"] != "tf-renamed" {
+		t.Errorf("task name = %v, want tf-renamed", task["task_name"])
+	}
+}
+
+func TestSyncBackupConnectionsCreate(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "connections", "create",
+		"--protocol", "rsync", "--name", "tf-rsync-2", "--ip", "192.0.2.11",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("connections create exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "created rsync connection tf-rsync-2") {
+		t.Errorf("stdout = %q, want the create confirmation", stdout)
+	}
+	stdout, _, code = runCLI(t, dir, append([]string{"syncbackup", "connections", "list"}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("connections list exit code = %d", code)
+	}
+	if !strings.Contains(stdout, "tf-rsync-2") {
+		t.Errorf("connections list = %q, want the new connection", stdout)
+	}
+}

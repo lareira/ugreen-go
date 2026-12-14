@@ -305,8 +305,9 @@ Sync & Backup app management (issue #26), discovered from the app's web
 bundle and verified against a real NAS (UGOS Pro 1.17.0.0095, Sync &
 Backup 1.19.0.0058). All endpoints require auth headers. The current app
 uses a **v2** task API (`/v2/web/syncbackup/...`) alongside the older
-**v1** web API (`/v1/web/sync/...`); the SDK models the v2 task list and
-task control with the v1 task detail, logs, and Syncthing settings.
+**v1** web API (`/v1/web/sync/...`); the SDK models the v2 task
+create/update/list/control with the v1 connection creation, task detail,
+logs, and Syncthing settings.
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -314,6 +315,9 @@ task control with the v1 task detail, logs, and Syncthing settings.
 | GET | `/v1/web/sync/warn/list` | Home-status warnings + `log_level` |
 | GET | `/v1/web/sync/connection/list` | Configured remote connections |
 | GET | `/v2/web/syncbackup/task/list?page=&size=` | Tasks (v2; `page`/`size` required) |
+| POST | `/v2/web/syncbackup/task/create` | Create a task (v2; requires a connection id) |
+| POST | `/v2/web/syncbackup/task/update` | Update a task (v2; full replacement) |
+| POST | `/v1/web/sync/<protocol>/connection/create` | Create a remote connection (v1) |
 | GET | `/v1/web/sync/task/detail?task_id=` | One task's live progress (v1) |
 | POST | `/v2/web/syncbackup/task/action/start` | Start a task (`{id}`) |
 | POST | `/v2/web/syncbackup/task/action/stop` | Stop a task (`{id}`) |
@@ -335,11 +339,26 @@ speed_limit_enable, transfer_log_reserved_items,
 transfer_log_reserved_time, uid, user, version_enable}`.
 `GET /v1/web/sync/warn/list` answers `{list, log_level}`.
 
+`POST /v1/web/sync/<protocol>/connection/create` creates a remote
+connection; `protocol` selects the endpoint segment (`rsync`, `nas`,
+`syncthing`, `webdav`, …). The body carries `connect_name` plus the
+protocol-specific fields (`ip`, `remote_user`, `remote_password`, `port`,
+`note`, speed limits, …). The connection appears in the list afterwards.
+
 `GET /v1/web/sync/connection/list` answers `{result: [Connection]}`; a
 connection carries `connect_id`, `connect_uuid`, `connect_name`,
 `display_name`, `protocol`, `sync_protocol`, `ip`, `connect_state`,
 `version`, `speed_limit_enable`, `speed_limit`, `note`, `device_type`, and
 `api_version`. The list is null/empty on a NAS with no connections.
+
+`POST /v2/web/syncbackup/task/create` takes `{task_name, local_paths,
+remote_paths, connect_id, protocol, …}`; the server requires the name and
+both path lists, and task creation additionally needs a configured
+connection (`connect_id` — without one the NAS answers 1014 "Connection
+error. Please recreate the connection"). `POST
+/v2/web/syncbackup/task/update` takes the same fields plus `id`; it is a
+full replacement, not a partial patch. Both answer `{task_id}` (create)
+or an empty data object (update).
 
 `GET /v2/web/syncbackup/task/list` requires the `page` and `size` query
 parameters (the app's validator rejects a request without them with 1005
@@ -373,10 +392,10 @@ carries `transferringCount`, and the task summary answers
 `{sn}`, `/v1/sync/syncthing/apiKey` answers `{result}`, and the relay
 configuration answers `{server, tips}`.
 
-**Not modeled:** task creation/update (`/v2/web/syncbackup/task/create`,
-`.../update` require a configured connection that the test NAS does not
-have), connection creation, backup-version management, and the v1 task
-policy list. Their shapes are recorded here for a later slice.
+**Not modeled:** backup-version management
+(`/v2/web/syncbackup/task/backup/version/list` and `.../delete`) and the
+v1 task policy list (`/v1/web/sync/task/policy/list`); both are listed in
+the inventory for a later slice.
 
 ## Version contract
 
@@ -552,7 +571,7 @@ lands in this inventory together with its domain slice.
 | Photos | `photos` | S9 | _pending_ |
 | Theater | `theater` | S10 | _pending_ |
 | Recycle Bin | `recyclebin` | S10 | _pending_ |
-| Sync & Backup | `syncbackup` | S11 | `/v1/web/sync/general/get`, `/v1/web/sync/warn/list`, `/v1/web/sync/connection/list`, `/v2/web/syncbackup/task/list`, `/v1/web/sync/task/detail`, `/v2/web/syncbackup/task/action/start`, `/v2/web/syncbackup/task/action/stop`, `/v2/web/syncbackup/task/delete`, `/v1/web/sync/taskname/check`, `/v2/web/syncbackup/task/path/check`, `/v2/web/syncbackup/depend/storage/pool`, `/v1/web/sync/log/task/summary`, `/v1/web/sync/log/task/list`, `/v1/web/sync/log/transfer/search`, `/v1/web/sync/log/operation/search`, `/v1/web/sync/syncthing/device/sn`, `/v1/sync/syncthing/apiKey`, `/v1/web/sync/syncthing/connection/config` |
+| Sync & Backup | `syncbackup` | S11 | `/v1/web/sync/general/get`, `/v1/web/sync/warn/list`, `/v1/web/sync/connection/list`, `/v2/web/syncbackup/task/list`, `/v2/web/syncbackup/task/create`, `/v2/web/syncbackup/task/update`, `/v1/web/sync/<protocol>/connection/create`, `/v1/web/sync/task/detail`, `/v2/web/syncbackup/task/action/start`, `/v2/web/syncbackup/task/action/stop`, `/v2/web/syncbackup/task/delete`, `/v1/web/sync/taskname/check`, `/v2/web/syncbackup/task/path/check`, `/v2/web/syncbackup/depend/storage/pool`, `/v1/web/sync/log/task/summary`, `/v1/web/sync/log/task/list`, `/v1/web/sync/log/transfer/search`, `/v1/web/sync/log/operation/search`, `/v1/web/sync/syncthing/device/sn`, `/v1/sync/syncthing/apiKey`, `/v1/web/sync/syncthing/connection/config` |
 
 ## Capture
 

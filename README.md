@@ -187,9 +187,10 @@ volumes, files, apps, and Sync & Backup domains (S1/S6/S7/S11):
 - `ugreen_apps_status` — live app service state
 - `ugreen_syncbackup_status` — Sync & Backup settings and warnings
 - `ugreen_syncbackup_tasks_list` / `ugreen_syncbackup_tasks_get` — sync/backup tasks and live progress
+- `ugreen_syncbackup_tasks_create` / `ugreen_syncbackup_tasks_update` — create/update a task
 - `ugreen_syncbackup_tasks_start` / `ugreen_syncbackup_tasks_stop` / `ugreen_syncbackup_tasks_delete` — task control
 - `ugreen_syncbackup_tasks_check_name` / `ugreen_syncbackup_tasks_check_paths` — task name/path checks
-- `ugreen_syncbackup_connections_list` — remote sync/backup connections
+- `ugreen_syncbackup_connections_list` / `ugreen_syncbackup_connections_create` — remote sync/backup connections
 - `ugreen_syncbackup_logs_summary` / `ugreen_syncbackup_logs_tasks` / `ugreen_syncbackup_logs_transfers` / `ugreen_syncbackup_logs_operations` — logs
 - `ugreen_syncbackup_pools` — storage pools available as backup targets
 - `ugreen_syncbackup_device` / `ugreen_syncbackup_api_key` — Syncthing device settings
