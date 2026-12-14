@@ -42,7 +42,11 @@ timestamp. Pagination via `page` / `page_size` query parameters.
 > live verification step. The user endpoints — the Control Panel's User
 > Management list, detail, create, edit, delete, and the name/password
 > validators — were captured from the web UI and verified against the same
-> NAS with the `users` package (issue #13). The rest of the inventory is
+> NAS with the `users` package (issue #13). The group endpoints — the
+> Control Panel's group list, detail, create, edit, and delete — follow the
+> web UI's User Group bundle and are implemented with the `groups` package
+> (issue #14); the env-gated integration tests are the live verification
+> step. The rest of the inventory is
 > populated as endpoints are captured and verified; each entry is added
 > together with its delivery slice and its per-domain doc in
 > [docs/domains/](domains/).
@@ -157,6 +161,45 @@ The NAS masks email addresses on read. The list/detail response may also
 carry `email_encrypted`; the SDK does not decrypt it, and a
 read-modify-write update sends back the masked `email` value unchanged,
 exactly as the web UI does for another user's form.
+
+## Groups
+
+Local user-group management (issue #14): create, read, update, delete, and
+list the administrator-created groups, with membership that references
+local users. The endpoint names and payloads follow the Control Panel's
+User Group bundle; the env-gated integration tests are the live
+verification step. All endpoints require auth headers.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v1/group/list?reverse=false` | List groups (`data.list`) |
+| GET | `/v1/group/info/{gid}` | One group (`data` is the group object) |
+| POST | `/v1/group/create` | Create a group; answers `{result: gid}` |
+| POST | `/v1/group/edit` | Update a group (full replacement; body carries `gid`) |
+| DELETE | `/v1/group/delete` | Delete groups; body is `[gid, ...]` |
+
+A group carries `gid`, `groupname`, `description`, `users`, and `utime`
+(Unix seconds). The list's `users` is `null` for a group with no members,
+otherwise `[{name, uid}]`; the detail reports only `groupname`,
+`description`, and members as `[{name}]`, so `groups.Get` fills in the
+requested gid. Built-in groups (`admin`, `users`, `ughomeusers`) are not
+listed, though a user's own `groups` names them.
+
+`POST /v1/group/create` takes `{groupname, description, users: [{name}]}`.
+The name is 1 to 64 characters, not only digits, not `root`, `admin`,
+`administrator`, or `none` (any case), and has no leading `-` or
+surrounding spaces; the description is at most 64 characters. The SDK
+validates those rules before sending. An unknown member name answers
+**9999** "Failed to operate". The NAS assigns and returns the new gid.
+
+`POST /v1/group/edit` is a **full replacement** of the name, description,
+and whole member list (`users: [{name}]`), with `gid`. Read the current
+group and overlay only the fields being changed (read-modify-write) so the
+members you did not name are preserved.
+
+`DELETE /v1/group/delete` takes a JSON array of gids (`[1000]`) and answers
+an empty data object. It is not password-protected (unlike user and volume
+deletion).
 
 ## Volumes
 
@@ -663,7 +706,7 @@ before submission. The users domain replicates two captured validators: `POST
 | Domain | Package | Slice | Endpoints |
 | --- | --- | --- | --- |
 | Users | `users` | S2 | `/v1/user/list`, `/v1/user/uid/{uid}`, `/v1/user/create`, `/v1/user/edit`, `/v1/user/delete`, `/v1/user/name/check`, `/v1/user/rule/password` |
-| Groups | `groups` | S2 | _pending_ |
+| Groups | `groups` | S2 | `/v1/group/list`, `/v1/group/info/{gid}`, `/v1/group/create`, `/v1/group/edit`, `/v1/group/delete` |
 | Shared folders | `shares` | S3 | _pending_ |
 | Files | `files` | S4 | `/v2/filemgr/getDirFileListV2`, `/v2/filemgr/createFolder`, `/v2/filemgr/cpOrMvPath`, `/v2/filemgr/delPaths`, `/v2/filemgr/rename`, `/v1/filemgr/fileUploadV2`, `/v2/filemgr/addPathsTask`, `/v2/filemgr/getDownloadToken`, `/v2/filemgr/downloadFile`, `/v1/filemgr/pathExist`, `/v1/filemgr/getVolumes`, `/v1/filemgr/getPathFreeSize`, `/v1/filemgr/determinePath`, `/v1/desktop/task/list`, `/v1/desktop/task/count` |
 | iSCSI | `iscsi` | S5 | _pending_ |
