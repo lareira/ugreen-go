@@ -419,7 +419,8 @@ function. The `apps` package polls `GET /v1/app/states` and maps the
 app's workflow entry to a task status: the operation's expected completed
 type is success (install 12 or 13, uninstall 11), another operation's
 completed entry is stale and ignored, and a missing entry is success only
-after a relevant entry was observed. A non-zero `error.code` is failure;
+after a relevant entry was observed (the install response's initial
+workflow type seeds that observation). A non-zero `error.code` is failure;
 anything else is running. The service status alone is not terminal: the
 NAS reports the app installed while the workflow is still finishing
 (**7026** "App installation in progress"), so the workflow state is

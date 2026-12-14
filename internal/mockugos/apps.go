@@ -158,12 +158,16 @@ func (s *Server) handleAppInfo(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	s.mu.Lock()
 	app, ok := s.apps[id]
+	var entry map[string]any
+	if ok {
+		entry = cloneApp(app)
+	}
 	s.mu.Unlock()
 	if !ok {
 		s.Error(w, client.CodeNotFound, "app not found")
 		return
 	}
-	writeEnvelope(w, 200, "success", app, s.elapsed())
+	writeEnvelope(w, 200, "success", entry, s.elapsed())
 }
 
 // handleAppPreCheckInstall serves POST /v1/app/preCheckInstall: the
@@ -425,7 +429,14 @@ func (s *Server) handleAppStates(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.appStatesCount++
 	code, msg := s.appStatesErrCode, s.appStatesErrMsg
-	states := s.appStates
+	states := make(map[string]map[string]any, len(s.appStates))
+	for id, st := range s.appStates {
+		m := make(map[string]any, len(st))
+		for k, v := range st {
+			m[k] = v
+		}
+		states[id] = m
+	}
 	s.mu.Unlock()
 	if s.failIfSet(w, code, msg) {
 		return
@@ -433,13 +444,27 @@ func (s *Server) handleAppStates(w http.ResponseWriter, r *http.Request) {
 	writeEnvelope(w, 200, "success", states, s.elapsed())
 }
 
-// cloneApp returns a deep-enough copy of an app entry for the list
-// handler to mutate (dropping the status section) without touching the
-// catalog.
+// cloneApp returns a deep-enough copy of an app entry that handlers can
+// mutate and marshal without racing the catalog. Nested maps (version,
+// localVersion, status) and slices are copied one level, which covers the
+// fields setters and task completion update.
 func cloneApp(app map[string]any) map[string]any {
-	entry := map[string]any{}
+	entry := make(map[string]any, len(app))
 	for k, v := range app {
-		entry[k] = v
+		switch vv := v.(type) {
+		case map[string]any:
+			m := make(map[string]any, len(vv))
+			for kk, x := range vv {
+				m[kk] = x
+			}
+			entry[k] = m
+		case []any:
+			s := make([]any, len(vv))
+			copy(s, vv)
+			entry[k] = s
+		default:
+			entry[k] = v
+		}
 	}
 	return entry
 }

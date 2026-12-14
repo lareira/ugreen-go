@@ -354,17 +354,17 @@ func TestInstallWait(t *testing.T) {
 	}
 }
 
-// TestInstallTaskRequiresObservedWorkflow pins the first-poll race: a
-// missing /v1/app/states entry before the workflow has been observed is
-// still running, not success.
-func TestInstallTaskRequiresObservedWorkflow(t *testing.T) {
+// TestUninstallTaskRequiresObservedWorkflow pins the first-poll race for an
+// operation without a seeded response: a missing /v1/app/states entry
+// before the workflow has been observed is still running, not success.
+func TestUninstallTaskRequiresObservedWorkflow(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
 	ctx := context.Background()
 
-	task, err := apps.Install(ctx, c, "com.ugreen.editor", "/volume1")
+	task, err := apps.Uninstall(ctx, c, "com.ugreen.iscsi")
 	if err != nil {
-		t.Fatalf("Install: %v", err)
+		t.Fatalf("Uninstall: %v", err)
 	}
 	// Simulate the workflow not being registered yet.
 	s.ClearAppStates()
@@ -377,13 +377,37 @@ func TestInstallTaskRequiresObservedWorkflow(t *testing.T) {
 	}
 
 	// Register and observe the running workflow, then let it finish.
-	s.SetAppState("com.ugreen.editor", 14, "packageHandling")
+	s.SetAppState("com.ugreen.iscsi", 5, "uninstalling")
 	if st, err := task.Status(ctx); err != nil || st.Status != client.TaskRunning {
 		t.Fatalf("Status with a running entry = %+v, %v; want running", st, err)
 	}
 	s.Task(s.LastTaskID()).Complete(nil)
 	if _, err := task.Wait(ctx); err != nil {
 		t.Fatalf("Wait: %v", err)
+	}
+}
+
+// TestInstallTaskSeededFromResponse pins the install-response seed: the
+// install response carries the workflow's initial type, so a task whose
+// workflow completes before the first poll still terminates instead of
+// looping.
+func TestInstallTaskSeededFromResponse(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	ctx := context.Background()
+
+	task, err := apps.Install(ctx, c, "com.ugreen.editor", "/volume1")
+	if err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	// Complete the task before Wait's first poll: the state is removed and
+	// never observed, but the response seeded the task as started.
+	s.Task(s.LastTaskID()).Complete(nil)
+	if _, err := task.Wait(ctx); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	if !s.AppInstalled("com.ugreen.editor") {
+		t.Error("editor not installed after Wait")
 	}
 }
 

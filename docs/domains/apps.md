@@ -118,6 +118,10 @@ response carries the workflow's initial state; the SDK returns a
   operation finished, so the task keeps polling.
 - **anything else** — still running.
 
+The install response's initial workflow type seeds the task as observed, so
+an install that completes before the first poll still terminates instead of
+polling forever.
+
 The service status alone is not a reliable terminal signal: the real NAS
 reports the app installed while the install workflow is still finishing,
 and rejects a follow-up operation with **7026** "App installation in

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"sync/atomic"
 
 	"github.com/lareira/ugreen-go/client"
 	"github.com/lareira/ugreen-go/validate"
@@ -367,7 +368,9 @@ func Install(ctx context.Context, c *client.Client, appID, volume string, opts .
 	if r, ok := out[appID]; ok && r.Error.Code != 0 {
 		return nil, fmt.Errorf("install %s: %s", appID, r.Error.Msg)
 	}
-	return installTask(c, appID, opts...), nil
+	// The install response carries the workflow's initial type; when it is
+	// non-zero, the workflow has started, so seed the task as observed.
+	return installTask(c, appID, out[appID].Type != 0, opts...), nil
 }
 
 // uninstallRequest is the body of POST /v1/app/uninstall, as captured
@@ -407,7 +410,7 @@ func Uninstall(ctx context.Context, c *client.Client, appID string, opts ...clie
 	if r, ok := out[appID]; ok && r.Error.Code != 0 {
 		return nil, fmt.Errorf("uninstall %s: %s", appID, r.Error.Msg)
 	}
-	return uninstallTask(c, appID, opts...), nil
+	return uninstallTask(c, appID, false, opts...), nil
 }
 
 // ctlRequest is the body of POST /v1/app/ctl, as captured from the web
@@ -482,7 +485,7 @@ func Status(ctx context.Context, c *client.Client, appIDs ...string) (map[string
 // AppState is one entry of GET /v1/app/states: the current workflow
 // state of an app (install, uninstall, or update), captured from UGOS Pro
 // 1.17.0.0095. The map is keyed by app id and is empty when no workflow
-// is running. Type is the workflow stage (see the AppStateType
+// is running. Type is the workflow stage (see the AppState*Completed
 // constants); Error.Code is 0 while the workflow proceeds.
 type AppState struct {
 	AppID   string `json:"appId"`
@@ -522,14 +525,17 @@ func States(ctx context.Context, c *client.Client) (map[string]AppState, error) 
 // (GET /v1/app/states) until the install completes. It accepts the
 // install- or update-completed type, or the workflow entry disappearing
 // after being observed; a lingering completed uninstall entry is not a
-// success.
+// success. The install response's initial workflow type seeds the task as
+// observed, so an install that completes before the first poll still
+// terminates.
 //
 // The service status alone is not a reliable terminal signal — the real NAS
 // reports the app installed while the install workflow is still finishing
 // (error 7026 "App installation in progress"), so the workflow state is the
 // authoritative tracker.
-func installTask(c *client.Client, appID string, opts ...client.TaskOption) *client.Task {
-	seen := false
+func installTask(c *client.Client, appID string, seed bool, opts ...client.TaskOption) *client.Task {
+	var seen atomic.Bool
+	seen.Store(seed)
 	return client.NewTaskFunc(c, appID, func(ctx context.Context) (client.TaskStatus, error) {
 		return appTaskStatus(ctx, c, appID, &seen,
 			AppStateInstallingCompleted, AppStateUpdatingCompleted)
@@ -539,8 +545,9 @@ func installTask(c *client.Client, appID string, opts ...client.TaskOption) *cli
 // uninstallTask is installTask for an uninstall: it accepts only the
 // uninstall-completed type, or the workflow entry disappearing after being
 // observed.
-func uninstallTask(c *client.Client, appID string, opts ...client.TaskOption) *client.Task {
-	seen := false
+func uninstallTask(c *client.Client, appID string, seed bool, opts ...client.TaskOption) *client.Task {
+	var seen atomic.Bool
+	seen.Store(seed)
 	return client.NewTaskFunc(c, appID, func(ctx context.Context) (client.TaskStatus, error) {
 		return appTaskStatus(ctx, c, appID, &seen, AppStateUninstallingCompleted)
 	}, opts...)
@@ -559,22 +566,23 @@ func completedAppState(typ int) bool {
 // appTaskStatus polls the app's workflow state and maps it to a task
 // status. expected is the set of completed types that terminate the
 // operation in progress (install accepts install and update completions;
-// uninstall accepts uninstall completion); seen records whether a relevant
-// workflow entry has been observed.
+// uninstall accepts uninstall completion); seen is an atomic flag recording
+// whether a relevant workflow entry has been observed, so concurrent
+// Status/Wait calls are safe.
 //
 // A non-zero error code is a failure. An expected completed type is a
 // success. A missing entry is a success only after a relevant entry was
 // seen — before the workflow registers, absence is not proof the operation
 // finished. Another operation's completed entry is stale, not a success.
 // Any other entry is still running.
-func appTaskStatus(ctx context.Context, c *client.Client, appID string, seen *bool, expected ...int) (client.TaskStatus, error) {
+func appTaskStatus(ctx context.Context, c *client.Client, appID string, seen *atomic.Bool, expected ...int) (client.TaskStatus, error) {
 	states, err := States(ctx, c)
 	if err != nil {
 		return client.TaskStatus{}, err
 	}
 	st, ok := states[appID]
 	if !ok {
-		if *seen {
+		if seen.Load() {
 			return client.TaskStatus{ID: appID, Status: client.TaskSuccess}, nil
 		}
 		return client.TaskStatus{ID: appID, Status: client.TaskRunning}, nil
@@ -584,12 +592,12 @@ func appTaskStatus(ctx context.Context, c *client.Client, appID string, seen *bo
 	}
 	for _, want := range expected {
 		if st.Type == want {
-			*seen = true
+			seen.Store(true)
 			return client.TaskStatus{ID: appID, Status: client.TaskSuccess}, nil
 		}
 	}
 	if !completedAppState(st.Type) {
-		*seen = true
+		seen.Store(true)
 	}
 	return client.TaskStatus{ID: appID, Status: client.TaskRunning}, nil
 }
