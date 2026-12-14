@@ -335,7 +335,44 @@ func (c *Client) DoRaw(ctx context.Context, method, path string, body []byte, qu
 // a failed download) is surfaced as the envelope's error instead of being
 // returned as bytes.
 func (c *Client) GetRaw(ctx context.Context, path string, query url.Values, extra http.Header) ([]byte, error) {
-	req, err := c.newRequest(ctx, http.MethodGet, path, nil, query, false, false, extra)
+	return c.getRaw(ctx, path, query, false, extra)
+}
+
+// GetRawWithSession performs an authenticated GET and returns the raw
+// response body. It is GetRaw for endpoints that require the session's auth
+// headers but answer a file instead of an envelope, such as the log export
+// (GET /v1/log/export answers CSV or HTML). The standard headers and the
+// auth headers are applied; the response is returned verbatim. A non-200
+// status is classified like Do, and a 200 body that is an error envelope is
+// surfaced as the envelope's error instead of being returned as bytes.
+//
+// The automatic re-auth on auth expiry (1024) applies exactly as in Do: the
+// request is retried once after a successful re-login.
+func (c *Client) GetRawWithSession(ctx context.Context, path string, query url.Values) ([]byte, error) {
+	body, err := c.getRawWithSession(ctx, path, query)
+	if err == nil || !IsAuthExpired(err) {
+		return body, err
+	}
+	if rerr := c.reauth(ctx); rerr != nil {
+		return nil, requestError(http.MethodGet, path, fmt.Errorf("re-auth: %w", rerr))
+	}
+	return c.getRawWithSession(ctx, path, query)
+}
+
+// getRawWithSession performs one authenticated raw GET, without retrying on
+// auth expiry.
+func (c *Client) getRawWithSession(ctx context.Context, path string, query url.Values) ([]byte, error) {
+	return c.getRaw(ctx, path, query, true, nil)
+}
+
+// getRaw performs one raw GET and returns the response body. When seal is
+// true the session's auth headers are applied; extra headers are applied
+// last, as in newRequest. A non-200 status is classified like Do (including
+// an error envelope when the body carries one), and a 200 body that is an
+// error envelope is surfaced as the envelope's error instead of being
+// returned as bytes.
+func (c *Client) getRaw(ctx context.Context, path string, query url.Values, seal bool, extra http.Header) ([]byte, error) {
+	req, err := c.newRequest(ctx, http.MethodGet, path, nil, query, seal, false, extra)
 	if err != nil {
 		return nil, err
 	}
@@ -345,15 +382,22 @@ func (c *Client) GetRaw(ctx context.Context, path string, query url.Values, extr
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
+		// An error status may still pair with an error envelope; prefer the
+		// envelope's code and message over the bare HTTP status.
+		if env, err := decodeEnvelope(resp.Body); err == nil && env.Code != 0 {
+			if e := envelopeError(env); e != nil {
+				return nil, requestError(http.MethodGet, req.URL.Path, e)
+			}
+		}
 		return nil, requestError(http.MethodGet, req.URL.Path, classifyError(resp.StatusCode, http.StatusText(resp.StatusCode), ""))
 	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, requestError(http.MethodGet, req.URL.Path, err)
 	}
-	// The download endpoint answers errors as envelopes (e.g. 1301 for an
-	// unknown token, captured from the real NAS). A raw endpoint that
-	// answers an error envelope is a failed download, not file bytes.
+	// A file endpoint that answers an error envelope is a failed request,
+	// not file bytes (e.g. 1301 for an unknown download token, or a failed
+	// log export).
 	if env, err := decodeEnvelope(bytes.NewReader(body)); err == nil && env.Code != 0 {
 		if e := envelopeError(env); e != nil {
 			return nil, requestError(http.MethodGet, req.URL.Path, e)
