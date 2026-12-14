@@ -35,13 +35,13 @@ All endpoints require auth headers. The list and detail endpoints carry
 - `groups` (`[{gid, name}]`), e.g. `admin`, `users`, `ughomeusers`, and
   user-created groups
 - `enable_home_dir`, `deny_change_pwd`, `enable_change_pwd`
-- `dir_quota` and `unit` (1 = MB, 2 = GB, 3 = TB)
+- `dir_quota` and `unit` (the web UI enum: 0 = MB, 1 = GB, 2 = TB)
 - `expire_time` (Unix seconds; -1 = never) and `expire_date`
 - `is_expired`, `is_domain`, `account_type`, `invite`, `sex`,
   `cloud_backup`, `icon_modify_time_sec`, `mobile_guide`
 - `otp_info` (the two-factor state: issuer, account, status, timestamps)
 
-Responses never include the password.
+The password field is always empty in responses.
 
 ## Operations
 
@@ -125,7 +125,7 @@ answers **1006**.
 ugreen user list
 ugreen user get 1000
 ugreen user create --username bob --password 'Hunter2!' --role users \
-  --email bob@example.com --group users --quota 5 --unit 2
+  --email bob@example.com --group users --quota 5 --unit 1
 ugreen user update 1000 --description 'admin account' --add-group family
 ugreen user update 1000 --password 'NewHunter2!'       # seal + policy check
 ugreen user delete 1001                                # defaults --password to the login password

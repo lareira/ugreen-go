@@ -14,7 +14,7 @@ package users_test
 //
 // The mutating test creates a uniquely-prefixed local user
 // (tfuser<ts>), exercises read/update/delete, and deletes it in a
-// t.Cleanup registered immediately after creation, so a failed or
+// t.Cleanup registered before creation, so a failed or
 // interrupted run cannot leave an account behind. Cleanup is registered
 // before creation and resolves the uniquely-prefixed name if the create
 // response was lost. The read-only test only
@@ -104,7 +104,7 @@ func TestUsersIntegrationReadOnly(t *testing.T) {
 
 // TestUsersIntegration exercises create → list → get → update → delete
 // against the real NAS. The account is uniquely prefixed and cleanup is
-// registered immediately after creation (bounded, and skipped once the
+// registered before creation (bounded, and skipped once the
 // test deletes the account itself).
 func TestUsersIntegration(t *testing.T) {
 	if !usersTestEnabled() {

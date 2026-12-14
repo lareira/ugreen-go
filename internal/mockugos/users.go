@@ -73,6 +73,15 @@ func (s *Server) UserCountFor(endpoint string) int {
 	return s.userCounts[endpoint]
 }
 
+// UserEmail returns the stored raw email of a user, for tests asserting
+// that a masked read-modify-write preserved it.
+func (s *Server) UserEmail(uid int) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	email, _ := s.userEntries[uid]["email"].(string)
+	return email
+}
+
 // LastUserBody returns the last request body served for a user endpoint.
 func (s *Server) LastUserBody(endpoint string) string {
 	s.mu.Lock()
@@ -287,8 +296,15 @@ func (s *Server) handleUserEdit(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	u, ok := s.userEntries[req.UID]
 	if ok {
+		// A masked email sent back unchanged means "leave it alone", as the
+		// web UI does for another user's form; an explicitly new address
+		// replaces it.
+		email := req.Email
+		if current, _ := u["email"].(string); current != "" && req.Email == maskEmail(current) {
+			email = current
+		}
 		u["username"] = req.Username
-		u["email"] = req.Email
+		u["email"] = email
 		u["description"] = req.Description
 		u["role"] = req.Role
 		u["groups"] = userGroups(req.Role, req.Groups)

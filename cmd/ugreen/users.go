@@ -148,7 +148,7 @@ func (f *userCreateFlags) add(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&f.enableHomeDir, "enable-home", false, "create the user's personal folder")
 	cmd.Flags().BoolVar(&f.denyChangePwd, "deny-change-password", false, "forbid the user from changing their password")
 	cmd.Flags().Int64Var(&f.quota, "quota", 0, "personal folder quota (0 = unlimited)")
-	cmd.Flags().IntVar(&f.unit, "unit", 1, "quota unit: 1 MB, 2 GB, 3 TB")
+	cmd.Flags().IntVar(&f.unit, "unit", 1, "quota unit: 0 MB, 1 GB, 2 TB")
 }
 
 func (f *userCreateFlags) request() users.CreateRequest {
@@ -233,7 +233,7 @@ func (f *userUpdateFlags) add(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&f.enableHome, "enable-home", false, "create or keep the personal folder")
 	cmd.Flags().BoolVar(&f.denyChangePwd, "deny-change-password", false, "forbid the user from changing their password")
 	cmd.Flags().Int64Var(&f.quota, "quota", 0, "personal folder quota (0 = unlimited)")
-	cmd.Flags().IntVar(&f.unit, "unit", 0, "quota unit: 1 MB, 2 GB, 3 TB")
+	cmd.Flags().IntVar(&f.unit, "unit", 0, "quota unit: 0 MB, 1 GB, 2 TB")
 	cmd.Flags().Int64Var(&f.expireTime, "expire-time", 0, "expiry as a Unix timestamp (-1 = never)")
 	cmd.Flags().StringVar(&f.expireDate, "expire-date", "", "expiry date, e.g. 2027-01-01")
 }

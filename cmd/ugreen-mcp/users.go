@@ -72,7 +72,7 @@ type userCreateArgs struct {
 	EnableHomeDir bool     `json:"enableHomeDir,omitempty" jsonschema:"Create the user's personal folder"`
 	DenyChangePwd bool     `json:"denyChangePwd,omitempty" jsonschema:"Forbid the user from changing their password"`
 	DirQuota      int64    `json:"dirQuota,omitempty" jsonschema:"Personal folder quota (0 = unlimited)"`
-	Unit          int      `json:"unit,omitempty" jsonschema:"Quota unit: 1 MB, 2 GB, 3 TB"`
+	Unit          *int     `json:"unit,omitempty" jsonschema:"Quota unit: 0 MB, 1 GB, 2 TB (defaults to GB)"`
 }
 
 // userCreate creates a user.
@@ -81,11 +81,15 @@ func (u *ugreenServer) userCreate(ctx context.Context, _ *mcp.CallToolRequest, a
 	if role == "" {
 		role = users.RoleUser
 	}
+	unit := users.UnitGB
+	if args.Unit != nil {
+		unit = users.Unit(*args.Unit)
+	}
 	uid, err := users.Create(ctx, u.c, users.CreateRequest{
 		Username: args.Username, Password: args.Password, Email: args.Email,
 		Description: args.Description, Role: role, Groups: args.Groups,
 		EnableHomeDir: args.EnableHomeDir, DenyChangePwd: args.DenyChangePwd,
-		DirQuota: args.DirQuota, Unit: users.Unit(args.Unit),
+		DirQuota: args.DirQuota, Unit: unit,
 	})
 	if err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
@@ -107,7 +111,7 @@ type userUpdateArgs struct {
 	EnableHomeDir *bool     `json:"enableHomeDir,omitempty" jsonschema:"Create or keep the personal folder"`
 	DenyChangePwd *bool     `json:"denyChangePwd,omitempty" jsonschema:"Forbid the user from changing their password"`
 	DirQuota      *int64    `json:"dirQuota,omitempty" jsonschema:"Personal folder quota (0 = unlimited)"`
-	Unit          *int      `json:"unit,omitempty" jsonschema:"Quota unit: 1 MB, 2 GB, 3 TB"`
+	Unit          *int      `json:"unit,omitempty" jsonschema:"Quota unit: 0 MB, 1 GB, 2 TB"`
 	ExpireTime    *int64    `json:"expireTime,omitempty" jsonschema:"Expiry as a Unix timestamp (-1 = never)"`
 	ExpireDate    *string   `json:"expireDate,omitempty" jsonschema:"Expiry date"`
 }

@@ -50,7 +50,7 @@ func TestUserTools(t *testing.T) {
 	created := callToolJSONArgs(t, cs, "ugreen_user_create", map[string]any{
 		"username": "bob", "password": "Hunter2!", "role": "users",
 		"email": "bob@example.com", "description": "created by MCP",
-		"groups": []any{"users"}, "dirQuota": 5, "unit": 1,
+		"groups": []any{"users"}, "dirQuota": 5,
 	})
 	if created["created"] != true || created["uid"] != float64(1002) {
 		t.Errorf("user_create = %v, want created uid 1002", created)
@@ -61,6 +61,9 @@ func TestUserTools(t *testing.T) {
 	}
 	if raw["username"] != "bob" || raw["description"] != "created by MCP" {
 		t.Errorf("create body = %v, want the tool arguments", raw)
+	}
+	if raw["unit"] != float64(1) {
+		t.Errorf("unit = %v, want 1 (GB default)", raw["unit"])
 	}
 
 	// ugreen_user_update: overlays only the provided fields

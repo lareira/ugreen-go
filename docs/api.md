@@ -130,8 +130,8 @@ A user carries `uid`, `ugreen_no`, `username`, `role` (`admin` or
 `users`), `email` (masked on read, e.g. `s****e@example.com`),
 `description`, `groups` (`[{gid, name}]`), `enable_home_dir`,
 `deny_change_pwd`, `dir_quota`/`unit`, `expire_time`/`expire_date`,
-`is_expired`, and the `otp_info` section. Responses never include the
-password.
+`is_expired`, and the `otp_info` section. The password field is always
+empty in responses.
 
 `POST /v1/user/create` takes `{username, password, email, description,
 role, groups: [{name}], enable_home_dir, deny_change_pwd, dir_quota,

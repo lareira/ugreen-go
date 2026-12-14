@@ -199,7 +199,7 @@ func TestCreate(t *testing.T) {
 	}
 }
 
-func TestCreateDefaultsUnit(t *testing.T) {
+func TestCreateUnitZeroIsMB(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
 
@@ -213,8 +213,8 @@ func TestCreateDefaultsUnit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if got.Unit != users.UnitGB {
-		t.Errorf("unit = %d, want %d (GB default)", got.Unit, users.UnitGB)
+	if got.Unit != users.UnitMB {
+		t.Errorf("unit = %d, want %d (MB, the enum zero value)", got.Unit, users.UnitMB)
 	}
 }
 
@@ -251,6 +251,7 @@ func TestCreateValidation(t *testing.T) {
 		{"missing role", users.CreateRequest{Username: "bob", Password: "Hunter2!"}},
 		{"bad role", users.CreateRequest{Username: "bob", Password: "Hunter2!", Role: "root"}},
 		{"negative quota", users.CreateRequest{Username: "bob", Password: "Hunter2!", Role: "users", DirQuota: -1}},
+		{"unknown unit", users.CreateRequest{Username: "bob", Password: "Hunter2!", Role: "users", Unit: 3}},
 	}
 	for _, tc := range cases {
 		if _, err := users.Create(context.Background(), c, tc.req); err == nil {
@@ -325,6 +326,9 @@ func TestUpdatePreservesMaskedEmail(t *testing.T) {
 	}
 	if updated.Email != current.Email {
 		t.Errorf("updated email = %q, want the masked value preserved (%q)", updated.Email, current.Email)
+	}
+	if got := s.UserEmail(1001); got != "alice@example.com" {
+		t.Errorf("stored email = %q, want the original raw email preserved", got)
 	}
 }
 

@@ -22,13 +22,15 @@ type Group struct {
 	Name string `json:"name"`
 }
 
-// Unit is the quota unit of a user's personal folder: MB, GB, or TB.
+// Unit is the quota unit of a user's personal folder, the web UI's enum:
+// MB = 0, GB = 1, TB = 2. The zero value is MB; the CLI and MCP tools
+// default an omitted unit to GB.
 type Unit int
 
 const (
-	UnitMB Unit = 1
-	UnitGB Unit = 2
-	UnitTB Unit = 3
+	UnitMB Unit = 0
+	UnitGB Unit = 1
+	UnitTB Unit = 2
 )
 
 // OTPInfo is the user's two-factor authentication state, the otp_info
@@ -162,16 +164,12 @@ func quotaError(quota int64) error {
 }
 
 // unitError returns the typed validation error for an unknown quota unit.
-// allowUnset permits 0, which the NAS uses when no quota is set.
-func unitError(unit Unit, allowUnset bool) error {
+func unitError(unit Unit) error {
 	if unit >= UnitMB && unit <= UnitTB {
 		return nil
 	}
-	if allowUnset && unit == 0 {
-		return nil
-	}
 	return &validate.Error{Fields: []validate.FieldError{
-		{Field: "unit", Msg: "must be 1 (MB), 2 (GB), or 3 (TB)"},
+		{Field: "unit", Msg: "must be 0 (MB), 1 (GB), or 2 (TB)"},
 	}}
 }
 
@@ -218,7 +216,7 @@ func (r CreateRequest) Validate() error {
 	if err := quotaError(r.DirQuota); err != nil {
 		return err
 	}
-	return unitError(r.Unit, true)
+	return unitError(r.Unit)
 }
 
 // createBody is the wire shape of CreateRequest. The password is
@@ -258,16 +256,12 @@ func Create(ctx context.Context, c *client.Client, req CreateRequest) (int, erro
 	if err := checkPasswordSealed(ctx, c, req.Username, sealed); err != nil {
 		return 0, err
 	}
-	unit := req.Unit
-	if unit == 0 {
-		unit = UnitGB
-	}
 	body := createBody{
 		Username: req.Username, Password: sealed, Email: req.Email,
 		Description: req.Description, Role: req.Role,
 		Groups:        groupsWire(req.Groups),
 		EnableHomeDir: req.EnableHomeDir, DenyChangePwd: req.DenyChangePwd,
-		DirQuota: req.DirQuota, Unit: unit,
+		DirQuota: req.DirQuota, Unit: req.Unit,
 	}
 	var out struct {
 		Result int `json:"result"`
@@ -333,7 +327,7 @@ func (r UpdateRequest) Validate(uid int) error {
 	if err := quotaError(r.DirQuota); err != nil {
 		return err
 	}
-	return unitError(r.Unit, true)
+	return unitError(r.Unit)
 }
 
 // updateBody is the wire shape of UpdateRequest, as captured from the web

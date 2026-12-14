@@ -116,7 +116,7 @@ func TestUserCreate(t *testing.T) {
 	stdout, stderr, code := runCLI(t, dir, append([]string{
 		"user", "create", "--username", "bob", "--password", "Hunter2!",
 		"--email", "bob@example.com", "--description", "created by CLI",
-		"--group", "users", "--quota", "5", "--unit", "1",
+		"--group", "users", "--quota", "5",
 	}, userArgs(s)...)...)
 	if code != 0 {
 		t.Fatalf("user create exit code = %d, stderr = %q", code, stderr)
@@ -134,6 +134,9 @@ func TestUserCreate(t *testing.T) {
 	}
 	if raw["username"] != "bob" || raw["role"] != "users" || raw["description"] != "created by CLI" {
 		t.Errorf("create body = %v, want the flag values", raw)
+	}
+	if raw["unit"] != float64(1) {
+		t.Errorf("unit = %v, want 1 (GB default)", raw["unit"])
 	}
 	if raw["password"] == "Hunter2!" || raw["password"] == "" {
 		t.Errorf("create password = %v, want a sealed value", raw["password"])
