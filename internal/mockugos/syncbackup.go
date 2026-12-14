@@ -716,6 +716,27 @@ func (s *Server) handleSyncBackupTaskCreate(w http.ResponseWriter, r *http.Reque
 	id := nextTaskID(s.syncbackupTasks)
 	req["id"] = id
 	req["task_id"] = id
+	// Populate the server-derived fields a list response carries so the
+	// created task is indistinguishable from a listed one.
+	if _, ok := req["task_type"]; !ok {
+		req["task_type"] = "sync"
+	}
+	if _, ok := req["status"]; !ok {
+		req["status"] = 0
+	}
+	if _, ok := req["progress"]; !ok {
+		req["progress"] = 0
+	}
+	if _, ok := req["connect_name"]; !ok {
+		for _, conn := range s.syncbackupConnections {
+			if toInt(conn["connect_id"]) == toInt(req["connect_id"]) {
+				if name, ok := conn["connect_name"].(string); ok {
+					req["connect_name"] = name
+				}
+				break
+			}
+		}
+	}
 	s.syncbackupTasks = append(s.syncbackupTasks, req)
 	name, _ := req["task_name"].(string)
 	s.syncbackupDetails[id] = map[string]any{

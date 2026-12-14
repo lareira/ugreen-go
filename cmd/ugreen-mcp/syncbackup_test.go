@@ -157,6 +157,22 @@ func TestSyncBackupWriteTools(t *testing.T) {
 	if updated["updated"] != true {
 		t.Errorf("tasks_update = %v", updated)
 	}
+	// The read-modify-write update preserves the fields not supplied.
+	list := callToolJSON(t, cs, "ugreen_syncbackup_tasks_list")
+	tasks, _ := list["list"].([]any)
+	var updatedTask map[string]any
+	for _, raw := range tasks {
+		t, _ := raw.(map[string]any)
+		if t["id"] == float64(2) {
+			updatedTask = t
+		}
+	}
+	if updatedTask == nil {
+		t.Fatalf("updated task 2 missing from the list: %v", list)
+	}
+	if updatedTask["task_name"] != "tf-renamed" || updatedTask["task_type"] != "sync" {
+		t.Errorf("updated task = %v, want name changed and task_type preserved", updatedTask)
+	}
 
 	conn := callToolJSONArgs(t, cs, "ugreen_syncbackup_connections_create", map[string]any{
 		"protocol": "rsync",

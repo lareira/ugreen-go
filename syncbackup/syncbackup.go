@@ -202,6 +202,30 @@ func ListTasks(ctx context.Context, c *client.Client, opts ...PageOption) (*Task
 	return &out, nil
 }
 
+// FindTask finds a task by id, paging through the list so a task beyond
+// the first page is still found. It returns nil, nil when the task does
+// not exist.
+func FindTask(ctx context.Context, c *client.Client, taskID int) (*Task, error) {
+	if err := requireTaskID(taskID); err != nil {
+		return nil, err
+	}
+	const pageSize = 100
+	for page := 1; ; page++ {
+		p, err := ListTasks(ctx, c, WithPage(page), WithSize(pageSize))
+		if err != nil {
+			return nil, err
+		}
+		for i := range p.List {
+			if p.List[i].ID == taskID || p.List[i].TaskID == taskID {
+				return &p.List[i], nil
+			}
+		}
+		if len(p.List) == 0 || page*pageSize >= p.AllCount {
+			return nil, nil
+		}
+	}
+}
+
 // TaskRequest is the body of the v2 task create/update endpoints: the task
 // name, the local and remote paths, the connection, and the optional
 // schedule and backup-mode fields. The server requires the name and both
@@ -210,6 +234,7 @@ func ListTasks(ctx context.Context, c *client.Client, opts ...PageOption) (*Task
 // "Connection error. Please recreate the connection".
 type TaskRequest struct {
 	TaskName            string   `json:"task_name"`
+	TaskType            string   `json:"task_type,omitempty"`
 	Protocol            string   `json:"protocol,omitempty"`
 	BackupDest          int      `json:"backup_dest,omitempty"`
 	SyncDest            int      `json:"sync_dest,omitempty"`
@@ -219,6 +244,7 @@ type TaskRequest struct {
 	FileBackupType      int      `json:"file_backup_type,omitempty"`
 	SyncMode            string   `json:"sync_mode,omitempty"`
 	StartBackupSchedule bool     `json:"start_backup_schedule,omitempty"`
+	IsSchedule          int      `json:"is_schedule"`
 	IntervalType        int      `json:"interval_type,omitempty"`
 	IntervalUnit        string   `json:"interval_unit,omitempty"`
 	WeekList            []int    `json:"week_list,omitempty"`
@@ -278,6 +304,7 @@ func TaskRequestFromTask(t Task) TaskRequest {
 	}
 	return TaskRequest{
 		TaskName:            t.Name,
+		TaskType:            t.TaskType,
 		Protocol:            t.Protocol,
 		BackupDest:          t.BackupDest,
 		SyncDest:            t.SyncDest,
@@ -287,6 +314,7 @@ func TaskRequestFromTask(t Task) TaskRequest {
 		FileBackupType:      t.FileBackupType,
 		SyncMode:            t.SyncMode,
 		StartBackupSchedule: t.StartBackupSchedule,
+		IsSchedule:          t.IsSchedule,
 		IntervalType:        t.IntervalType,
 		IntervalUnit:        t.IntervalUnit,
 		WeekList:            t.WeekList,

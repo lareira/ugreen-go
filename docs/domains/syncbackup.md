@@ -175,7 +175,7 @@ pass (read-modify-write), so unexposed fields are preserved under the
 full-replacement API. `connections create`, `tasks create`, `tasks
 update`, `tasks start`, `tasks stop`, and `tasks delete` accept
 `--dry-run`, which previews the request body; the read-only commands
-reject it.
+reject it. `connections create --dry-run` redacts the remote password.
 
 ## MCP tools
 

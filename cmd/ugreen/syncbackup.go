@@ -161,7 +161,8 @@ func newSyncBackupConnectionsCreateCmd(a *app) *cobra.Command {
 		Long: `Creates a remote sync/backup connection (POST
 /v1/web/sync/<protocol>/connection/create). Protocol selects the endpoint
 segment, e.g. rsync, nas, syncthing, or webdav. With --dry-run the
-request is previewed without sending it.`,
+request is previewed without sending it (the remote password is
+redacted).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req := syncbackup.ConnectionRequest{
 				Name: name, Protocol: protocol, IP: ip,
@@ -172,7 +173,11 @@ request is previewed without sending it.`,
 				return err
 			}
 			if a.dryRun {
-				return a.previewRequest(http.MethodPost, path, req)
+				preview := req
+				if preview.RemotePassword != "" {
+					preview.RemotePassword = "<redacted>"
+				}
+				return a.previewRequest(http.MethodPost, path, preview)
 			}
 			c, _, err := a.clientWithSession()
 			if err != nil {
@@ -446,17 +451,9 @@ are needed).`,
 // currentTaskRequest reads the task and overlays only the flags the user
 // passed, so a full-replacement update does not clobber unexposed fields.
 func (a *app) currentTaskRequest(cmd *cobra.Command, c *client.Client, id int, f *taskRequestFlags) (syncbackup.TaskRequest, error) {
-	page, err := syncbackup.ListTasks(cmd.Context(), c, syncbackup.WithPage(1), syncbackup.WithSize(1000))
+	current, err := syncbackup.FindTask(cmd.Context(), c, id)
 	if err != nil {
 		return syncbackup.TaskRequest{}, err
-	}
-	var current *syncbackup.Task
-	for i := range page.List {
-		t := &page.List[i]
-		if t.ID == id || t.TaskID == id {
-			current = t
-			break
-		}
 	}
 	if current == nil {
 		return syncbackup.TaskRequest{}, fmt.Errorf("task %d not found", id)

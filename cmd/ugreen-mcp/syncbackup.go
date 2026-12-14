@@ -38,7 +38,7 @@ func addSyncBackupTools(s *mcp.Server, u *ugreenServer) {
 	}, u.syncbackupTasksCreate)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_syncbackup_tasks_update",
-		Description: "Update a sync or backup task. The full task is required: name and both path lists.",
+		Description: "Update a sync or backup task. Only taskId is required; other fields are overlaid on the current task (read-modify-write).",
 	}, u.syncbackupTasksUpdate)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_syncbackup_tasks_get",
@@ -203,17 +203,9 @@ func (u *ugreenServer) syncbackupTasksUpdate(ctx context.Context, _ *mcp.CallToo
 	if args.TaskID <= 0 {
 		return nil, nil, fmt.Errorf("syncbackup: taskId is required")
 	}
-	page, err := syncbackup.ListTasks(ctx, u.c, syncbackup.WithPage(1), syncbackup.WithSize(1000))
+	current, err := syncbackup.FindTask(ctx, u.c, args.TaskID)
 	if err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
-	}
-	var current *syncbackup.Task
-	for i := range page.List {
-		t := &page.List[i]
-		if t.ID == args.TaskID || t.TaskID == args.TaskID {
-			current = t
-			break
-		}
 	}
 	if current == nil {
 		return nil, nil, fmt.Errorf("syncbackup: task %d not found", args.TaskID)

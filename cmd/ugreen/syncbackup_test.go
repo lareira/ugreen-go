@@ -401,6 +401,9 @@ func TestSyncBackupTasksUpdate(t *testing.T) {
 	if task["connect_id"] != float64(1) && task["connect_id"] != 1 {
 		t.Errorf("connect_id = %v, want the current connection preserved", task["connect_id"])
 	}
+	if task["task_type"] != "sync" {
+		t.Errorf("task_type = %v, want sync preserved", task["task_type"])
+	}
 }
 
 func TestSyncBackupConnectionsCreate(t *testing.T) {
@@ -439,5 +442,24 @@ func TestSyncBackupConnectionsCreateDryRunInvalidProtocol(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "protocol") {
 		t.Errorf("stderr = %q, want a protocol validation error", stderr)
+	}
+}
+
+func TestSyncBackupConnectionsCreateDryRunRedactsPassword(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "connections", "create",
+		"--protocol", "rsync", "--name", "tf-rsync", "--password", "hunter2", "--dry-run",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("connections create --dry-run exit code = %d, stderr = %q", code, stderr)
+	}
+	if strings.Contains(stdout, "hunter2") {
+		t.Errorf("stdout leaks the remote password:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "<redacted>") {
+		t.Errorf("stdout = %q, want the redacted password placeholder", stdout)
 	}
 }

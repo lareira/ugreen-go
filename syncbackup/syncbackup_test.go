@@ -458,17 +458,24 @@ func TestUpdateTask(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
 
-	if err := syncbackup.UpdateTask(context.Background(), c, 1, syncbackup.TaskRequest{
-		TaskName:    "tf-renamed",
-		ConnectID:   1,
-		LocalPaths:  []string{"/volume1/ugtest16/src2"},
-		RemotePaths: []string{"/volume1/ugtest16/dst2"},
-	}); err != nil {
+	current, err := syncbackup.FindTask(context.Background(), c, 1)
+	if err != nil || current == nil {
+		t.Fatalf("FindTask: %v (task %v)", err, current)
+	}
+	req := syncbackup.TaskRequestFromTask(*current)
+	req.TaskName = "tf-renamed"
+	if err := syncbackup.UpdateTask(context.Background(), c, 1, req); err != nil {
 		t.Fatalf("UpdateTask: %v", err)
 	}
 	task, ok := s.SyncBackupTask(1)
 	if !ok || task["task_name"] != "tf-renamed" {
 		t.Errorf("task after update = %+v", task)
+	}
+	if task["task_type"] != "sync" {
+		t.Errorf("task_type = %v, want sync preserved by TaskRequestFromTask", task["task_type"])
+	}
+	if _, ok := task["is_schedule"]; !ok {
+		t.Error("is_schedule dropped by the read-modify-write update")
 	}
 	var body map[string]any
 	if err := json.Unmarshal([]byte(s.LastSyncBackupBody("web/syncbackup/task/update")), &body); err != nil {
@@ -541,6 +548,7 @@ func TestTaskRequestFromTask(t *testing.T) {
 	got := syncbackup.TaskRequestFromTask(syncbackup.Task{
 		ID:                  7,
 		Name:                "tf-task",
+		TaskType:            "backup",
 		Protocol:            "rsync",
 		ConnectID:           3,
 		BackupLocalPaths:    []string{"/src"},
@@ -548,6 +556,7 @@ func TestTaskRequestFromTask(t *testing.T) {
 		FileBackupType:      2,
 		SyncMode:            "mirror",
 		StartBackupSchedule: true,
+		IsSchedule:          2,
 		IntervalType:        1,
 		WeekList:            []int{1, 2},
 		StartBackupPolicy:   true,
@@ -557,13 +566,39 @@ func TestTaskRequestFromTask(t *testing.T) {
 		InsertExtBackup:     true,
 	})
 	want := syncbackup.TaskRequest{
-		TaskName: "tf-task", Protocol: "rsync", ConnectID: 3,
+		TaskName: "tf-task", TaskType: "backup", Protocol: "rsync", ConnectID: 3,
 		LocalPaths: []string{"/src"}, RemotePaths: []string{"/dst"},
 		FileBackupType: 2, SyncMode: "mirror", StartBackupSchedule: true,
-		IntervalType: 1, WeekList: []int{1, 2}, StartBackupPolicy: true,
+		IsSchedule: 2, IntervalType: 1, WeekList: []int{1, 2}, StartBackupPolicy: true,
 		SaveVersions: 5, LimitSize: 1024, BackupMode: 1, InsertExtBackup: true,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("TaskRequestFromTask = %+v, want %+v", got, want)
+	}
+}
+
+func TestFindTaskPages(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	tasks := make([]map[string]any, 250)
+	for i := range tasks {
+		tasks[i] = map[string]any{"id": i + 1, "task_id": i + 1, "task_name": "task"}
+	}
+	s.SetSyncBackupTasks(tasks)
+
+	got, err := syncbackup.FindTask(context.Background(), c, 250)
+	if err != nil {
+		t.Fatalf("FindTask: %v", err)
+	}
+	if got == nil || got.ID != 250 {
+		t.Fatalf("FindTask(250) = %+v, want task 250", got)
+	}
+	missing, err := syncbackup.FindTask(context.Background(), c, 999)
+	if err != nil {
+		t.Fatalf("FindTask(999): %v", err)
+	}
+	if missing != nil {
+		t.Errorf("FindTask(999) = %+v, want nil", missing)
 	}
 }
