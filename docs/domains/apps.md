@@ -108,10 +108,14 @@ response carries the workflow's initial state; the SDK returns a
 `*client.Task` built with `client.NewTaskFunc` (issue #19) that polls
 `GET /v1/app/states` and maps the app's workflow entry to a task status:
 
-- **no entry** — the workflow is gone; success.
 - **`error.code != 0`** — failure (the task's message is `error.msg`).
-- **completed type** — success: `AppStateUninstallingCompleted` (11),
-  `AppStateInstallingCompleted` (12), `AppStateUpdatingCompleted` (13).
+- **expected completed type** — success: an install accepts
+  `AppStateInstallingCompleted` (12) or `AppStateUpdatingCompleted` (13);
+  an uninstall accepts `AppStateUninstallingCompleted` (11). A completed
+  entry of another type is stale (entries linger briefly) and is ignored.
+- **no entry** — success only after a relevant workflow entry was
+  observed. Before the workflow registers, absence is not proof the
+  operation finished, so the task keeps polling.
 - **anything else** — still running.
 
 The service status alone is not a reliable terminal signal: the real NAS

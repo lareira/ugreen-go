@@ -22,16 +22,22 @@ func appsArgs(s *mockugos.Server) []string {
 }
 
 // completeLastAppTask waits for the mock to create an app task that is
-// still running (the CLI's install or uninstall) and completes it, so the
-// CLI's Wait returns. The install/uninstall effect applies when the task
-// completes, mirroring the real NAS.
+// still running (the CLI's install or uninstall), waits for the CLI's Wait
+// to poll /v1/app/states at least once, then completes it. The task's
+// terminal detection requires the workflow entry to be observed, so
+// completing it before the first poll would leave Wait waiting. The
+// install/uninstall effect applies when the task completes, mirroring the
+// real NAS.
 func completeLastAppTask(s *mockugos.Server) {
+	base := s.AppStatesCount()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if id := s.LastTaskID(); id != "" {
-			if t := s.Task(id); t != nil && t.IsRunning() {
-				t.Complete(map[string]any{"done": true})
-				return
+		if s.AppStatesCount() > base {
+			if id := s.LastTaskID(); id != "" {
+				if t := s.Task(id); t != nil && t.IsRunning() {
+					t.Complete(map[string]any{"done": true})
+					return
+				}
 			}
 		}
 		time.Sleep(time.Millisecond)

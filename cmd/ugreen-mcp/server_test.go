@@ -554,7 +554,7 @@ func TestAppsTools(t *testing.T) {
 	}
 
 	// ugreen_apps_install: installs TextEdit, waiting for the task.
-	go completeLastTask(s)
+	go completeLastAppTask(s)
 	installed := callToolJSONArgs(t, cs, "ugreen_apps_install", map[string]any{
 		"appId": "com.ugreen.editor", "volume": "/volume1",
 	})
@@ -601,7 +601,7 @@ func TestAppsTools(t *testing.T) {
 	}
 
 	// ugreen_apps_uninstall: uninstalls TextEdit, waiting for the task.
-	go completeLastTask(s)
+	go completeLastAppTask(s)
 	uninstalled := callToolJSONArgs(t, cs, "ugreen_apps_uninstall", map[string]any{"appId": "com.ugreen.editor"})
 	if uninstalled["uninstalled"] != true {
 		t.Errorf("apps_uninstall = %v, want uninstalled:true", uninstalled)
@@ -620,6 +620,26 @@ func mustJSON(t *testing.T, v any) string {
 		t.Fatalf("marshal: %v", err)
 	}
 	return string(b)
+}
+
+// completeLastAppTask waits for an app tool's Wait to poll
+// /v1/app/states before completing the running task. The task's terminal
+// detection requires the workflow entry to be observed, so completing it
+// before the first poll would leave Wait waiting.
+func completeLastAppTask(s *mockugos.Server) {
+	base := s.AppStatesCount()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if s.AppStatesCount() > base {
+			if id := s.LastTaskID(); id != "" {
+				if t := s.Task(id); t != nil && t.IsRunning() {
+					t.Complete(map[string]any{"done": true})
+					return
+				}
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // completeLastTask waits for the mock to create a task that is still

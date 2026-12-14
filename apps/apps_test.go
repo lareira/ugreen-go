@@ -310,6 +310,12 @@ func TestInstall(t *testing.T) {
 		t.Error("editor installed before the task completed, want not installed")
 	}
 
+	// Observe the running workflow before completing it: absence before the
+	// workflow has been seen is not a terminal signal.
+	if st, err := task.Status(context.Background()); err != nil || st.Status != client.TaskRunning {
+		t.Fatalf("Status before completion = %+v, %v; want running", st, err)
+	}
+
 	// Completing the task applies the install.
 	s.Task(s.LastTaskID()).Complete(nil)
 	if _, err := task.Wait(context.Background()); err != nil {
@@ -345,6 +351,108 @@ func TestInstallWait(t *testing.T) {
 	}
 	if !s.AppInstalled("com.ugreen.editor") {
 		t.Error("editor not installed after Wait")
+	}
+}
+
+// TestInstallTaskRequiresObservedWorkflow pins the first-poll race: a
+// missing /v1/app/states entry before the workflow has been observed is
+// still running, not success.
+func TestInstallTaskRequiresObservedWorkflow(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	ctx := context.Background()
+
+	task, err := apps.Install(ctx, c, "com.ugreen.editor", "/volume1")
+	if err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	// Simulate the workflow not being registered yet.
+	s.ClearAppStates()
+	st, err := task.Status(ctx)
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if st.Status != client.TaskRunning {
+		t.Fatalf("Status with no observed entry = %q, want %q", st.Status, client.TaskRunning)
+	}
+
+	// Register and observe the running workflow, then let it finish.
+	s.SetAppState("com.ugreen.editor", 14, "packageHandling")
+	if st, err := task.Status(ctx); err != nil || st.Status != client.TaskRunning {
+		t.Fatalf("Status with a running entry = %+v, %v; want running", st, err)
+	}
+	s.Task(s.LastTaskID()).Complete(nil)
+	if _, err := task.Wait(ctx); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+}
+
+// TestInstallTaskIgnoresOtherCompletedState pins the stale-entry guard: a
+// lingering completed uninstall entry (11) is not success for an install.
+func TestInstallTaskIgnoresOtherCompletedState(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	ctx := context.Background()
+
+	task, err := apps.Install(ctx, c, "com.ugreen.editor", "/volume1")
+	if err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	// A previous uninstall's completed entry lingers while the install runs.
+	s.SetAppState("com.ugreen.editor", apps.AppStateUninstallingCompleted, "uninstalling")
+	st, err := task.Status(ctx)
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if st.Status != client.TaskRunning {
+		t.Fatalf("Status with a stale completed uninstall = %q, want %q", st.Status, client.TaskRunning)
+	}
+	// The install's completed type is terminal.
+	s.SetAppState("com.ugreen.editor", apps.AppStateInstallingCompleted, "installing")
+	st, err = task.Status(ctx)
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if st.Status != client.TaskSuccess {
+		t.Fatalf("Status with the install completed type = %q, want %q", st.Status, client.TaskSuccess)
+	}
+}
+
+// TestStatusInstalledWithUpdate pins the mock's install enum: an app with
+// install 2 is installed (with an update available), and start/stop work.
+func TestStatusInstalledWithUpdate(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	ctx := context.Background()
+	s.SetAppInstall("com.ugreen.photo", apps.AppInstalledUpdateAvailable)
+
+	st, err := apps.Status(ctx, c, "com.ugreen.photo")
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	photo := st["com.ugreen.photo"]
+	if !photo.IsInstalled || photo.Install != apps.AppInstalledUpdateAvailable {
+		t.Fatalf("photo status = %+v, want installed with install 2", photo)
+	}
+	if err := apps.Stop(ctx, c, "com.ugreen.photo"); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	st, err = apps.Status(ctx, c, "com.ugreen.photo")
+	if err != nil {
+		t.Fatalf("Status after stop: %v", err)
+	}
+	if st["com.ugreen.photo"].IsRunning {
+		t.Error("photo still running after Stop")
+	}
+	if err := apps.Start(ctx, c, "com.ugreen.photo"); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	st, err = apps.Status(ctx, c, "com.ugreen.photo")
+	if err != nil {
+		t.Fatalf("Status after start: %v", err)
+	}
+	if !st["com.ugreen.photo"].IsRunning {
+		t.Error("photo not running after Start")
 	}
 }
 
@@ -447,6 +555,11 @@ func TestUninstall(t *testing.T) {
 	// completes.
 	if !s.AppInstalled("com.ugreen.iscsi") {
 		t.Error("iscsi gone before the task completed, want still installed")
+	}
+
+	// Observe the running workflow before completing it.
+	if st, err := task.Status(context.Background()); err != nil || st.Status != client.TaskRunning {
+		t.Fatalf("Status before completion = %+v, %v; want running", st, err)
 	}
 
 	// Completing the task applies the uninstall.

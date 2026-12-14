@@ -519,46 +519,77 @@ func States(ctx context.Context, c *client.Client) (map[string]AppState, error) 
 }
 
 // installTask returns a task handle that polls the app's workflow state
-// (GET /v1/app/states) until the install completes: the workflow entry
-// disappears or reaches a completed type. The service status alone is not
-// a reliable terminal signal — the real NAS reports the app installed
-// while the install workflow is still finishing (error 7026 "App
-// installation in progress"), so the workflow state is the authoritative
-// tracker.
+// (GET /v1/app/states) until the install completes. It accepts the
+// install- or update-completed type, or the workflow entry disappearing
+// after being observed; a lingering completed uninstall entry is not a
+// success.
+//
+// The service status alone is not a reliable terminal signal — the real NAS
+// reports the app installed while the install workflow is still finishing
+// (error 7026 "App installation in progress"), so the workflow state is the
+// authoritative tracker.
 func installTask(c *client.Client, appID string, opts ...client.TaskOption) *client.Task {
+	seen := false
 	return client.NewTaskFunc(c, appID, func(ctx context.Context) (client.TaskStatus, error) {
-		return appTaskStatus(ctx, c, appID)
+		return appTaskStatus(ctx, c, appID, &seen,
+			AppStateInstallingCompleted, AppStateUpdatingCompleted)
 	}, opts...)
 }
 
-// uninstallTask returns a task handle that polls the app's workflow state
-// (GET /v1/app/states) until the uninstall completes: the workflow entry
-// disappears or reaches a completed type.
+// uninstallTask is installTask for an uninstall: it accepts only the
+// uninstall-completed type, or the workflow entry disappearing after being
+// observed.
 func uninstallTask(c *client.Client, appID string, opts ...client.TaskOption) *client.Task {
+	seen := false
 	return client.NewTaskFunc(c, appID, func(ctx context.Context) (client.TaskStatus, error) {
-		return appTaskStatus(ctx, c, appID)
+		return appTaskStatus(ctx, c, appID, &seen, AppStateUninstallingCompleted)
 	}, opts...)
+}
+
+// completedAppState reports whether typ is a workflow-completed type
+// (11 uninstall, 12 install, 13 update). The entries linger briefly after
+// the operation, so a completed type is only terminal when it matches the
+// operation in progress.
+func completedAppState(typ int) bool {
+	return typ == AppStateUninstallingCompleted ||
+		typ == AppStateInstallingCompleted ||
+		typ == AppStateUpdatingCompleted
 }
 
 // appTaskStatus polls the app's workflow state and maps it to a task
-// status. A missing entry means no workflow is running — the operation is
-// done. A non-zero error code is a failure; a completed type (11, 12, 13)
-// is a success; anything else is still running.
-func appTaskStatus(ctx context.Context, c *client.Client, appID string) (client.TaskStatus, error) {
+// status. expected is the set of completed types that terminate the
+// operation in progress (install accepts install and update completions;
+// uninstall accepts uninstall completion); seen records whether a relevant
+// workflow entry has been observed.
+//
+// A non-zero error code is a failure. An expected completed type is a
+// success. A missing entry is a success only after a relevant entry was
+// seen — before the workflow registers, absence is not proof the operation
+// finished. Another operation's completed entry is stale, not a success.
+// Any other entry is still running.
+func appTaskStatus(ctx context.Context, c *client.Client, appID string, seen *bool, expected ...int) (client.TaskStatus, error) {
 	states, err := States(ctx, c)
 	if err != nil {
 		return client.TaskStatus{}, err
 	}
 	st, ok := states[appID]
 	if !ok {
-		return client.TaskStatus{ID: appID, Status: client.TaskSuccess}, nil
+		if *seen {
+			return client.TaskStatus{ID: appID, Status: client.TaskSuccess}, nil
+		}
+		return client.TaskStatus{ID: appID, Status: client.TaskRunning}, nil
 	}
 	if st.Error.Code != 0 {
 		return client.TaskStatus{ID: appID, Status: client.TaskFailed, Msg: st.Error.Msg}, nil
 	}
-	switch st.Type {
-	case AppStateUninstallingCompleted, AppStateInstallingCompleted, AppStateUpdatingCompleted:
-		return client.TaskStatus{ID: appID, Status: client.TaskSuccess}, nil
+	for _, want := range expected {
+		if st.Type == want {
+			*seen = true
+			return client.TaskStatus{ID: appID, Status: client.TaskSuccess}, nil
+		}
+	}
+	if !completedAppState(st.Type) {
+		*seen = true
 	}
 	return client.TaskStatus{ID: appID, Status: client.TaskRunning}, nil
 }

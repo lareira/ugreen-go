@@ -92,9 +92,10 @@ func waitRunning(t *testing.T, c *client.Client, appID string, want bool, timeou
 }
 
 // appInstalled reports whether the app is installed without failing the
-// test, so cleanup can continue after a status error.
-func appInstalled(c *client.Client, appID string) (bool, error) {
-	st, err := apps.Status(context.Background(), c, appID)
+// test, so cleanup can continue after a status error. It uses the caller's
+// context so cleanup's timeout bounds the request too.
+func appInstalled(ctx context.Context, c *client.Client, appID string) (bool, error) {
+	st, err := apps.Status(ctx, c, appID)
 	if err != nil {
 		return false, err
 	}
@@ -151,17 +152,41 @@ func TestAppsIntegration(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
+
+		// Wait out a workflow that is already registered, so the uninstall
+		// does not race it.
 		if err := waitWorkflowDone(ctx, c, testAppID); err != nil {
 			t.Logf("cleanup: wait for workflow: %v", err)
 		}
-		ok, err := appInstalled(c, testAppID)
-		if err != nil {
-			t.Logf("cleanup: status: %v", err)
-			return
+
+		// If the install has not registered or completed yet, give it a
+		// bounded chance to appear: absence before the workflow is observed
+		// is not proof the install finished.
+		deadline := time.Now().Add(15 * time.Second)
+		for {
+			ok, err := appInstalled(ctx, c, testAppID)
+			if err != nil {
+				t.Logf("cleanup: status: %v", err)
+				return
+			}
+			if ok {
+				break
+			}
+			if ctx.Err() != nil || time.Now().After(deadline) {
+				t.Logf("cleanup: %s is not installed; nothing to remove", testAppID)
+				return
+			}
+			if err := waitWorkflowDone(ctx, c, testAppID); err != nil {
+				t.Logf("cleanup: wait for workflow: %v", err)
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(500 * time.Millisecond):
+			}
 		}
-		if !ok {
-			return
-		}
+
 		for attempt := 0; attempt < 3; attempt++ {
 			task, err := apps.Uninstall(ctx, c, testAppID)
 			if err != nil {

@@ -72,18 +72,18 @@ func appEntry(appID, name, category string, installed bool) map[string]any {
 		"downloads": 563222, "releaseTime": 1783155122, "isNew": false,
 		"recommendedForGettingStarted": 1, "partName": "Official", "part": "ugos",
 		"uninstallRisk": false,
-		"status":        appStatus(appID, installed, installed),
+		"status":        appStatus(appID, install, installed),
 	}
 }
 
 // appStatus builds the status section of an app, the shape of
 // POST /v1/app/service/status (and of the list's attach_status section).
-func appStatus(appID string, installed, running bool) map[string]any {
-	install := 0
+// install is the catalog install flag (0 = not installed, 1 = installed,
+// 2 = installed with an update available), so install 2 reports installed.
+func appStatus(appID string, install int, running bool) map[string]any {
 	runStatus := 0
 	status := 0
-	if installed {
-		install = 1
+	if install != 0 {
 		status = 1
 	}
 	if running {
@@ -91,7 +91,7 @@ func appStatus(appID string, installed, running bool) map[string]any {
 	}
 	return map[string]any{
 		"app_id": appID, "version": "1.11.0.0034", "versionNum": 111000034,
-		"is_installed": installed, "is_running": running, "is_enable": installed,
+		"is_installed": install != 0, "is_running": running, "is_enable": install != 0,
 		"is_app_starting": false, "is_exception": false, "is_path_exception": false,
 		"run_status": runStatus, "install": install, "exception_reason": 0,
 		"status": status, "run_type": 0, "run_state": nil,
@@ -251,7 +251,7 @@ func (s *Server) handleAppInstall(w http.ResponseWriter, r *http.Request) {
 			app["install"] = 1
 			app["installPath"] = req.InstallPath
 			app["isRunning"] = true
-			app["status"] = appStatus(id, true, true)
+			app["status"] = appStatus(id, 1, true)
 		}
 		s.tasks[t.id] = t
 		s.appStates[id] = appWorkflowState(id, 14, "packageHandling", 1, 1)
@@ -350,7 +350,7 @@ func (s *Server) handleAppCtl(w http.ResponseWriter, r *http.Request) {
 	}
 	running := req.Status == "start"
 	app["isRunning"] = running
-	app["status"] = appStatus(req.ID, app["install"].(int) == 1, running)
+	app["status"] = appStatus(req.ID, app["install"].(int), running)
 	s.mu.Unlock()
 	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())
 }
@@ -386,7 +386,7 @@ func (s *Server) handleAppServiceStatus(w http.ResponseWriter, r *http.Request) 
 		if !ok {
 			continue
 		}
-		st := appStatus(id, app["install"].(int) == 1, app["isRunning"].(bool))
+		st := appStatus(id, app["install"].(int), app["isRunning"].(bool))
 		if app["exception"].(bool) {
 			st["is_exception"] = true
 			st["exception_reason"] = app["exceptionReason"]
@@ -458,6 +458,12 @@ func (s *Server) SetAppInstall(appID string, install int) {
 	if st, ok := app["status"].(map[string]any); ok {
 		st["install"] = install
 		st["is_installed"] = install != 0
+		st["is_enable"] = install != 0
+		if install != 0 {
+			st["status"] = 1
+		} else {
+			st["status"] = 0
+		}
 	}
 }
 
@@ -603,6 +609,23 @@ func (s *Server) SetAppStateError(appID string, code int, msg string) {
 		return
 	}
 	st["error"] = map[string]any{"code": code, "msg": msg, "parameter": nil}
+}
+
+// SetAppState creates or replaces the app's workflow entry with the given
+// type and operate name. Tests use it to pin the async task's terminal
+// detection (e.g. an absent entry or a lingering completed entry).
+func (s *Server) SetAppState(appID string, typ int, operate string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.appStates[appID] = appWorkflowState(appID, typ, operate, 1, 1)
+}
+
+// ClearAppStates removes every workflow entry. Tests use it to simulate a
+// poll that arrives before the workflow registers.
+func (s *Server) ClearAppStates() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.appStates = map[string]map[string]any{}
 }
 
 // AppStatesCount returns how many /v1/app/states requests the mock has
