@@ -237,8 +237,8 @@ func TestUserUpdateGroupSetAndRemove(t *testing.T) {
 		t.Errorf("groups after --set-group + --add-group = %q, want users,family", got)
 	}
 	raw = run("--rm-group", "family")
-	if got := strings.Join(names(raw), ","); got != "users" {
-		t.Errorf("groups after --rm-group = %q, want users", got)
+	if got := strings.Join(names(raw), ","); got != "admin,users" {
+		t.Errorf("groups after --rm-group = %q, want admin,users", got)
 	}
 }
 

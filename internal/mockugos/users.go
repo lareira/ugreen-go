@@ -371,23 +371,31 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request) {
 	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())
 }
 
-// userGroups returns the group memberships of a created user. The NAS
-// assigns the built-in system groups by role; names it does not know keep
-// gid 0, mirroring a user-created group the mock does not model.
+// userGroups returns the group memberships of a created user: the built-in
+// system groups the NAS assigns by role, merged (deduped by name) with the
+// explicit groups the request names. Names the mock does not know keep gid
+// 0, mirroring a user-created group it does not model.
 func userGroups(role string, groups []map[string]any) []map[string]any {
 	known := map[string]int{"admin": 10, "users": 100, "ughomeusers": 133}
-	if len(groups) == 0 {
-		out := []map[string]any{{"gid": 100, "name": "users"}}
-		if role == "admin" {
-			out = append([]map[string]any{{"gid": 10, "name": "admin"}}, out...)
-		}
-		return out
+	builtins := []string{"users"}
+	if role == "admin" {
+		builtins = []string{"admin", "users"}
 	}
-	out := make([]map[string]any, len(groups))
-	for i, g := range groups {
+	out := make([]map[string]any, 0, len(builtins)+len(groups))
+	seen := make(map[string]bool, len(builtins)+len(groups))
+	add := func(name string) {
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		out = append(out, map[string]any{"gid": known[name], "name": name})
+	}
+	for _, name := range builtins {
+		add(name)
+	}
+	for _, g := range groups {
 		name, _ := g["name"].(string)
-		gid := known[name]
-		out[i] = map[string]any{"gid": gid, "name": name}
+		add(name)
 	}
 	return out
 }

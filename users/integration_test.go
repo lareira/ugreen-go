@@ -188,7 +188,7 @@ func TestUsersIntegration(t *testing.T) {
 	uid, err := users.Create(ctx, c, users.CreateRequest{
 		Username: username, Password: newPassword,
 		Email: email, Description: description, Role: users.RoleUser,
-		Unit: 1,
+		Unit: users.UnitGB,
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
