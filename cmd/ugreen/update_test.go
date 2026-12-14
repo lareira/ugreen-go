@@ -161,10 +161,18 @@ func nicFields(n testNIC) map[string]string {
 	}
 }
 
+func nicSpec() listSpec[testNIC] {
+	return listSpec[testNIC]{
+		parse:  func(s string) (testNIC, error) { return testNIC{Name: s}, nil },
+		fields: nicFields,
+		known:  []string{"name", "mtu"},
+		equal:  func(a, b testNIC) bool { return a == b },
+	}
+}
+
 func TestEditObjectListMatch(t *testing.T) {
 	current := []testNIC{{Name: "eth0", MTU: 1500}, {Name: "eth1", MTU: 9000}, {Name: "eth2", MTU: 1500}}
-	parse := func(s string) (testNIC, error) { return testNIC{Name: s}, nil }
-	got, err := editList(current, nil, false, nil, []string{"match=name=eth1"}, parse, nicFields, func(a, b testNIC) bool { return a == b })
+	got, err := editList(current, nil, false, nil, []string{"match=name=eth1"}, nicSpec())
 	if err != nil {
 		t.Fatalf("editList: %v", err)
 	}
@@ -176,7 +184,7 @@ func TestEditObjectListMatch(t *testing.T) {
 
 func TestEditObjectListMultiFieldMatch(t *testing.T) {
 	current := []testNIC{{Name: "eth0", MTU: 1500}, {Name: "eth1", MTU: 9000}, {Name: "eth2", MTU: 1500}}
-	got, err := editList(current, nil, false, nil, []string{"match=name=eth0,mtu=1500", "match=mtu=9000"}, nil, nicFields, func(a, b testNIC) bool { return a == b })
+	got, err := editList(current, nil, false, nil, []string{"match=name=eth0,mtu=1500", "match=mtu=9000"}, nicSpec())
 	if err != nil {
 		t.Fatalf("editList: %v", err)
 	}
@@ -188,7 +196,7 @@ func TestEditObjectListMultiFieldMatch(t *testing.T) {
 
 func TestEditObjectListRequiresSelector(t *testing.T) {
 	current := []testNIC{{Name: "eth0", MTU: 1500}}
-	_, err := editList(current, nil, false, nil, []string{"eth0"}, nil, nicFields, func(a, b testNIC) bool { return a == b })
+	_, err := editList(current, nil, false, nil, []string{"eth0"}, nicSpec())
 	if err == nil {
 		t.Fatal("editList accepted a bare --rm value for an object list")
 	}
@@ -196,7 +204,7 @@ func TestEditObjectListRequiresSelector(t *testing.T) {
 
 func TestEditObjectListUnknownField(t *testing.T) {
 	current := []testNIC{{Name: "eth0", MTU: 1500}}
-	_, err := editList(current, nil, false, nil, []string{"match=naem=eth0"}, nil, nicFields, func(a, b testNIC) bool { return a == b })
+	_, err := editList(current, nil, false, nil, []string{"match=naem=eth0"}, nicSpec())
 	if err == nil {
 		t.Fatal("editList accepted an unknown match field")
 	}
@@ -205,10 +213,20 @@ func TestEditObjectListUnknownField(t *testing.T) {
 	}
 }
 
-func TestEditObjectListUnknownFieldOnEmptyListIsNoOp(t *testing.T) {
-	// With no entries there are no known fields to validate against, so the
-	// selector is a no-op rather than an error.
-	if _, err := editList([]testNIC(nil), nil, false, nil, []string{"match=naem=eth0"}, nil, nicFields, func(a, b testNIC) bool { return a == b }); err != nil {
-		t.Fatalf("editList on an empty list: %v", err)
+func TestEditObjectListUnknownFieldOnEmptyList(t *testing.T) {
+	// The schema, not the current entries, decides which fields are valid,
+	// so a typo is rejected even when there is nothing to remove.
+	_, err := editList([]testNIC(nil), nil, false, nil, []string{"match=naem=eth0"}, nicSpec())
+	if err == nil {
+		t.Fatal("editList accepted an unknown match field on an empty list")
+	}
+}
+
+func TestEditObjectListRequiresSchema(t *testing.T) {
+	spec := nicSpec()
+	spec.known = nil
+	_, err := editList([]testNIC{{Name: "eth0", MTU: 1500}}, nil, false, nil, []string{"match=name=eth0"}, spec)
+	if err == nil {
+		t.Fatal("editList accepted an object list without matchable fields")
 	}
 }

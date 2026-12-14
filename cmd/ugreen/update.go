@@ -97,10 +97,10 @@ func editStrings(current, replacement []string, replace bool, add, rm []string) 
 	if replace && isClear(replacement) {
 		replacement = nil
 	}
-	return editList(current, replacement, replace, add, rm,
-		func(s string) (string, error) { return s, nil },
-		nil,
-		func(a, b string) bool { return a == b })
+	return editList(current, replacement, replace, add, rm, listSpec[string]{
+		parse: func(s string) (string, error) { return s, nil },
+		equal: func(a, b string) bool { return a == b },
+	})
 }
 
 // editInts applies a list-flag group to an int list.
@@ -122,7 +122,21 @@ func editInts(current []int, replacement []string, replace bool, add, rm []strin
 			repl = append(repl, n)
 		}
 	}
-	return editList(current, repl, replace, add, rm, parse, nil, func(a, b int) bool { return a == b })
+	return editList(current, repl, replace, add, rm, listSpec[int]{
+		parse: parse,
+		equal: func(a, b int) bool { return a == b },
+	})
+}
+
+// listSpec describes how to edit one list type. parse converts a flag value
+// into an item; fields returns an item's matchable fields (nil for a scalar
+// list) and known lists those field names for an object list; equal
+// compares scalar items.
+type listSpec[T any] struct {
+	parse  func(string) (T, error)
+	fields func(T) map[string]string
+	known  []string
+	equal  func(T, T) bool
 }
 
 // editList applies a list-flag group to current generically:
@@ -134,15 +148,17 @@ func editInts(current []int, replacement []string, replace bool, add, rm []strin
 //     being non-nil).
 //
 // The returned list never aliases current, so a caller can keep the
-// read state intact.
+// read state intact. An object list must declare its matchable fields in
+// known, so a misspelled selector is rejected even when the list is empty.
 func editList[T any](
 	current, replacement []T,
 	replace bool,
 	add, rm []string,
-	parse func(string) (T, error),
-	fields func(T) map[string]string,
-	equal func(T, T) bool,
+	spec listSpec[T],
 ) ([]T, error) {
+	if spec.fields != nil && len(spec.known) == 0 {
+		return nil, fmt.Errorf("object list has no matchable fields")
+	}
 	out := make([]T, 0, len(current)+len(add))
 	if replace {
 		out = append(out, replacement...)
@@ -150,38 +166,22 @@ func editList[T any](
 		out = append(out, current...)
 	}
 	for _, raw := range add {
-		item, err := parse(raw)
+		item, err := spec.parse(raw)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, item)
 	}
-	// The matchable field names are the union of the current entries'
-	// fields, so a misspelled selector is rejected instead of silently
-	// matching nothing.
-	var known []string
-	if fields != nil {
-		seen := make(map[string]bool)
-		for _, item := range out {
-			for key := range fields(item) {
-				seen[key] = true
-			}
-		}
-		for key := range seen {
-			known = append(known, key)
-		}
-		slices.Sort(known)
-	}
 	for _, raw := range rm {
-		if fields == nil {
+		if spec.fields == nil {
 			if strings.HasPrefix(raw, "match=") {
 				return nil, fmt.Errorf("--rm value %q uses a match= selector, which applies to object lists only", raw)
 			}
-			item, err := parse(raw)
+			item, err := spec.parse(raw)
 			if err != nil {
 				return nil, err
 			}
-			out = removeWhere(out, func(x T) bool { return equal(x, item) })
+			out = removeWhere(out, func(x T) bool { return spec.equal(x, item) })
 			continue
 		}
 		sel, ok, err := parseMatch(raw)
@@ -191,14 +191,12 @@ func editList[T any](
 		if !ok {
 			return nil, fmt.Errorf("--rm value %q needs a match=<field>=<value> selector for an object list", raw)
 		}
-		if len(known) > 0 {
-			for key := range sel {
-				if !slices.Contains(known, key) {
-					return nil, fmt.Errorf("unknown match field %q (known: %s)", key, strings.Join(known, ", "))
-				}
+		for key := range sel {
+			if !slices.Contains(spec.known, key) {
+				return nil, fmt.Errorf("unknown match field %q (known: %s)", key, strings.Join(spec.known, ", "))
 			}
 		}
-		out = removeWhere(out, func(x T) bool { return matchFields(fields(x), sel) })
+		out = removeWhere(out, func(x T) bool { return matchFields(spec.fields(x), sel) })
 	}
 	return out, nil
 }
