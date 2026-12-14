@@ -146,21 +146,20 @@ func (u *ugreenServer) syncbackupConnectionsCreate(ctx context.Context, _ *mcp.C
 	return jsonResult(map[string]any{"created": true, "protocol": args.Protocol, "name": args.Name}), nil, nil
 }
 
-// syncbackupTaskWriteArgs are the arguments of the task create/update
-// tools. TaskID is required only by update.
-type syncbackupTaskWriteArgs struct {
-	TaskID         int      `json:"taskId,omitempty" jsonschema:"Task id (update only)"`
+// syncbackupTaskCreateArgs are the arguments of
+// ugreen_syncbackup_tasks_create.
+type syncbackupTaskCreateArgs struct {
 	Name           string   `json:"name" jsonschema:"Task name"`
 	Protocol       string   `json:"protocol,omitempty" jsonschema:"Connection protocol, e.g. rsync or nas"`
 	LocalPaths     []string `json:"localPaths" jsonschema:"Local paths"`
 	RemotePaths    []string `json:"remotePaths" jsonschema:"Remote paths"`
-	ConnectID      int      `json:"connectId,omitempty" jsonschema:"Connection id (required by the NAS)"`
+	ConnectID      int      `json:"connectId" jsonschema:"Connection id (required by the NAS)"`
 	FileBackupType int      `json:"fileBackupType,omitempty" jsonschema:"File backup type: 1 incremental, 2 mirror, 3 multiversion"`
 	SyncMode       string   `json:"syncMode,omitempty" jsonschema:"Sync mode: increment, mirror, or version"`
 	ExecuteNow     int      `json:"executeNow,omitempty" jsonschema:"Run immediately (1) or not (0)"`
 }
 
-func (a syncbackupTaskWriteArgs) request() syncbackup.TaskRequest {
+func (a syncbackupTaskCreateArgs) request() syncbackup.TaskRequest {
 	return syncbackup.TaskRequest{
 		TaskName:       a.Name,
 		Protocol:       a.Protocol,
@@ -173,8 +172,23 @@ func (a syncbackupTaskWriteArgs) request() syncbackup.TaskRequest {
 	}
 }
 
+// syncbackupTaskUpdateArgs are the arguments of
+// ugreen_syncbackup_tasks_update. Only taskId is required; the rest are
+// optional and overlaid on the current task (read-modify-write).
+type syncbackupTaskUpdateArgs struct {
+	TaskID         int      `json:"taskId" jsonschema:"Task id"`
+	Name           string   `json:"name,omitempty" jsonschema:"Task name"`
+	Protocol       string   `json:"protocol,omitempty" jsonschema:"Connection protocol, e.g. rsync or nas"`
+	LocalPaths     []string `json:"localPaths,omitempty" jsonschema:"Local paths"`
+	RemotePaths    []string `json:"remotePaths,omitempty" jsonschema:"Remote paths"`
+	ConnectID      int      `json:"connectId,omitempty" jsonschema:"Connection id"`
+	FileBackupType int      `json:"fileBackupType,omitempty" jsonschema:"File backup type: 1 incremental, 2 mirror, 3 multiversion"`
+	SyncMode       string   `json:"syncMode,omitempty" jsonschema:"Sync mode: increment, mirror, or version"`
+	ExecuteNow     int      `json:"executeNow,omitempty" jsonschema:"Run immediately (1) or not (0)"`
+}
+
 // syncbackupTasksCreate creates a task.
-func (u *ugreenServer) syncbackupTasksCreate(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupTaskWriteArgs) (*mcp.CallToolResult, any, error) {
+func (u *ugreenServer) syncbackupTasksCreate(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupTaskCreateArgs) (*mcp.CallToolResult, any, error) {
 	id, err := syncbackup.CreateTask(ctx, u.c, args.request())
 	if err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
@@ -185,7 +199,10 @@ func (u *ugreenServer) syncbackupTasksCreate(ctx context.Context, _ *mcp.CallToo
 // syncbackupTasksUpdate updates a task. The API is a full replacement, so
 // the handler reads the current task and overlays the provided fields,
 // preserving the ones the caller did not set (read-modify-write).
-func (u *ugreenServer) syncbackupTasksUpdate(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupTaskWriteArgs) (*mcp.CallToolResult, any, error) {
+func (u *ugreenServer) syncbackupTasksUpdate(ctx context.Context, _ *mcp.CallToolRequest, args syncbackupTaskUpdateArgs) (*mcp.CallToolResult, any, error) {
+	if args.TaskID <= 0 {
+		return nil, nil, fmt.Errorf("syncbackup: taskId is required")
+	}
 	page, err := syncbackup.ListTasks(ctx, u.c, syncbackup.WithPage(1), syncbackup.WithSize(1000))
 	if err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))

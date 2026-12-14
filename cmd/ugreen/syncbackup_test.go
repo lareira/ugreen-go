@@ -425,3 +425,19 @@ func TestSyncBackupConnectionsCreate(t *testing.T) {
 		t.Errorf("connections list = %q, want the new connection", stdout)
 	}
 }
+
+func TestSyncBackupConnectionsCreateDryRunInvalidProtocol(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "connections", "create",
+		"--protocol", "rsync/../x", "--name", "tf-rsync", "--dry-run",
+	}, syncBackupArgs(s)...)...)
+	if code == 0 {
+		t.Fatal("connections create --dry-run with an invalid protocol succeeded")
+	}
+	if !strings.Contains(stderr, "protocol") {
+		t.Errorf("stderr = %q, want a protocol validation error", stderr)
+	}
+}

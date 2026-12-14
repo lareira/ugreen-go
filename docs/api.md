@@ -359,12 +359,13 @@ connection carries `connect_id`, `connect_uuid`, `connect_name`,
 `POST /v2/web/syncbackup/task/create` takes `{task_name, local_paths,
 remote_paths, connect_id, protocol, …}`; the server requires the name and
 both path lists, and task creation additionally needs a configured
-connection (`connect_id` — the SDK requires it to be positive; without
-one the NAS answers 1014 "Connection
-error. Please recreate the connection"). `POST
-/v2/web/syncbackup/task/update` takes the same fields plus `id`; it is a
-full replacement, not a partial patch. Both answer `{task_id}` (create)
-or an empty data object (update).
+connection (`connect_id` — the SDK requires a positive value on create;
+without one the NAS answers 1014 "Connection error. Please recreate the
+connection"). `POST /v2/web/syncbackup/task/update` takes the same fields
+plus `id`; it is a full replacement, not a partial patch, and does not
+require a connection id (the CLI/MCP read the current task and overlay
+changes). Both answer `{task_id}` (create) or an empty data object
+(update).
 
 `GET /v2/web/syncbackup/task/list` requires the `page` and `size` query
 parameters (the app's validator rejects a request without them with 1005

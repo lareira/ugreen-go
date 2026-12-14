@@ -177,6 +177,8 @@ type Task struct {
 	StartBackupPolicy   bool     `json:"start_backup_policy"`
 	SaveVersions        int      `json:"save_versions"`
 	LimitSize           int64    `json:"limit_size"`
+	BackupMode          int      `json:"backup_mode"`
+	InsertExtBackup     bool     `json:"insert_ext_backup"`
 	CreatedAt           int64    `json:"created_at"`
 	UpdatedAt           int64    `json:"updated_at"`
 }
@@ -230,13 +232,21 @@ type TaskRequest struct {
 	InsertExtBackup     bool     `json:"insert_ext_backup,omitempty"`
 }
 
-// Validate checks the fields the server requires: a non-empty name, a
-// connection id, and non-empty local and remote path lists with no blank
-// paths.
+// Validate checks the fields the server requires on both create and
+// update: a non-empty name and non-empty local and remote path lists with
+// no blank paths. Creation additionally requires a connection id; see
+// validateCreate.
 func (r TaskRequest) Validate() error {
+	return r.validate(false)
+}
+
+// validate checks the common fields and, when requireConnection is set,
+// a positive connection id (creation requires one; update accepts a task
+// whose stored connection id is 0).
+func (r TaskRequest) validate(requireConnection bool) error {
 	var v validate.Validator
 	v.Required("name", r.TaskName)
-	if r.ConnectID <= 0 {
+	if requireConnection && r.ConnectID <= 0 {
 		v.Required("connectID", "")
 	}
 	if len(r.LocalPaths) == 0 {
@@ -285,6 +295,8 @@ func TaskRequestFromTask(t Task) TaskRequest {
 		StartBackupPolicy:   t.StartBackupPolicy,
 		SaveVersions:        t.SaveVersions,
 		LimitSize:           t.LimitSize,
+		BackupMode:          t.BackupMode,
+		InsertExtBackup:     t.InsertExtBackup,
 	}
 }
 
@@ -293,7 +305,7 @@ func TaskRequestFromTask(t Task) TaskRequest {
 // carry a connection id for the NAS to accept it; without one the server
 // answers 1014 "Connection error. Please recreate the connection".
 func CreateTask(ctx context.Context, c *client.Client, req TaskRequest) (int, error) {
-	if err := req.Validate(); err != nil {
+	if err := req.validate(true); err != nil {
 		return 0, err
 	}
 	var out struct {
@@ -351,16 +363,27 @@ func CreateConnection(ctx context.Context, c *client.Client, protocol string, re
 	if err := v.Err(); err != nil {
 		return err
 	}
-	if !validProtocolSegment(protocol) {
-		return &validate.Error{Fields: []validate.FieldError{{
-			Field: "protocol", Msg: "must be a lowercase protocol name",
-		}}}
-	}
 	if req.Protocol == "" {
 		req.Protocol = protocol
 	}
-	path := "/v1/web/sync/" + url.PathEscape(protocol) + "/connection/create"
+	path, err := ConnectionCreatePath(protocol)
+	if err != nil {
+		return err
+	}
 	return c.Post(ctx, path, req, nil)
+}
+
+// ConnectionCreatePath validates a protocol and returns the connection
+// create path for it, e.g. /v1/web/sync/rsync/connection/create. It is
+// exported so callers that preview the request (the CLI's --dry-run) use
+// the same validation and escaping as the real call.
+func ConnectionCreatePath(protocol string) (string, error) {
+	if !validProtocolSegment(protocol) {
+		return "", &validate.Error{Fields: []validate.FieldError{{
+			Field: "protocol", Msg: "must be a lowercase protocol name",
+		}}}
+	}
+	return "/v1/web/sync/" + url.PathEscape(protocol) + "/connection/create", nil
 }
 
 // validProtocolSegment reports whether p is safe as one URL path segment:

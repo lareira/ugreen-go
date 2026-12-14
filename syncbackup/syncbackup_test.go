@@ -482,6 +482,13 @@ func TestUpdateTask(t *testing.T) {
 	}); err == nil {
 		t.Error("UpdateTask with id 0 accepted")
 	}
+	// Update accepts a task whose stored connection id is 0; only create
+	// requires a connection.
+	if err := syncbackup.UpdateTask(context.Background(), c, 1, syncbackup.TaskRequest{
+		TaskName: "tf-no-conn", LocalPaths: []string{"/a"}, RemotePaths: []string{"/b"},
+	}); err != nil {
+		t.Errorf("UpdateTask without connect id: %v", err)
+	}
 }
 
 func TestCreateConnection(t *testing.T) {
@@ -546,13 +553,15 @@ func TestTaskRequestFromTask(t *testing.T) {
 		StartBackupPolicy:   true,
 		SaveVersions:        5,
 		LimitSize:           1024,
+		BackupMode:          1,
+		InsertExtBackup:     true,
 	})
 	want := syncbackup.TaskRequest{
 		TaskName: "tf-task", Protocol: "rsync", ConnectID: 3,
 		LocalPaths: []string{"/src"}, RemotePaths: []string{"/dst"},
 		FileBackupType: 2, SyncMode: "mirror", StartBackupSchedule: true,
 		IntervalType: 1, WeekList: []int{1, 2}, StartBackupPolicy: true,
-		SaveVersions: 5, LimitSize: 1024,
+		SaveVersions: 5, LimitSize: 1024, BackupMode: 1, InsertExtBackup: true,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("TaskRequestFromTask = %+v, want %+v", got, want)

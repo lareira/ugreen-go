@@ -65,8 +65,8 @@ the older **v1** web API (`/v1/web/sync/...`).
   `file_backup_type`, `sync_mode`, `status`, `progress`, and the schedule
   fields (`is_schedule`, `interval_type`, `interval_unit`, `week_list`,
   `hour`, `minute`, `start_backup_schedule`, `start_backup_policy`,
-  `save_versions`, `limit_size`). The list is empty on the test NAS, so
-  the entry shape is provisional.
+  `save_versions`, `limit_size`, `backup_mode`, `insert_ext_backup`). The
+  list is empty on the test NAS, so the entry shape is provisional.
 - `TaskDetail` — live progress: `completed`, `done`, `failed`, `total`,
   `progress`, `transfer_size`, `start_time`, `end_time`, `status`,
   `error_str`, the per-direction counters, and the task identity. An
@@ -107,8 +107,9 @@ the older **v1** web API (`/v1/web/sync/...`).
 Functions validate their required fields with the `validate` package
 (issue #8) before any request: a task id must be positive, a task name
 must be non-empty, a path list must be non-empty with no blank paths, a
-task needs a positive connection id, and a connection needs a valid
-lowercase protocol segment and a name.
+task creation needs a positive connection id (update accepts a stored 0
+and preserves it), and a connection needs a valid lowercase protocol
+segment and a name.
 
 ## Request bodies
 
@@ -117,7 +118,7 @@ lowercase protocol segment and a name.
   the name and both path lists are required, and a configured connection
   is needed (without one the NAS answers 1014 "Connection error. Please
   recreate the connection"). Answers `{task_id}`. The SDK validates the
-  connection id before sending.
+  connection id before sending on create; update does not require it.
 - `POST /v2/web/syncbackup/task/update` — the same fields plus `id`; a
   full replacement, not a partial patch.
 - `POST /v1/web/sync/<protocol>/connection/create` — `{connect_name,
@@ -188,8 +189,9 @@ reject it.
 `ugreen_syncbackup_logs_tasks`, `ugreen_syncbackup_logs_transfers`,
 `ugreen_syncbackup_logs_operations`, `ugreen_syncbackup_pools`,
 `ugreen_syncbackup_device`, and `ugreen_syncbackup_api_key` mirror the CLI
-operations. The paginated tools take `page` / `size`; the task tools take
-`taskId`.
+operations. The paginated tools take `page` / `size`. The update tool
+requires only `taskId`; the other task fields are optional and are
+overlaid on the current task (read-modify-write).
 
 ## Notes
 

@@ -166,4 +166,16 @@ func TestSyncBackupWriteTools(t *testing.T) {
 	if conn["created"] != true || conn["name"] != "tf-rsync-2" {
 		t.Errorf("connections_create = %v", conn)
 	}
+
+	// The update tool requires taskId; a call without one is a tool error.
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "ugreen_syncbackup_tasks_update",
+		Arguments: map[string]any{"name": "x"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if !res.IsError {
+		t.Error("tasks_update without taskId did not fail")
+	}
 }

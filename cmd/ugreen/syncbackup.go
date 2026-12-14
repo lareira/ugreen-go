@@ -167,8 +167,12 @@ request is previewed without sending it.`,
 				Name: name, Protocol: protocol, IP: ip,
 				RemoteUser: user, RemotePassword: password, Port: port,
 			}
+			path, err := syncbackup.ConnectionCreatePath(protocol)
+			if err != nil {
+				return err
+			}
 			if a.dryRun {
-				return a.previewRequest(http.MethodPost, "/v1/web/sync/"+protocol+"/connection/create", req)
+				return a.previewRequest(http.MethodPost, path, req)
 			}
 			c, _, err := a.clientWithSession()
 			if err != nil {
@@ -406,7 +410,8 @@ func newSyncBackupTasksUpdateCmd(a *app) *cobra.Command {
 API is a full replacement, so the command reads the current task and
 overlays only the flags you pass (read-modify-write); unexposed fields
 are preserved. With --dry-run the request is previewed without sending
-the update.`,
+the update (the current task is still read, so credentials and network
+are needed).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := parseTaskID(args[0])
