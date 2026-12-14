@@ -551,6 +551,33 @@ func TestSyncBackupTasksUpdateWeeks(t *testing.T) {
 	}
 }
 
+func TestSyncBackupTasksUpdateClearWeeks(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	if _, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1", "--set-week", "1", "--set-week", "2",
+	}, syncBackupArgs(s)...)...); code != 0 {
+		t.Fatalf("tasks update seed exit code = %d, stderr = %q", code, stderr)
+	}
+	// An empty --set-week clears the optional list. The update is a full
+	// replacement, so the empty list is omitted from the request and the
+	// stored task loses its week list.
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"syncbackup", "tasks", "update", "1", "--set-week", "",
+	}, syncBackupArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("tasks update exit code = %d, stderr = %q", code, stderr)
+	}
+	task, _ := s.SyncBackupTask(1)
+	if raw, ok := task["week_list"].([]any); ok && len(raw) != 0 {
+		t.Errorf("week_list = %v, want it cleared", raw)
+	}
+	if task["task_name"] != "tf-syncbackup-demo" {
+		t.Errorf("task name = %v, want it preserved", task["task_name"])
+	}
+}
+
 func TestSyncBackupTasksUpdateInvalidWeek(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)

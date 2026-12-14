@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -155,6 +156,22 @@ func editList[T any](
 		}
 		out = append(out, item)
 	}
+	// The matchable field names are the union of the current entries'
+	// fields, so a misspelled selector is rejected instead of silently
+	// matching nothing.
+	var known []string
+	if fields != nil {
+		seen := make(map[string]bool)
+		for _, item := range out {
+			for key := range fields(item) {
+				seen[key] = true
+			}
+		}
+		for key := range seen {
+			known = append(known, key)
+		}
+		slices.Sort(known)
+	}
 	for _, raw := range rm {
 		if fields == nil {
 			if strings.HasPrefix(raw, "match=") {
@@ -173,6 +190,13 @@ func editList[T any](
 		}
 		if !ok {
 			return nil, fmt.Errorf("--rm value %q needs a match=<field>=<value> selector for an object list", raw)
+		}
+		if len(known) > 0 {
+			for key := range sel {
+				if !slices.Contains(known, key) {
+					return nil, fmt.Errorf("unknown match field %q (known: %s)", key, strings.Join(known, ", "))
+				}
+			}
 		}
 		out = removeWhere(out, func(x T) bool { return matchFields(fields(x), sel) })
 	}
@@ -208,6 +232,9 @@ func parseMatch(s string) (sel map[string]string, ok bool, err error) {
 		value = strings.TrimSpace(value)
 		if !found || key == "" {
 			return nil, true, fmt.Errorf("invalid match pair %q (want <field>=<value>)", pair)
+		}
+		if _, duplicate := sel[key]; duplicate {
+			return nil, true, fmt.Errorf("duplicate match field %q", key)
 		}
 		sel[key] = value
 	}

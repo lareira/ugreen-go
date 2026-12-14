@@ -9,6 +9,7 @@ package main
 import (
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -123,6 +124,7 @@ func TestParseMatch(t *testing.T) {
 		{in: "match=", ok: true, err: true},
 		{in: "match=name", ok: true, err: true},
 		{in: "match==eth0", ok: true, err: true},
+		{in: "match=name=a,name=b", ok: true, err: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.in, func(t *testing.T) {
@@ -189,5 +191,24 @@ func TestEditObjectListRequiresSelector(t *testing.T) {
 	_, err := editList(current, nil, false, nil, []string{"eth0"}, nil, nicFields, func(a, b testNIC) bool { return a == b })
 	if err == nil {
 		t.Fatal("editList accepted a bare --rm value for an object list")
+	}
+}
+
+func TestEditObjectListUnknownField(t *testing.T) {
+	current := []testNIC{{Name: "eth0", MTU: 1500}}
+	_, err := editList(current, nil, false, nil, []string{"match=naem=eth0"}, nil, nicFields, func(a, b testNIC) bool { return a == b })
+	if err == nil {
+		t.Fatal("editList accepted an unknown match field")
+	}
+	if !strings.Contains(err.Error(), "unknown match field") {
+		t.Errorf("editList error = %v, want the unknown-field error", err)
+	}
+}
+
+func TestEditObjectListUnknownFieldOnEmptyListIsNoOp(t *testing.T) {
+	// With no entries there are no known fields to validate against, so the
+	// selector is a no-op rather than an error.
+	if _, err := editList([]testNIC(nil), nil, false, nil, []string{"match=naem=eth0"}, nil, nicFields, func(a, b testNIC) bool { return a == b }); err != nil {
+		t.Fatalf("editList on an empty list: %v", err)
 	}
 }
