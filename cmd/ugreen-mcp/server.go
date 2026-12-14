@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/lareira/ugreen-go/apps"
 	"github.com/lareira/ugreen-go/client"
 	"github.com/lareira/ugreen-go/files"
 	"github.com/lareira/ugreen-go/system"
@@ -20,10 +21,9 @@ import (
 
 // serverName and serverVersion identify the MCP server in the initialize
 // handshake. serverVersion is the MCP server's own version, independent of
-// the SDK's client.Version: the SDK version is a dependency (sent to the
-// NAS as the client-version header), not the consumer's version. The CLI
-// and the MCP server are separate products and version themselves
-// separately.
+// the SDK's client.Version: the SDK version is a dependency, not the
+// consumer's version. The CLI and the MCP server are separate products and
+// version themselves separately.
 const (
 	serverName    = "ugreen-mcp"
 	serverVersion = "0.1.0"
@@ -127,6 +127,30 @@ func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 		Name:        "ugreen_files_download",
 		Description: "Download a file. The final request carries no auth headers — the download is token-authenticated.",
 	}, u.filesDownload)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_apps_list",
+		Description: "List the App Center apps: name, app id, version, and running state. By default only installed apps are listed; all lists the full catalog.",
+	}, u.appsList)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_apps_install",
+		Description: "Install an app. The operation is asynchronous; the tool waits for the install to complete.",
+	}, u.appsInstall)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_apps_uninstall",
+		Description: "Uninstall an app, removing its user data. The operation is asynchronous; the tool waits for the uninstall to complete.",
+	}, u.appsUninstall)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_apps_start",
+		Description: "Start an app.",
+	}, u.appsStart)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_apps_stop",
+		Description: "Stop an app.",
+	}, u.appsStop)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "ugreen_apps_status",
+		Description: "Report the live service state of one or more apps: version, installed, and running state.",
+	}, u.appsStatus)
 	return s
 }
 
@@ -437,6 +461,100 @@ func (u *ugreenServer) filesDownload(ctx context.Context, _ *mcp.CallToolRequest
 		"size": len(data),
 		"data": base64.StdEncoding.EncodeToString(data),
 	}), nil, nil
+}
+
+// appsListArgs are the arguments of ugreen_apps_list.
+type appsListArgs struct {
+	All bool `json:"all,omitempty" jsonschema:"List the full catalog instead of only installed apps"`
+}
+
+// appsList reports the App Center apps.
+func (u *ugreenServer) appsList(ctx context.Context, _ *mcp.CallToolRequest, args appsListArgs) (*mcp.CallToolResult, any, error) {
+	var opts []apps.ListOption
+	if args.All {
+		opts = append(opts, apps.WithInstalledOnly(false))
+	}
+	list, err := apps.List(ctx, u.c, opts...)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"result": list}), nil, nil
+}
+
+// appsInstallArgs are the arguments of ugreen_apps_install.
+type appsInstallArgs struct {
+	AppID  string `json:"appId" jsonschema:"App id, e.g. com.ugreen.editor"`
+	Volume string `json:"volume,omitempty" jsonschema:"Install path, e.g. /volume1 (defaults to /volume1)"`
+}
+
+// appsInstall installs an app, waiting for the async install to complete.
+func (u *ugreenServer) appsInstall(ctx context.Context, _ *mcp.CallToolRequest, args appsInstallArgs) (*mcp.CallToolResult, any, error) {
+	volume := args.Volume
+	if volume == "" {
+		volume = "/volume1"
+	}
+	task, err := apps.Install(ctx, u.c, args.AppID, volume)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	if _, err := task.Wait(ctx); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"installed": true, "appId": args.AppID, "volume": volume}), nil, nil
+}
+
+// appsUninstallArgs are the arguments of ugreen_apps_uninstall.
+type appsUninstallArgs struct {
+	AppID string `json:"appId" jsonschema:"App id, e.g. com.ugreen.editor"`
+}
+
+// appsUninstall uninstalls an app, waiting for the async uninstall to
+// complete.
+func (u *ugreenServer) appsUninstall(ctx context.Context, _ *mcp.CallToolRequest, args appsUninstallArgs) (*mcp.CallToolResult, any, error) {
+	task, err := apps.Uninstall(ctx, u.c, args.AppID)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	if _, err := task.Wait(ctx); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"uninstalled": true, "appId": args.AppID}), nil, nil
+}
+
+// appsCtlArgs are the arguments of ugreen_apps_start and
+// ugreen_apps_stop.
+type appsCtlArgs struct {
+	AppID string `json:"appId" jsonschema:"App id, e.g. com.ugreen.editor"`
+}
+
+// appsStart starts an app.
+func (u *ugreenServer) appsStart(ctx context.Context, _ *mcp.CallToolRequest, args appsCtlArgs) (*mcp.CallToolResult, any, error) {
+	if err := apps.Start(ctx, u.c, args.AppID); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"started": true, "appId": args.AppID}), nil, nil
+}
+
+// appsStop stops an app.
+func (u *ugreenServer) appsStop(ctx context.Context, _ *mcp.CallToolRequest, args appsCtlArgs) (*mcp.CallToolResult, any, error) {
+	if err := apps.Stop(ctx, u.c, args.AppID); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"stopped": true, "appId": args.AppID}), nil, nil
+}
+
+// appsStatusArgs are the arguments of ugreen_apps_status.
+type appsStatusArgs struct {
+	AppIDs []string `json:"appIds" jsonschema:"App ids to report, e.g. [com.ugreen.iscsi]"`
+}
+
+// appsStatus reports the live service state of the requested apps.
+func (u *ugreenServer) appsStatus(ctx context.Context, _ *mcp.CallToolRequest, args appsStatusArgs) (*mcp.CallToolResult, any, error) {
+	statuses, err := apps.Status(ctx, u.c, args.AppIDs...)
+	if err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
+	return jsonResult(map[string]any{"statuses": statuses}), nil, nil
 }
 
 // textResult returns a tool result carrying a single text content block.

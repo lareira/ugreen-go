@@ -128,8 +128,8 @@ func TestStandardHeaders(t *testing.T) {
 		if got := r.Header.Get("client-id"); got != "ugreen-go" {
 			t.Errorf("client-id = %q, want ugreen-go", got)
 		}
-		if got := r.Header.Get("client-version"); got != client.Version {
-			t.Errorf("client-version = %q, want %q", got, client.Version)
+		if got := r.Header.Get("client-version"); got != client.DefaultClientVersion {
+			t.Errorf("client-version = %q, want %q", got, client.DefaultClientVersion)
 		}
 		if got := r.Header.Get("ug-agent"); got != "PC/WEB" {
 			t.Errorf("ug-agent = %q, want PC/WEB", got)

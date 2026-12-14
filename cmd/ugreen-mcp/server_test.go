@@ -107,6 +107,12 @@ func TestToolRegistration(t *testing.T) {
 		"ugreen_files_rename",
 		"ugreen_files_upload",
 		"ugreen_files_download",
+		"ugreen_apps_list",
+		"ugreen_apps_install",
+		"ugreen_apps_uninstall",
+		"ugreen_apps_start",
+		"ugreen_apps_stop",
+		"ugreen_apps_status",
 	}
 	for _, name := range want {
 		if !got[name] {
@@ -504,6 +510,135 @@ func TestFileTools(t *testing.T) {
 	}
 	if exists {
 		t.Error("renamed.txt still present after delete")
+	}
+}
+
+// TestAppsTools drives the apps tools through the MCP client against the
+// mock: list, install (waiting for the task), start, stop, status, and
+// uninstall (waiting for the task).
+func TestAppsTools(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser(testUser, testPassword)
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), testUser, testPassword); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	cs := connectClient(t, newHandler(c, testUser, testPassword, ""))
+
+	// ugreen_apps_list: the installed view by default.
+	list := callToolJSON(t, cs, "ugreen_apps_list")
+	var apps []struct {
+		AppID   string `json:"appId"`
+		Install int    `json:"install"`
+	}
+	if err := json.Unmarshal([]byte(mustJSON(t, list["result"])), &apps); err != nil {
+		t.Fatalf("apps_list result: %v", err)
+	}
+	if len(apps) != 3 {
+		t.Fatalf("apps_list = %d apps, want 3 installed", len(apps))
+	}
+	for _, a := range apps {
+		if a.Install != 1 {
+			t.Errorf("%s: install = %d, want 1", a.AppID, a.Install)
+		}
+	}
+
+	// ugreen_apps_list with all: the full catalog.
+	all := callToolJSONArgs(t, cs, "ugreen_apps_list", map[string]any{"all": true})
+	if err := json.Unmarshal([]byte(mustJSON(t, all["result"])), &apps); err != nil {
+		t.Fatalf("apps_list all result: %v", err)
+	}
+	if len(apps) != 5 {
+		t.Fatalf("apps_list all = %d apps, want 5", len(apps))
+	}
+
+	// ugreen_apps_install: installs TextEdit, waiting for the task.
+	go completeLastAppTask(s)
+	installed := callToolJSONArgs(t, cs, "ugreen_apps_install", map[string]any{
+		"appId": "com.ugreen.editor", "volume": "/volume1",
+	})
+	if installed["installed"] != true {
+		t.Errorf("apps_install = %v, want installed:true", installed)
+	}
+	if !s.AppInstalled("com.ugreen.editor") {
+		t.Error("editor not installed after apps_install")
+	}
+
+	// ugreen_apps_start / ugreen_apps_stop.
+	stopped := callToolJSONArgs(t, cs, "ugreen_apps_stop", map[string]any{"appId": "com.ugreen.editor"})
+	if stopped["stopped"] != true {
+		t.Errorf("apps_stop = %v, want stopped:true", stopped)
+	}
+	if s.AppRunning("com.ugreen.editor") {
+		t.Error("editor still running after apps_stop")
+	}
+	started := callToolJSONArgs(t, cs, "ugreen_apps_start", map[string]any{"appId": "com.ugreen.editor"})
+	if started["started"] != true {
+		t.Errorf("apps_start = %v, want started:true", started)
+	}
+	if !s.AppRunning("com.ugreen.editor") {
+		t.Error("editor not running after apps_start")
+	}
+
+	// ugreen_apps_status.
+	status := callToolJSONArgs(t, cs, "ugreen_apps_status", map[string]any{
+		"appIds": []string{"com.ugreen.editor"},
+	})
+	var statuses map[string]struct {
+		IsInstalled bool `json:"is_installed"`
+		IsRunning   bool `json:"is_running"`
+	}
+	if err := json.Unmarshal([]byte(mustJSON(t, status["statuses"])), &statuses); err != nil {
+		t.Fatalf("apps_status statuses: %v", err)
+	}
+	ed, ok := statuses["com.ugreen.editor"]
+	if !ok {
+		t.Fatal("com.ugreen.editor missing from apps_status")
+	}
+	if !ed.IsInstalled || !ed.IsRunning {
+		t.Errorf("editor status = %+v, want installed+running", ed)
+	}
+
+	// ugreen_apps_uninstall: uninstalls TextEdit, waiting for the task.
+	go completeLastAppTask(s)
+	uninstalled := callToolJSONArgs(t, cs, "ugreen_apps_uninstall", map[string]any{"appId": "com.ugreen.editor"})
+	if uninstalled["uninstalled"] != true {
+		t.Errorf("apps_uninstall = %v, want uninstalled:true", uninstalled)
+	}
+	if s.AppInstalled("com.ugreen.editor") {
+		t.Error("editor still installed after apps_uninstall")
+	}
+}
+
+// mustJSON re-encodes a decoded JSON value as a string, for unmarshalling
+// into a typed struct.
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	return string(b)
+}
+
+// completeLastAppTask waits for an app tool's Wait to poll
+// /v1/app/states before completing the running task. The task's terminal
+// detection requires the workflow entry to be observed, so completing it
+// before the first poll would leave Wait waiting.
+func completeLastAppTask(s *mockugos.Server) {
+	base := s.AppStatesCount()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if s.AppStatesCount() > base {
+			if id := s.LastTaskID(); id != "" {
+				if t := s.Task(id); t != nil && t.IsRunning() {
+					t.Complete(map[string]any{"done": true})
+					return
+				}
+			}
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 

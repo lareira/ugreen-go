@@ -25,8 +25,11 @@ from Go, a terminal, or an AI assistant.
 > env-flag-gated integration tests. The files domain — list, create,
 > upload, download, move, copy, delete, and rename — landed with issue
 > #16, with the long-running move/copy operations returning task handles
-> polled via the desktop task list and blocked on with `Wait`. Domain
-> slices (users, groups, shares, …) and their MCP tools land with
+> polled via the desktop task list and blocked on with `Wait`. The apps
+> domain — App Center list, inspect, install, uninstall, start, stop, and
+> service status — landed with issue #19, with install/uninstall returning
+> task handles polled through `/v1/app/states` and blocked on with `Wait`.
+> Domain slices (users, groups, shares, …) and their MCP tools land with
 > delivery slices S2+ (see
 > [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
 
@@ -118,6 +121,15 @@ ugreen files delete --path /volume1/ugtest16/a.txt   # --forever to skip the rec
 ugreen files rename --path /volume1/ugtest16/a.txt --name b.txt
 ugreen files upload --dir /volume1/ugtest16 --file ./a.txt
 ugreen files download --path /volume1/ugtest16/a.txt --out ./a.txt
+
+# App Center operations (issue #19).
+ugreen apps list                 # installed apps (name, id, version, state)
+ugreen apps list --all           # the full catalog
+ugreen apps install com.ugreen.editor --volume /volume1   # waits for the install
+ugreen apps uninstall com.ugreen.editor                   # waits for the uninstall
+ugreen apps start com.ugreen.editor
+ugreen apps stop com.ugreen.editor
+ugreen apps status com.ugreen.editor
 ```
 
 Credentials can also come from the `UGREEN_HOST` / `UGREEN_USER` /

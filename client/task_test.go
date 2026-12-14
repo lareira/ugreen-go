@@ -68,6 +68,37 @@ func TestTaskStatus(t *testing.T) {
 	}
 }
 
+// TestNewTaskFunc covers the function-backed status path (issue #19): a
+// task whose status is fetched by a caller-supplied function, used by
+// domain packages whose status endpoint is not a task_id query.
+func TestNewTaskFunc(t *testing.T) {
+	calls := 0
+	task := client.NewTaskFunc(nil, "t1", func(context.Context) (client.TaskStatus, error) {
+		calls++
+		if calls < 3 {
+			return client.TaskStatus{ID: "t1", Status: client.TaskRunning, Progress: 50}, nil
+		}
+		return client.TaskStatus{ID: "t1", Status: client.TaskSuccess, Progress: 100}, nil
+	}, client.WithPollInterval(time.Millisecond))
+
+	if got := task.ID(); got != "t1" {
+		t.Errorf("ID = %q, want t1", got)
+	}
+	st, err := task.Status(context.Background())
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if st.Status != client.TaskRunning || st.Progress != 50 {
+		t.Errorf("Status = %+v, want running at 50", st)
+	}
+	if _, err := task.Wait(context.Background()); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	if calls != 3 {
+		t.Errorf("poll calls = %d, want 3", calls)
+	}
+}
+
 func TestTaskWait(t *testing.T) {
 	s := mockugos.New(t)
 	s.SetUser("admin", "hunter2")
