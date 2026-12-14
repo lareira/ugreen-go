@@ -140,7 +140,7 @@ type userCreateFlags struct {
 
 func (f *userCreateFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.username, "username", "", "login name (required)")
-	cmd.Flags().StringVar(&f.password, "password", "", "initial password (required; sealed on send)")
+	cmd.Flags().StringVar(&f.password, "initial-password", "", "initial user password (required; sealed on send)")
 	cmd.Flags().StringVar(&f.email, "email", "", "email address")
 	cmd.Flags().StringVar(&f.description, "description", "", "description")
 	cmd.Flags().StringVar(&f.role, "role", users.RoleUser, "role: admin or users")
@@ -224,7 +224,7 @@ type userUpdateFlags struct {
 
 func (f *userUpdateFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.username, "username", "", "login name")
-	cmd.Flags().StringVar(&f.password, "password", "", "new password (sealed on send; empty leaves it unchanged)")
+	cmd.Flags().StringVar(&f.password, "new-password", "", "new user password (sealed on send; empty leaves it unchanged)")
 	cmd.Flags().StringVar(&f.email, "email", "", "email address")
 	cmd.Flags().StringVar(&f.description, "description", "", "description")
 	cmd.Flags().StringVar(&f.role, "role", "", "role: admin or users")
@@ -242,7 +242,7 @@ func (f *userUpdateFlags) add(cmd *cobra.Command) {
 // current values of the rest.
 func (f *userUpdateFlags) overlay(cmd *cobra.Command, req *users.UpdateRequest) error {
 	overlayFlag(cmd, "username", &req.Username, f.username)
-	overlayFlag(cmd, "password", &req.Password, f.password)
+	overlayFlag(cmd, "new-password", &req.Password, f.password)
 	overlayFlag(cmd, "email", &req.Email, f.email)
 	overlayFlag(cmd, "description", &req.Description, f.description)
 	overlayFlag(cmd, "role", &req.Role, f.role)
@@ -339,8 +339,8 @@ func newUserDeleteCmd(a *app) *cobra.Command {
 		Short: "Delete a local user",
 		Long: `Deletes a local user (DELETE /v1/user/delete). The operation is
 password-protected: the current user's password is RSA-sealed and sent in
-the X-CurPass-Token header, as the web UI does. --password defaults to
-the login password; a wrong password fails with error 1115 (incorrect
+the X-CurPass-Token header, as the web UI does. --current-password
+defaults to the login password; a wrong password fails with error 1115 (incorrect
 password). With --dry-run the request is previewed without sending it
 (the password header is sealed on send).`,
 		Args: cobra.ExactArgs(1),
@@ -366,7 +366,7 @@ password). With --dry-run the request is previewed without sending it
 			return a.printResult(userDeleteResult{UID: uid})
 		},
 	}
-	cmd.Flags().StringVar(&password, "password", "", "NAS password for the operation (defaults to the login password)")
+	cmd.Flags().StringVar(&password, "current-password", "", "current NAS password for the operation (defaults to the login password)")
 	return cmd
 }
 

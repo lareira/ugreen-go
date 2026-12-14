@@ -114,7 +114,7 @@ func TestUserCreate(t *testing.T) {
 	dir := loginCLI(t, s)
 
 	stdout, stderr, code := runCLI(t, dir, append([]string{
-		"user", "create", "--username", "bob", "--password", "Hunter2!",
+		"user", "create", "--username", "bob", "--initial-password", "Hunter2!",
 		"--email", "bob@example.com", "--description", "created by CLI",
 		"--group", "users", "--quota", "5",
 	}, userArgs(s)...)...)
@@ -148,7 +148,7 @@ func TestUserCreateDryRun(t *testing.T) {
 	dir := loginCLI(t, s)
 
 	stdout, stderr, code := runCLI(t, dir, append([]string{
-		"--dry-run", "user", "create", "--username", "bob", "--password", "Hunter2!",
+		"--dry-run", "user", "create", "--username", "bob", "--initial-password", "Hunter2!",
 	}, userArgs(s)...)...)
 	if code != 0 {
 		t.Fatalf("user create --dry-run exit code = %d, stderr = %q", code, stderr)
@@ -311,7 +311,7 @@ func TestUserCreateDryRunValidates(t *testing.T) {
 	dir := loginCLI(t, s)
 
 	_, stderr, code := runCLI(t, dir, append([]string{
-		"--dry-run", "user", "create", "--password", "Hunter2!",
+		"--dry-run", "user", "create", "--initial-password", "Hunter2!",
 	}, userArgs(s)...)...)
 	if code == 0 {
 		t.Fatal("user create --dry-run without username exit code = 0, want failure")
@@ -329,7 +329,7 @@ func TestUserCreateValidation(t *testing.T) {
 	dir := loginCLI(t, s)
 
 	_, stderr, code := runCLI(t, dir, append([]string{
-		"user", "create", "--password", "Hunter2!",
+		"user", "create", "--initial-password", "Hunter2!",
 	}, userArgs(s)...)...)
 	if code == 0 {
 		t.Fatal("user create without username exit code = 0, want failure")

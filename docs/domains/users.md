@@ -124,11 +124,11 @@ answers **1006**.
 ```sh
 ugreen user list
 ugreen user get 1000
-ugreen user create --username bob --password 'Hunter2!' --role users \
+ugreen user create --username bob --initial-password 'Hunter2!' --role users \
   --email bob@example.com --group users --quota 5 --unit 1
 ugreen user update 1000 --description 'admin account' --add-group family
-ugreen user update 1000 --password 'NewHunter2!'       # seal + policy check
-ugreen user delete 1001                                # defaults --password to the login password
+ugreen user update 1000 --new-password 'NewHunter2!'    # seal + policy check
+ugreen user delete 1001                                # defaults --current-password to the login password
 ```
 
 Mutating commands accept `--dry-run` and `-o json`; `user update` reads
