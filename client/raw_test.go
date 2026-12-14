@@ -190,3 +190,80 @@ func TestGetRawEnvelopeError(t *testing.T) {
 		t.Errorf("Code = %d, want %d", ugosErr.Code, client.CodeAccessNotAllowed)
 	}
 }
+
+func TestGetRawWithSession(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	// The handler answers a file, not an envelope; the auth headers must
+	// have arrived (the mock rejects the request otherwise).
+	var gotToken, gotKey string
+	s.Handle("/test/rawsession", func(w http.ResponseWriter, r *http.Request) {
+		gotToken = r.Header.Get("x-ugreen-token")
+		gotKey = r.Header.Get("x-ugreen-security-key")
+		w.Header().Set("Content-Type", "text/csv")
+		_, _ = w.Write([]byte("a,b\n1,2\n"))
+	})
+	raw, err := c.GetRawWithSession(context.Background(), "/v1/test/rawsession", url.Values{"q": {"x"}})
+	if err != nil {
+		t.Fatalf("GetRawWithSession: %v", err)
+	}
+	if string(raw) != "a,b\n1,2\n" {
+		t.Errorf("raw = %q, want the file bytes", raw)
+	}
+	if gotToken == "" || gotKey == "" {
+		t.Errorf("auth headers = token %q, key %q; want both present", gotToken, gotKey)
+	}
+}
+
+func TestGetRawWithSessionEnvelopeError(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	s.Handle("/test/rawsessionerr", func(w http.ResponseWriter, r *http.Request) {
+		s.Error(w, client.CodeNotFound, "no export")
+	})
+	_, err := c.GetRawWithSession(context.Background(), "/v1/test/rawsessionerr", nil)
+	if err == nil {
+		t.Fatal("GetRawWithSession: nil error, want the envelope's error")
+	}
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) {
+		t.Fatalf("GetRawWithSession error = %v, want *client.Error", err)
+	}
+	if ugosErr.Code != client.CodeNotFound {
+		t.Errorf("Code = %d, want %d", ugosErr.Code, client.CodeNotFound)
+	}
+}
+
+func TestGetRawWithSessionReauth(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	s.Handle("/test/rawsessionreauth", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	})
+	s.ExpireSessions()
+	raw, err := c.GetRawWithSession(context.Background(), "/v1/test/rawsessionreauth", nil)
+	if err != nil {
+		t.Fatalf("GetRawWithSession: %v", err)
+	}
+	if string(raw) != "ok" {
+		t.Errorf("raw = %q, want ok", raw)
+	}
+	if got := s.LoginCount(); got != 2 {
+		t.Errorf("LoginCount = %d, want 2 (initial + re-auth)", got)
+	}
+}
