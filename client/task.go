@@ -75,7 +75,7 @@ type Task struct {
 	// pollFn, when set, fetches the task's current status. Domain
 	// packages use it when the status endpoint is not a simple
 	// GET ?task_id= (e.g. app install/uninstall, which poll
-	// POST /v1/app/service/status).
+	// GET /v1/app/states).
 	pollFn func(ctx context.Context) (TaskStatus, error)
 
 	// list, when true, polls the desktop task list endpoint (path) and
@@ -125,7 +125,7 @@ func NewTaskList(c *Client, id string, opts ...TaskOption) *Task {
 // the given function. The function fetches the task's current status;
 // domain packages use it when the status endpoint is not a simple
 // GET ?task_id= — e.g. app install/uninstall, which poll
-// POST /v1/app/service/status (issue #19). The function must return a
+// GET /v1/app/states (issue #19). The function must return a
 // TaskStatus with a terminal Status (TaskSuccess/TaskFailed) when the
 // operation is done; Wait blocks until then.
 func NewTaskFunc(c *Client, id string, poll func(ctx context.Context) (TaskStatus, error), opts ...TaskOption) *Task {

@@ -10,13 +10,15 @@ package apps_test
 //	go test ./apps/ -run TestAppsIntegration
 //
 // The test installs and uninstalls TextEdit (com.ugreen.editor) — a small,
-// safe app whose install/uninstall cycles were verified during capture.
-// The resource is uniquely identified (the app id) and cleanup is
-// registered up front, so a failed or interrupted run cannot leave the
-// app installed.
+// safe app whose install/uninstall cycles were verified during capture. It
+// skips when TextEdit is already installed (it is a real app id, not a
+// namespaced test resource). Cleanup is bounded, only removes an install
+// the test created, and waits out any in-flight workflow first, so an
+// interrupted install is still cleaned up when the NAS is reachable.
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -89,11 +91,45 @@ func waitRunning(t *testing.T, c *client.Client, appID string, want bool, timeou
 	t.Errorf("%s: is_running = %v after %s, want %v", appID, last, timeout, want)
 }
 
+// appInstalled reports whether the app is installed without failing the
+// test, so cleanup can continue after a status error.
+func appInstalled(c *client.Client, appID string) (bool, error) {
+	st, err := apps.Status(context.Background(), c, appID)
+	if err != nil {
+		return false, err
+	}
+	s, ok := st[appID]
+	return ok && s.IsInstalled, nil
+}
+
+// waitWorkflowDone polls /v1/app/states until the app has no workflow entry
+// (no install/uninstall/update running), or ctx ends. Cleanup uses it so an
+// uninstall does not race an install that is still finishing — the NAS
+// reports the app installed before the workflow completes and answers a
+// follow-up operation with 7026.
+func waitWorkflowDone(ctx context.Context, c *client.Client, appID string) error {
+	for {
+		states, err := apps.States(ctx, c)
+		if err != nil {
+			return err
+		}
+		if _, ok := states[appID]; !ok {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
 // TestAppsIntegration exercises list → install → stop → start → status →
-// uninstall against the real NAS. The app is uniquely identified (its
-// app id) and cleanup is registered up front: the test uninstalls the app
-// at the end (and first, if a previous run left it installed), so a
-// failed or interrupted run cannot leave the app behind.
+// uninstall against the real NAS. TextEdit is a real, user-facing app id
+// and cannot be namespaced per run, so if it is already installed the test
+// skips rather than uninstalling it (the uninstall removes user data).
+// When it does run, cleanup waits out any in-flight workflow and removes
+// only the install the test created, bounded by a timeout.
 func TestAppsIntegration(t *testing.T) {
 	if !appsTestEnabled() {
 		t.Skip("set UGREEN_TEST_APPS=1 to run apps integration tests")
@@ -101,30 +137,54 @@ func TestAppsIntegration(t *testing.T) {
 	c := appsIntegrationClient(t)
 	ctx := context.Background()
 
-	// Cleanup: the app must not be installed when the test ends.
+	// installedByTest records that the test installed the app, so cleanup
+	// only removes what the test created and still runs if a later step (or
+	// Wait) fails.
+	installedByTest := false
+
+	// Cleanup: remove the app the test installed. It is bounded, waits out
+	// any in-flight workflow, and retries the transient 7026 (workflow
+	// running) that can still slip through.
 	t.Cleanup(func() {
-		if installed(t, c, testAppID) {
+		if !installedByTest {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		if err := waitWorkflowDone(ctx, c, testAppID); err != nil {
+			t.Logf("cleanup: wait for workflow: %v", err)
+		}
+		ok, err := appInstalled(c, testAppID)
+		if err != nil {
+			t.Logf("cleanup: status: %v", err)
+			return
+		}
+		if !ok {
+			return
+		}
+		for attempt := 0; attempt < 3; attempt++ {
 			task, err := apps.Uninstall(ctx, c, testAppID)
 			if err != nil {
-				t.Logf("cleanup uninstall: %v", err)
+				var ce *client.Error
+				if errors.As(err, &ce) && ce.Code == client.CodeAppWorkflowRunning && ctx.Err() == nil {
+					time.Sleep(time.Second)
+					continue
+				}
+				t.Logf("cleanup: uninstall: %v", err)
 				return
 			}
 			if _, err := task.Wait(ctx); err != nil {
-				t.Logf("cleanup uninstall wait: %v", err)
+				t.Logf("cleanup: uninstall wait: %v", err)
 			}
+			return
 		}
 	})
 
-	// A previous run may have left the app installed; uninstall it first
-	// so the install below starts from a clean state.
+	// TextEdit is a real, user-facing app id and cannot be namespaced per
+	// run. If it is already installed, skip rather than uninstall it: the
+	// uninstall carries clean:true and would delete its user data.
 	if installed(t, c, testAppID) {
-		task, err := apps.Uninstall(ctx, c, testAppID)
-		if err != nil {
-			t.Fatalf("pre-uninstall: %v", err)
-		}
-		if _, err := task.Wait(ctx); err != nil {
-			t.Fatalf("pre-uninstall wait: %v", err)
-		}
+		t.Skipf("%s is already installed; refusing to uninstall a pre-existing app (remove it manually to run this test)", testAppID)
 	}
 
 	// List: the installed apps include the system apps.
@@ -153,6 +213,7 @@ func TestAppsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Install: %v", err)
 	}
+	installedByTest = true
 	if _, err := task.Wait(ctx); err != nil {
 		t.Fatalf("Install wait: %v", err)
 	}
@@ -189,6 +250,7 @@ func TestAppsIntegration(t *testing.T) {
 	if installed(t, c, testAppID) {
 		t.Fatal("app still installed after Uninstall wait")
 	}
+	installedByTest = false
 }
 
 // TestAppsIntegrationListAll exercises the full-catalog list against the

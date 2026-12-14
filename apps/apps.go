@@ -7,7 +7,6 @@ package apps
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 
@@ -16,9 +15,10 @@ import (
 )
 
 // App is one application in the App Center, the shape of the app
-// endpoints captured from UGOS Pro 1.17.0.0095. Install is 1 when the
-// app is installed; the status section (attached by the list when
-// attach_status is set) reports the live service state.
+// endpoints captured from UGOS Pro 1.17.0.0095. Install is 0 when the app
+// is not installed, 1 when installed, and 2 when installed with an update
+// available; the status section (attached by the list when attach_status
+// is set) reports the live service state.
 type App struct {
 	AppID                        string     `json:"appId"`
 	ParentAppID                  string     `json:"parentAppID"`
@@ -334,8 +334,8 @@ type installResult struct {
 
 // Install installs an app (POST /v1/app/preCheckInstall then POST
 // /v1/app/install). The operation is asynchronous: Install returns a task
-// handle polled via POST /v1/app/service/status; callers block on
-// completion with Wait. Volume is the install path, e.g. "/volume1".
+// handle polled via GET /v1/app/states; callers block on completion with
+// Wait. Volume is the install path, e.g. "/volume1".
 func Install(ctx context.Context, c *client.Client, appID, volume string, opts ...client.TaskOption) (*client.Task, error) {
 	var v validate.Validator
 	v.Required("appID", appID)
@@ -390,9 +390,9 @@ type uninstallResult struct {
 }
 
 // Uninstall uninstalls an app (POST /v1/app/uninstall). The operation is
-// asynchronous: Uninstall returns a task handle polled via POST
-// /v1/app/service/status; callers block on completion with Wait. User
-// data is removed (clean: true), as the web UI does.
+// asynchronous: Uninstall returns a task handle polled via GET
+// /v1/app/states; callers block on completion with Wait. User data is
+// removed (clean: true), as the web UI does.
 func Uninstall(ctx context.Context, c *client.Client, appID string, opts ...client.TaskOption) (*client.Task, error) {
 	var v validate.Validator
 	v.Required("appID", appID)
@@ -451,8 +451,15 @@ type statusRequest struct {
 // /v1/app/service/status), keyed by app id. The response's "list" array
 // (a duplicate of the map entries) is not modeled.
 func Status(ctx context.Context, c *client.Client, appIDs ...string) (map[string]AppStatus, error) {
+	var v validate.Validator
 	if len(appIDs) == 0 {
-		return nil, errors.New("apps: at least one app id is required")
+		v.Required("appIDs", "")
+	}
+	for _, appID := range appIDs {
+		v.Required("appIDs", appID)
+	}
+	if err := v.Err(); err != nil {
+		return nil, err
 	}
 	var data map[string]json.RawMessage
 	if err := c.Post(ctx, "/v1/app/service/status", statusRequest{IDs: appIDs}, &data); err != nil {

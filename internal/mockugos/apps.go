@@ -9,7 +9,7 @@ package mockugos
 // result and create a task through the mock's task machinery; the task's
 // completion hook flips the app's installed state, so the effect becomes
 // visible exactly when the task completes (the client's Wait polls
-// POST /v1/app/service/status).
+// GET /v1/app/states).
 
 import (
 	"encoding/json"

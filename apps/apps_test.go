@@ -575,6 +575,10 @@ func TestStatusNoIDs(t *testing.T) {
 	if err == nil {
 		t.Fatal("Status: nil error, want an error for no app ids")
 	}
+	var verr *validate.Error
+	if !errors.As(err, &verr) {
+		t.Fatalf("Status error = %T, want *validate.Error", err)
+	}
 	if got := s.AppStatusCount(); got != 0 {
 		t.Errorf("status count = %d, want 0 (request never sent)", got)
 	}
