@@ -241,17 +241,19 @@ func (f *userUpdateFlags) add(cmd *cobra.Command) {
 // overlay applies only the flags the user passed to req, preserving the
 // current values of the rest.
 func (f *userUpdateFlags) overlay(cmd *cobra.Command, req *users.UpdateRequest) error {
-	overlayFlag(cmd, "username", &req.Username, f.username)
-	overlayFlag(cmd, "new-password", &req.Password, f.password)
-	overlayFlag(cmd, "email", &req.Email, f.email)
-	overlayFlag(cmd, "description", &req.Description, f.description)
-	overlayFlag(cmd, "role", &req.Role, f.role)
-	overlayFlag(cmd, "enable-home", &req.EnableHomeDir, f.enableHome)
-	overlayFlag(cmd, "deny-change-password", &req.DenyChangePwd, f.denyChangePwd)
-	overlayFlag(cmd, "quota", &req.DirQuota, f.quota)
-	overlayFlag(cmd, "unit", &req.Unit, users.Unit(f.unit))
-	overlayFlag(cmd, "expire-time", &req.ExpireTime, f.expireTime)
-	overlayFlag(cmd, "expire-date", &req.ExpireDate, f.expireDate)
+	overlayString(cmd, "username", &req.Username, f.username)
+	overlayString(cmd, "new-password", &req.Password, f.password)
+	overlayString(cmd, "email", &req.Email, f.email)
+	overlayString(cmd, "description", &req.Description, f.description)
+	overlayString(cmd, "role", &req.Role, f.role)
+	overlayBool(cmd, "enable-home", &req.EnableHomeDir, f.enableHome)
+	overlayBool(cmd, "deny-change-password", &req.DenyChangePwd, f.denyChangePwd)
+	overlayInt64(cmd, "quota", &req.DirQuota, f.quota)
+	if cmd.Flags().Changed("unit") {
+		req.Unit = users.Unit(f.unit)
+	}
+	overlayInt64(cmd, "expire-time", &req.ExpireTime, f.expireTime)
+	overlayString(cmd, "expire-date", &req.ExpireDate, f.expireDate)
 
 	if cmd.Flags().Changed("group") || f.groupEdits.changed(cmd, "group") {
 		groups, err := f.groupEdits.applyStrings(cmd, "group", "group", req.Groups, f.groups)

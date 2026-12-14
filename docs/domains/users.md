@@ -1,5 +1,10 @@
 # users — API documentation
 
+> **Status: landed (issue #13).** Local-account management end-to-end
+> through the SDK, CLI, and MCP: create, read, update, delete, and list
+> users, with the web UI's name/password validators. The endpoints and
+> shapes were captured from the Control Panel (UGOS Pro 1.17.0.0095).
+
 Local-account management on UGOS Pro: create, read, update, delete, and
 list users through the Control Panel's User Management API. Captured
 from the web UI and verified against a real NAS (UGOS Pro 1.17.0.0095)

@@ -14,11 +14,10 @@ package users_test
 //
 // The mutating test creates a uniquely-prefixed local user
 // (tfuser<ts>), exercises read/update/delete, and deletes it in a
-// t.Cleanup registered before creation, so a failed or
-// interrupted run cannot leave an account behind. Cleanup is registered
-// before creation and resolves the uniquely-prefixed name if the create
-// response was lost. The read-only test only
-// lists users and reads the configured account.
+// t.Cleanup registered before creation that resolves the name if the
+// create response was lost, so a failed or interrupted run cannot leave
+// an account behind. The read-only test only lists users and reads the
+// configured account.
 
 import (
 	"context"
@@ -71,8 +70,8 @@ func decryptEmail(t *testing.T, encoded string) string {
 	if err != nil {
 		t.Fatalf("decode email_encrypted: %v", err)
 	}
-	if len(raw) < 16 || len(raw)%16 != 0 {
-		t.Fatalf("email_encrypted is %d bytes, want a multiple of 16 at least 16", len(raw))
+	if len(raw) <= 16 || len(raw)%16 != 0 {
+		t.Fatalf("email_encrypted is %d bytes, want at least one ciphertext block plus a 16-byte key", len(raw))
 	}
 	key, ciphertext := raw[len(raw)-16:], raw[:len(raw)-16]
 	block, err := aes.NewCipher(key)

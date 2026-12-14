@@ -16,8 +16,29 @@ import (
 // the current value, and the listFlags/editList pair edits list fields
 // incrementally (issue #10).
 
-// overlayFlag sets dst to value when the named flag was passed.
-func overlayFlag[T any](cmd *cobra.Command, flag string, dst *T, value T) {
+// overlayString sets dst to value when the named flag was passed.
+func overlayString(cmd *cobra.Command, flag string, dst *string, value string) {
+	if cmd.Flags().Changed(flag) {
+		*dst = value
+	}
+}
+
+// overlayInt sets dst to value when the named flag was passed.
+func overlayInt(cmd *cobra.Command, flag string, dst *int, value int) {
+	if cmd.Flags().Changed(flag) {
+		*dst = value
+	}
+}
+
+// overlayInt64 sets dst to value when the named flag was passed.
+func overlayInt64(cmd *cobra.Command, flag string, dst *int64, value int64) {
+	if cmd.Flags().Changed(flag) {
+		*dst = value
+	}
+}
+
+// overlayBool sets dst to value when the named flag was passed.
+func overlayBool(cmd *cobra.Command, flag string, dst *bool, value bool) {
 	if cmd.Flags().Changed(flag) {
 		*dst = value
 	}
