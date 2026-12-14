@@ -1,6 +1,6 @@
 # Testing
 
-> **Status: auth + system + volumes + files + apps + syncbackup + logs landed.** The mock UGOS server in
+> **Status: auth + system + users + volumes + files + apps + syncbackup + logs landed.** The mock UGOS server in
 > `internal/mockugos` is in place and exercised end-to-end by
 > `client/mock_test.go`. The client package's transport — base URL, standard
 > headers, envelope parsing, TLS options, pagination — landed with issue #4
@@ -72,7 +72,11 @@
 > (the authenticated raw GET, `GetRawWithSession`),
 > `cmd/ugreen/logs_test.go`, and `cmd/ugreen-mcp/logs_test.go`; the
 > read-only build-tagged integration tests live in
-> `logs/integration_test.go`.
+> `logs/integration_test.go`. The users domain — list, get, create,
+> update, delete, and the name/password validators — landed with issue
+> #13 and is covered by `users/users_test.go`, `cmd/ugreen/users_test.go`,
+> and `cmd/ugreen-mcp/users_test.go`; the build-tagged integration tests
+> live in `users/integration_test.go`.
 
 ## Single test seam
 
@@ -140,6 +144,13 @@ built-in test endpoints are:
 | GET | `/v1/log/query` | event/transfer log query, filtered and paginated by `size` (auth required) |
 | GET | `/v1/log/usersandmodules` | users and modules that appear in the log (auth required) |
 | GET | `/v1/log/export` | CSV/HTML log export, raw body (auth required) |
+| GET | `/v1/user/list` | user list (auth required) |
+| GET | `/v1/user/uid/{uid}` | one user (auth required) |
+| POST | `/v1/user/create` | create a user (auth required) |
+| POST | `/v1/user/edit` | update a user (auth required) |
+| DELETE | `/v1/user/delete` | delete users, password-protected (auth required) |
+| POST | `/v1/user/name/check` | username availability validator (auth required) |
+| POST | `/v1/user/rule/password` | password-policy validator (auth required) |
 | GET | `/v1/sync/syncthing/apiKey` | Syncthing API key (auth required) |
 | GET | `/v1/web/sync/syncthing/connection/config` | Syncthing relay configuration (auth required) |
 | POST | `/v2/filemgr/getDirFileListV2` | list a directory's children (auth required) |
@@ -214,9 +225,10 @@ against the mock.
 | `apps` | list (installed and full-catalog request bodies), install/uninstall async tasks (expected-type terminal detection, missing/stale state guards, response seed), start/stop/status, info, states, install enum, error paths (issue #19) |
 | `syncbackup` | general settings, warnings, connections (list/create, protocol validation), tasks (create/update/list/detail, read-modify-write update), task control (start/stop/delete), task name/path checks, storage pools, logs, Syncthing device settings, pagination, validation, error paths (issue #26) |
 | `logs` | query defaults, repeated module/level/operator filters, keyword and time range, pagination by `size`, null `log_list`, transfer log, users and modules, CSV/HTML export, error paths, format validation (issue #21) |
+| `users` | list, get, create (sealed password + policy validator, duplicate 1007), read-modify-write update (unexposed fields preserved), password update, delete (sealed X-CurPass-Token, wrong password 1115), name/password validators, validation before requests, error paths (issue #13) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21) |
-| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + volumes + files + apps + syncbackup + logs), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #17, #16, #19, #26, #21) |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, user commands (list/get/create/update/delete) with read-modify-write update and incremental group edits, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21, #13) |
+| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + users + volumes + files + apps + syncbackup + logs), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #13, #17, #16, #19, #26, #21) |
 
 ## Running unit tests
 
@@ -273,6 +285,22 @@ is free. Task control (start/stop/delete) is not exercised against the
 real NAS because it mutates a real backup schedule; it is covered by the
 mock-based unit tests.
 
+The users domain's integration tests (`users/integration_test.go`, issue
+#13) have a read-only test that lists users and reads the configured
+account, and a mutating test gated behind `UGREEN_TEST_USERS=1`. The
+mutating test creates a uniquely-prefixed account (`tfuser<ts>`),
+exercises list/get/validators/read-modify-write update/delete, and
+deletes it in a `t.Cleanup` registered before creation, so a
+failed or interrupted run cannot leave an account behind. Run it with:
+
+```sh
+UGREEN_HOST=https://nas.local:9443 \
+UGREEN_USER=agent \
+UGREEN_PASSWORD=... \
+UGREEN_TEST_USERS=1 \
+go test -tags=integration ./users/ -run TestUsersIntegration
+```
+
 The logs domain's integration tests (`logs/integration_test.go`, issue
 #21) are gated by the integration build tag and are read-only: they query
 the event log (default and ascending), filter by a module reported by
@@ -281,10 +309,13 @@ the event log (default and ascending), filter by a module reported by
 
 ### Integration hygiene
 
-- Resources are uniquely prefixed: `tf-<resource>-<timestamp>`.
+- Resources are uniquely prefixed: `tf-<resource>-<timestamp>`, or the
+  domain’s equivalent where a name has stricter rules (the users test
+  uses `tfuser<timestamp>`).
 - Cleanup is guaranteed via `t.Cleanup`.
 - Only revertible operations are tested.
-- Volume-creation tests are gated behind `UGREEN_TEST_VOLUMES=1` and
-  files tests behind `UGREEN_TEST_FILES=1` (the riskiest tests only run
-  when explicitly enabled).
+- Volume-creation tests are gated behind `UGREEN_TEST_VOLUMES=1`,
+  files tests behind `UGREEN_TEST_FILES=1`, and user-creation tests
+  behind `UGREEN_TEST_USERS=1` (the riskiest tests only run when
+  explicitly enabled).
 - Up to 50 GB free space is available on the test NAS.
