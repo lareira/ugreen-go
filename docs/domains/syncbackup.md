@@ -155,6 +155,9 @@ ugreen syncbackup connections create --protocol rsync --name tf-rsync --ip 192.0
 ugreen syncbackup tasks list [--page N --size N]
 ugreen syncbackup tasks create --name tf-task --local-path /volume1/src --remote-path /volume1/dst --connect-id 1
 ugreen syncbackup tasks update <taskID> --name tf-task --local-path /volume1/src --remote-path /volume1/dst
+ugreen syncbackup tasks update <taskID> --set-local-path /volume1/src2 --add-local-path /volume1/src3
+ugreen syncbackup tasks update <taskID> --add-local-path /volume1/src2 --rm-local-path /volume1/src
+ugreen syncbackup tasks update <taskID> --set-week 1 --add-week 3 --rm-week 5
 ugreen syncbackup tasks get <taskID>
 ugreen syncbackup tasks start <taskID>
 ugreen syncbackup tasks stop <taskID>
@@ -172,7 +175,16 @@ ugreen syncbackup api-key
 
 `tasks update` reads the current task and overlays only the flags you
 pass (read-modify-write), so unexposed fields are preserved under the
-full-replacement API. `connections create`, `tasks create`, `tasks
+full-replacement API. List fields edit incrementally (issue #10):
+`--local-path` / `--remote-path` (or the generic `--set-local-path` /
+`--set-remote-path`) replace the whole path list, while
+`--add-local-path` / `--rm-local-path` (and the remote equivalents) edit
+the current entries. The schedule's week list has the full flag group:
+`--set-week` / `--add-week` / `--rm-week`. The list-edit helpers are
+reusable by the remaining domains: every list field gets
+`--set-<field>` / `--add-<field>` / `--rm-<field>`, and object lists
+take `match=<field>=<value>[,<field>=<value>]` selectors on
+`--rm-<field>`. `connections create`, `tasks create`, `tasks
 update`, `tasks start`, `tasks stop`, and `tasks delete` accept
 `--dry-run`, which previews the request body; the read-only commands
 reject it. `connections create --dry-run` redacts the remote password.
