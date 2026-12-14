@@ -65,5 +65,6 @@ can be overridden with UGREEN_CONFIG_DIR.`,
 	root.AddCommand(newVolumesCmd(a))
 	root.AddCommand(newFilesCmd(a))
 	root.AddCommand(newAppsCmd(a))
+	root.AddCommand(newSyncBackupCmd(a))
 	return root
 }
