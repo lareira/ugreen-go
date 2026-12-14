@@ -63,13 +63,20 @@ type TaskStatus struct {
 }
 
 // Task is a handle to a long-running operation. Long-running operations
-// (e.g. a file move/copy) return a *Task instead of blocking; callers
-// either block on completion with Wait or poll explicitly with Status.
+// (e.g. a file move/copy, an app install/uninstall) return a *Task
+// instead of blocking; callers either block on completion with Wait or
+// poll explicitly with Status.
 type Task struct {
 	c    *Client
 	id   string
 	path string // status endpoint path, e.g. "/test/task/status"
 	poll time.Duration
+
+	// pollFn, when set, fetches the task's current status. Domain
+	// packages use it when the status endpoint is not a simple
+	// GET ?task_id= (e.g. app install/uninstall, which poll
+	// GET /v1/app/states).
+	pollFn func(ctx context.Context) (TaskStatus, error)
 
 	// list, when true, polls the desktop task list endpoint (path) and
 	// finds the task by id, mapping the numeric status to the string
@@ -114,6 +121,24 @@ func NewTaskList(c *Client, id string, opts ...TaskOption) *Task {
 	return &Task{c: c, id: id, path: "/v1/desktop/task/list", poll: o.poll, list: true, types: o.types}
 }
 
+// NewTaskFunc returns a handle for the task with the given id, polled via
+// the given function. The function fetches the task's current status;
+// domain packages use it when the status endpoint is not a simple
+// GET ?task_id= — e.g. app install/uninstall, which poll
+// GET /v1/app/states (issue #19). The function must return a
+// TaskStatus with a terminal Status (TaskSuccess/TaskFailed) when the
+// operation is done; Wait blocks until then.
+func NewTaskFunc(c *Client, id string, poll func(ctx context.Context) (TaskStatus, error), opts ...TaskOption) *Task {
+	o := taskOptions{poll: defaultTaskPollInterval}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if o.poll <= 0 {
+		o.poll = defaultTaskPollInterval
+	}
+	return &Task{c: c, id: id, poll: o.poll, pollFn: poll}
+}
+
 // ID returns the task's id, as reported by the operation that created it
 // (e.g. the task_id of a file move/copy). Callers use it to correlate the
 // handle with other sources (logs, the mock, the desktop task list).
@@ -144,6 +169,9 @@ func WithTaskTypes(types string) TaskOption {
 // explicitly can call it in their own loop; Wait blocks until the task
 // reaches a terminal state.
 func (t *Task) Status(ctx context.Context) (TaskStatus, error) {
+	if t.pollFn != nil {
+		return t.pollFn(ctx)
+	}
 	if t.list {
 		return t.statusList(ctx)
 	}

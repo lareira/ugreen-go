@@ -46,7 +46,20 @@
 > and the file tools in `cmd/ugreen-mcp/server_test.go`; the env-flag-gated
 > integration tests live in `files/integration_test.go`. The files capture
 > also added two new error codes to the client's code table (1301 access
-> not allowed, 1321 source and destination are the same).
+> not allowed, 1321 source and destination are the same). The apps domain —
+> list, inspect, install, uninstall, start, stop, and service status —
+> landed with issue #19 and is covered by `apps/apps_test.go`,
+> `client/task_test.go` (the `NewTaskFunc` polling path),
+> `cmd/ugreen/apps_test.go`, and the app tools in
+> `cmd/ugreen-mcp/server_test.go`; the env-flag-gated integration tests
+> live in `apps/integration_test.go` (`UGREEN_TEST_APPS=1`). The apps
+> capture added error code 7026 "app workflow running" to the client's
+> code table. Live validation against UGOS Pro 1.17.0.0095 found three
+> wire details now pinned by tests and docs: `install` is an enum
+> (0/1/2, with 2 = installed + update available), the NAS filters the
+> catalog by `client-version` (a value that parses to 0 hides two Docker
+> apps, 38 vs 40), and start/stop are eventually consistent, so the
+> integration test polls `Status` for the state flip.
 
 ## Single test seam
 
@@ -152,13 +165,14 @@ against the mock.
 
 | Module | Coverage |
 | --- | --- |
-| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login and New's conditional host (issue #8); session restore, session getter, error-code names, auth-expired classification, login system-version capture (issues #9, #12); raw-body requests, token-authenticated raw GET, v1/v2 path routing (issue #16); list-based task polling with numeric-status mapping (issue #16) |
+| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login and New's conditional host (issue #8); session restore, session getter, error-code names, auth-expired classification, login system-version capture (issues #9, #12); raw-body requests, token-authenticated raw GET, v1/v2 path routing (issue #16); list-based task polling with numeric-status mapping (issue #16); function-backed task status (`NewTaskFunc`, issue #19) |
 | `validate` | required-field and conditional checks, error aggregation (issue #8) |
 | `system` | machine info, firmware version/status, live readings, error paths, version contract (CheckVersion/VersionString) (issue #12) |
 | `files` | list, create folder, move/copy (async task flow), delete, rename, upload (raw bytes), download (3-step token flow), path validators, error paths, validation (issue #16) |
+| `apps` | list (installed and full-catalog request bodies), install/uninstall async tasks (expected-type terminal detection, missing/stale state guards, response seed), start/stop/status, info, states, install enum, error paths (issue #19) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #12, #17, #16) |
-| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + volumes + files), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #17, #16) |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #12, #17, #16, #19) |
+| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + volumes + files + apps), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #17, #16, #19) |
 
 ## Running unit tests
 

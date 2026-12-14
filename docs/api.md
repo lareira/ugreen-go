@@ -11,7 +11,7 @@ with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth + system + volumes + files captured (S1/S6).** The auth endpoints below were
+> **Status: auth + system + volumes + files + apps captured (S1/S6).** The auth endpoints below were
 > captured from the web UI; `/v1/verify/check`, `/v1/verify/login`,
 > `/v1/verify/heartbeat`, `/v1/verify/is_login`, and `/v1/verify/logout` are
 > additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
@@ -27,7 +27,10 @@ timestamp. Pagination via `page` / `page_size` query parameters.
 > (issue #17). The file endpoints — the v2 filemgr operations, the v1
 > upload and validators, and the desktop task list/count — were captured
 > from the web UI (Files app) and verified against the same NAS with the
-> `files` package (issue #16). The rest of the inventory is
+> `files` package (issue #16). The app endpoints — the v1 App Center
+> operations and the workflow-state poller — were captured from the web UI's
+> App Center and implemented against the same NAS with the `apps` package
+> (issue #19). The rest of the inventory is
 > populated as endpoints are captured and verified; each entry is added
 > together with its delivery slice and its per-domain doc in
 > [docs/domains/](domains/).
@@ -227,6 +230,70 @@ the numeric status to the string constants (`TaskRunning`/`TaskSuccess`/
 `GET /v1/desktop/task/count?type=...` answers `{done, fail, part_done,
 paused, running, total}`.
 
+## Apps
+
+App Center management (issue #19), captured from the web UI's App Center
+and implemented against a real NAS (UGOS Pro 1.17.0.0095). All endpoints
+live under **v1** and require auth headers.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/v1/app/list` | List the catalog (installed view or full catalog) |
+| GET | `/v1/app/info?id=<appID>&uploadCache=true` | One app's detail |
+| POST | `/v1/app/preCheckInstall` | Validate an install before submitting it |
+| POST | `/v1/app/install` | Install an app — **async workflow** |
+| POST | `/v1/app/uninstall` | Uninstall an app — **async workflow** |
+| POST | `/v1/app/ctl` | Start/stop an app (`{id, status: "start" \| "stop"}`) |
+| POST | `/v1/app/service/status` | Live service state of one or more apps |
+| GET | `/v1/app/states` | Current app workflows (install/uninstall/update) |
+| GET | `/v1/app/eula` | App Center terms-of-use document + `is_agree` (web UI gate; not modeled by the SDK) |
+| GET | `/v1/app/need_update/list` | Apps with a newer published version — the web UI's update badge (not modeled by the SDK) |
+| GET | `/v1/app/tags` | App category tags for the App Center filters (web UI; not modeled) |
+| GET | `/v1/app/suggest_flag` | Suggested-app flag for the App Center (web UI; not modeled) |
+| GET | `/v1/app/network/status` | Network readiness for app downloads (web UI; not modeled) |
+| GET | `/v1/app/banner` | App Center banners (web UI; not modeled) |
+
+`POST /v1/app/list` takes `{inst_only, attach_status, fast, sort_type,
+attach_container_parameter}` and answers `{result: [App]}`. The Installed
+view sends `{inst_only: true, attach_status: true, fast: false, sort_type:
+4, attach_container_parameter: true}`; the All view sends `{ignore_inst:
+false, attach_status: true, sort_type: 1, online_only: true, fast: false,
+parts: ["ugos", "opensource", "contributor"], attach_container_parameter:
+true}`. The catalog is also filtered by the `client-version` header (see
+[Request headers](#request-headers)).
+An `App` carries the catalog fields (`appId`, `parentAppID`, `icon`,
+`appType`, `arch`, `version`, `localVersion`, `install` — 0 = not
+installed, 1 = installed, 2 = installed with an update available —
+`installPath`, `installation_time`, `isRunning`, `daemon`, `exception`,
+`removeAble`, `isDockerApp`, `category`, `i18n`, `downloads`,
+`releaseTime`, …) plus, when `attach_status` is set, the live `status`
+section.
+
+`POST /v1/app/preCheckInstall` takes `{list: [{appID, volume, local}]}`
+(`local: false` for the catalog) and answers `{result: [{appID, code,
+msg}]}`; a non-zero `code` is a pre-check failure.
+
+`POST /v1/app/install` takes `{installPath, ids: [appID], as_default:
+false, version: 1}` and answers a map keyed by app id with `{appId,
+process, type, operate, error: {code, msg}, stage, flow}`; a non-zero
+`error.code` is an immediate failure. `POST /v1/app/uninstall` takes
+`{ids: [appID], clean: true, user_data_keys: []}` (`clean: true` removes
+user data, as the web UI does) and answers a map keyed by app id with
+`{error: {code, msg}}`.
+
+`POST /v1/app/service/status` takes `{ids: [appID...]}` and answers a map
+keyed by app id, each entry `{app_id, version, versionNum, is_installed,
+is_running, is_enable, is_app_starting, is_exception, is_path_exception,
+run_status, install, exception_reason, status, run_type, run_state}`, plus
+a duplicate `list` array the SDK does not model.
+
+`GET /v1/app/states` answers a map keyed by app id, each entry `{appId,
+process, type, operate, error: {code, msg}, stage, flow}`; it is empty
+when no workflow is running. The **completed** workflow types are 11
+(uninstall), 12 (install), and 13 (update); the entry lingers briefly
+after completion and then disappears. Install and uninstall are
+polled through this endpoint (see [Async tasks](#async-tasks)).
+
 ## Version contract
 
 The SDK is tested against a specific UGOS build and warns — never fails —
@@ -248,7 +315,7 @@ server logs it at startup (the login response carries the NAS version in
 
 | UGOS version | Verified | Notes |
 | --- | --- | --- |
-| 1.17.0.0095 | 2026-09-01 | DXP4800 Plus (SN EC752JJ36253CF6C); auth + system + volumes + files domains |
+| 1.17.0.0095 | 2026-09-01 | DXP4800 Plus (SN EC752JJ36253CF6C); auth + system + volumes + files domains. App Center contracts captured 2026-09-02 (issue #19) on the same build; apps integration tests are env-gated (`UGREEN_TEST_APPS=1`) |
 
 Re-validation after a NAS update is mechanical: re-run the capture
 script, diff the endpoints against this inventory, and update the mock
@@ -261,7 +328,7 @@ and this table — see `tools/capture/README.md`.
 | `x-ugreen-token` | base64(RSA-seal(session token)) | Re-sealed per request (PKCS1v1.5 randomization) |
 | `x-ugreen-security-key` | `token_id` | 32-hex, MD5 of token (verified against the real NAS) |
 | `client-id` | — | |
-| `client-version` | — | |
+| `client-version` | `78291` | Captured web UI value; the NAS uses it to filter the App Center catalog — a value that parses to 0 (e.g. the SDK version `0.1.0`) hides update-requiring apps. `client.DefaultClientVersion` |
 | `ug-agent` | `PC/WEB` | |
 | `x-specify-language` | — | |
 
@@ -280,6 +347,7 @@ and this table — see `tools/capture/README.md`.
 | 9999 | Operation failed (captured from UGOS Pro 1.17.0.0095 — an operation already in progress, e.g. a volume already being deleted) |
 | 404 | Not found — the real NAS answers unknown routes with a **bare HTTP 404 and an empty body** (no envelope), captured from UGOS Pro 1.17.0.0095 |
 | 5000 | Task failed (provisional — mock contract, not yet captured) |
+| 7026 | App workflow running — "App installation in progress" (captured from UGOS Pro 1.17.0.0095, e.g. a follow-up operation while an install is still finishing) |
 | 3000 / 3002 / 3037 | VM-family errors |
 
 `client.CodeName(code)` returns the friendly name of the known codes
@@ -344,6 +412,20 @@ synchronous, and volume deletion is asynchronous in the sense that the
 volume disappears from the list shortly after the request answers
 success — neither returns a `task_id`.
 
+The app install/uninstall workflows (issue #19) poll a status endpoint
+that is not the single-status or desktop-list shape, so the client grew
+`client.NewTaskFunc`: a task whose status is fetched by a caller-supplied
+function. The `apps` package polls `GET /v1/app/states` and maps the
+app's workflow entry to a task status: the operation's expected completed
+type is success (install 12 or 13, uninstall 11), another operation's
+completed entry is stale and ignored, and a missing entry is success only
+after a relevant entry was observed (the install response's initial
+workflow type seeds that observation). A non-zero `error.code` is failure;
+anything else is running. The service status alone is not terminal: the
+NAS reports the app installed while the workflow is still finishing
+(**7026** "App installation in progress"), so the workflow state is
+authoritative.
+
 ## SDK-side validation
 
 The SDK validates requests before they are sent (issue #8), so SDK users
@@ -377,7 +459,7 @@ lands in this inventory together with its domain slice.
 | Files | `files` | S4 | `/v2/filemgr/getDirFileListV2`, `/v2/filemgr/createFolder`, `/v2/filemgr/cpOrMvPath`, `/v2/filemgr/delPaths`, `/v2/filemgr/rename`, `/v1/filemgr/fileUploadV2`, `/v2/filemgr/addPathsTask`, `/v2/filemgr/getDownloadToken`, `/v2/filemgr/downloadFile`, `/v1/filemgr/pathExist`, `/v1/filemgr/getVolumes`, `/v1/filemgr/getPathFreeSize`, `/v1/filemgr/determinePath`, `/v1/desktop/task/list`, `/v1/desktop/task/count` |
 | iSCSI | `iscsi` | S5 | _pending_ |
 | Volumes / storage | `volumes` | S6 | `/v1/storage/volume/list`, `/v1/storage/volume/name`, `/v1/storage/volume/createWithPool`, `/v1/storage/volume/delete`, `/v1/storage/volume/spaceUsage` |
-| Apps | `apps` | S7 | _pending_ |
+| Apps | `apps` | S7 | `/v1/app/list`, `/v1/app/info`, `/v1/app/preCheckInstall`, `/v1/app/install`, `/v1/app/uninstall`, `/v1/app/ctl`, `/v1/app/service/status`, `/v1/app/states` |
 | Network | `network` | S7 | _pending_ |
 | System | `system` | S1 | `/v1/sysinfo/machine/common`, `/v1/firmware/version/is_new`, `/v1/firmware/status`, `/v1/taskmgr/stat/get_all` |
 | Logs | `logs` | S8 | _pending_ |

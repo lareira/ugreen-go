@@ -150,6 +150,37 @@ type Server struct {
 	dlTokens     map[string]string // download token -> path
 	dlTokenSeq   int
 
+	apps map[string]map[string]any // appId -> app entry (App Center)
+
+	appStates map[string]map[string]any // appId -> workflow state (app/states)
+
+	appListCount      int    // /v1/app/list requests served
+	appListLastBody   string // last /v1/app/list request body, for tests
+	appInfoCount      int    // /v1/app/info requests served
+	appPreCheckCount  int    // /v1/app/preCheckInstall requests served
+	appInstallCount   int    // /v1/app/install requests served
+	appUninstallCount int    // /v1/app/uninstall requests served
+	appCtlCount       int    // /v1/app/ctl requests served
+	appStatusCount    int    // /v1/app/service/status requests served
+	appStatesCount    int    // /v1/app/states requests served
+
+	appListErrCode      int // when != 0, /v1/app/list fails with this code
+	appListErrMsg       string
+	appInfoErrCode      int // when != 0, /v1/app/info fails with this code
+	appInfoErrMsg       string
+	appPreCheckErrCode  int // when != 0, /v1/app/preCheckInstall fails with this code
+	appPreCheckErrMsg   string
+	appInstallErrCode   int // when != 0, /v1/app/install fails with this code
+	appInstallErrMsg    string
+	appUninstallErrCode int // when != 0, /v1/app/uninstall fails with this code
+	appUninstallErrMsg  string
+	appCtlErrCode       int // when != 0, /v1/app/ctl fails with this code
+	appCtlErrMsg        string
+	appStatusErrCode    int // when != 0, /v1/app/service/status fails with this code
+	appStatusErrMsg     string
+	appStatesErrCode    int // when != 0, /v1/app/states fails with this code
+	appStatesErrMsg     string
+
 	fileUploadCount   int // /v1/filemgr/fileUploadV2 requests served
 	fileDeleteCount   int // /v2/filemgr/delPaths requests served
 	fileCreateCount   int // /v2/filemgr/createFolder requests served
@@ -224,6 +255,8 @@ func New(t *testing.T) *Server {
 		fileContents:    map[string][]byte{"/volume1/ugtest16/hello.txt": []byte("hello ugreen\n")},
 		downloads:       make(map[string]string),
 		dlTokens:        make(map[string]string),
+		apps:            defaultApps(),
+		appStates:       map[string]map[string]any{},
 	}
 	s.srv = httptest.NewTLSServer(http.HandlerFunc(s.serveHTTP))
 	t.Cleanup(s.Close)
@@ -616,6 +649,30 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "desktop/task/count":
 		s.handleTaskCount(w, r)
+		return
+	case "app/list":
+		s.handleAppList(w, r)
+		return
+	case "app/info":
+		s.handleAppInfo(w, r)
+		return
+	case "app/preCheckInstall":
+		s.handleAppPreCheckInstall(w, r)
+		return
+	case "app/install":
+		s.handleAppInstall(w, r)
+		return
+	case "app/uninstall":
+		s.handleAppUninstall(w, r)
+		return
+	case "app/ctl":
+		s.handleAppCtl(w, r)
+		return
+	case "app/service/status":
+		s.handleAppServiceStatus(w, r)
+		return
+	case "app/states":
+		s.handleAppStates(w, r)
 		return
 	}
 	s.handleRoute(w, r, path)

@@ -20,8 +20,17 @@ import (
 	"github.com/lareira/ugreen-go/validate"
 )
 
-// Version is the SDK version, sent as the client-version request header.
+// Version is the SDK version. It identifies the SDK to consumers; it is
+// not the default client-version request header (see DefaultClientVersion).
 const Version = "0.1.0"
+
+// DefaultClientVersion is the default client-version request header: the
+// value the web UI sends on UGOS Pro 1.17.0.0095. The NAS filters its App
+// Center catalog by this header — a value that parses to 0 (e.g. the SDK
+// version "0.1.0") hides apps that require a newer App Center, while any
+// value > 0 returns the full catalog (verified: "0.1.0" hides two Docker
+// apps). WithClientVersion overrides it.
+const DefaultClientVersion = "78291"
 
 // Defaults for the standard request headers (docs/api.md). ug-agent is the
 // value captured from the web UI; the others are the SDK's own identifiers
@@ -123,7 +132,8 @@ func WithClientID(id string) Option {
 }
 
 // WithClientVersion overrides the client-version request header (default
-// Version).
+// DefaultClientVersion, the captured web UI value). The NAS uses it to
+// filter the App Center catalog, so keep it > 0 when using the apps domain.
 func WithClientVersion(v string) Option {
 	return func(o *options) { o.clientVersion = v }
 }
@@ -159,7 +169,7 @@ func WithReauthTimeout(d time.Duration) Option {
 func New(host string, opts ...Option) (*Client, error) {
 	o := options{
 		clientID:      defaultClientID,
-		clientVersion: Version,
+		clientVersion: DefaultClientVersion,
 		ugAgent:       defaultUAgent,
 		language:      defaultLanguage,
 	}
