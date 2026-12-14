@@ -11,7 +11,7 @@ with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth + system + volumes + files + apps + Sync & Backup + Logs captured (S1/S6/S7/S8/S11).** The auth endpoints below were
+> **Status: auth + system + users + volumes + files + apps + Sync & Backup + Logs captured (S1/S2/S6/S7/S8/S11).** The auth endpoints below were
 > captured from the web UI; `/v1/verify/check`, `/v1/verify/login`,
 > `/v1/verify/heartbeat`, `/v1/verify/is_login`, and `/v1/verify/logout` are
 > additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
@@ -39,7 +39,10 @@ timestamp. Pagination via `page` / `page_size` query parameters.
 > `/v1/log/query`, `/v1/log/usersandmodules`, and `/v1/log/export` — follow
 > the Log Center's web bundle as recorded below and are implemented with
 > the `logs` package (issue #21); the env-gated integration tests are the
-> live verification step. The rest of the inventory is
+> live verification step. The user endpoints — the Control Panel's User
+> Management list, detail, create, edit, delete, and the name/password
+> validators — were captured from the web UI and verified against the same
+> NAS with the `users` package (issue #13). The rest of the inventory is
 > populated as endpoints are captured and verified; each entry is added
 > together with its delivery slice and its per-domain doc in
 > [docs/domains/](domains/).
@@ -105,6 +108,55 @@ volume used_percent + rates, cpu_fan/device_fan speeds), the memory
 series (series/max/avg) used by the web UI's charts. The SDK models the
 overview and the memory structure; the history series and the overview's
 gpu samples (no GPU on the test NAS) are not modeled.
+
+## Users
+
+Local-account management (issue #13), captured from the web UI's Control
+Panel (User Management) and verified against a real NAS (UGOS Pro
+1.17.0.0095). All endpoints require auth headers. The list and detail
+endpoints carry `api-version: 2`, as the web UI sends.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v1/user/list?reverse=false` | List users (`data.list`) |
+| GET | `/v1/user/uid/{uid}` | One user (`data` is the user object) |
+| POST | `/v1/user/create` | Create a user; answers `{result: uid}` |
+| POST | `/v1/user/edit` | Update a user (full replacement; body carries `uid`) |
+| DELETE | `/v1/user/delete` | Delete users; body is `[uid, ...]` with the sealed password header |
+| POST | `/v1/user/name/check` | Username availability validator (`{name}`) |
+| POST | `/v1/user/rule/password` | Password-policy validator (`{username, password: sealed}`) |
+
+A user carries `uid`, `ugreen_no`, `username`, `role` (`admin` or
+`users`), `email` (masked on read, e.g. `s****e@example.com`),
+`description`, `groups` (`[{gid, name}]`), `enable_home_dir`,
+`deny_change_pwd`, `dir_quota`/`unit`, `expire_time`/`expire_date`,
+`is_expired`, and the `otp_info` section. The password field is always
+empty in responses.
+
+`POST /v1/user/create` takes `{username, password, email, description,
+role, groups: [{name}], enable_home_dir, deny_change_pwd, dir_quota,
+unit}`. The password is RSA-sealed with the key from `POST
+/v1/verify/check` (not the session key). The SDK validates the username through
+`POST /v1/user/name/check` and the password through
+`POST /v1/user/rule/password` before submitting. Create omits the expiry fields, so the NAS defaults them
+(unlimited). A duplicate username answers **1007** "Username already
+exists, please enter another name!" — the same code the name validator
+returns.
+
+`POST /v1/user/edit` is a **full replacement**: the web UI sends every
+editable field back, with `uid`, the optional sealed `password`, and
+`expire_time`/`expire_date`. Read the current user and overlay only the
+fields being changed (read-modify-write) so unexposed fields are preserved.
+
+`DELETE /v1/user/delete` takes a JSON array of uids (`[1001]`) and the
+current user's password RSA-sealed into `X-CurPass-Token` (the web UI
+sends only that header for user deletion — unlike volume deletion, no
+`X-Cloud-Token`). A wrong password answers 1115.
+
+The NAS masks email addresses on read. The list/detail response may also
+carry `email_encrypted`; the SDK does not decrypt it, and a
+read-modify-write update sends back the masked `email` value unchanged,
+exactly as the web UI does for another user's form.
 
 ## Volumes
 
@@ -496,6 +548,7 @@ and this table — see `tools/capture/README.md`.
 | 1024 | Auth expired |
 | 1005 | Parameter error (captured from UGOS Pro 1.17.0.0095) |
 | 1006 | Password decryption failed (captured from UGOS Pro 1.17.0.0095 — a password sealed with the wrong key) |
+| 1007 | Username already exists (captured from UGOS Pro 1.17.0.0095 — user creation and the name validator; `client.CodeUsernameExists`) |
 | 1115 | Incorrect password (captured from UGOS Pro 1.17.0.0095 — password-protected operations like volume deletion) |
 | 1301 | Access not allowed (captured from UGOS Pro 1.17.0.0095 — a download token issued for the wrong parameters) |
 | 1321 | File source and destination cannot be the same (captured from UGOS Pro 1.17.0.0095 — a file move/copy with the same src and dst) |
@@ -601,14 +654,15 @@ get clear, typed errors instead of opaque server failures:
 before submitting a form (e.g. checking that a username is taken), the SDK
 replicates that call through the client inside the operation and maps its
 failure to a typed error, so server-side validation errors are caught
-before submission. No validator endpoints have been captured yet; each one
-lands in this inventory together with its domain slice.
+before submission. The users domain replicates two captured validators: `POST
+/v1/user/name/check` (a taken name answers 1007) and `POST
+/v1/user/rule/password` (the password policy, with the sealed password).
 
 ## Domains
 
 | Domain | Package | Slice | Endpoints |
 | --- | --- | --- | --- |
-| Users | `users` | S2 | _pending_ |
+| Users | `users` | S2 | `/v1/user/list`, `/v1/user/uid/{uid}`, `/v1/user/create`, `/v1/user/edit`, `/v1/user/delete`, `/v1/user/name/check`, `/v1/user/rule/password` |
 | Groups | `groups` | S2 | _pending_ |
 | Shared folders | `shares` | S3 | _pending_ |
 | Files | `files` | S4 | `/v2/filemgr/getDirFileListV2`, `/v2/filemgr/createFolder`, `/v2/filemgr/cpOrMvPath`, `/v2/filemgr/delPaths`, `/v2/filemgr/rename`, `/v1/filemgr/fileUploadV2`, `/v2/filemgr/addPathsTask`, `/v2/filemgr/getDownloadToken`, `/v2/filemgr/downloadFile`, `/v1/filemgr/pathExist`, `/v1/filemgr/getVolumes`, `/v1/filemgr/getPathFreeSize`, `/v1/filemgr/determinePath`, `/v1/desktop/task/list`, `/v1/desktop/task/count` |

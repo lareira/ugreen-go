@@ -30,6 +30,20 @@ func overlayInt(cmd *cobra.Command, flag string, dst *int, value int) {
 	}
 }
 
+// overlayInt64 sets dst to value when the named flag was passed.
+func overlayInt64(cmd *cobra.Command, flag string, dst *int64, value int64) {
+	if cmd.Flags().Changed(flag) {
+		*dst = value
+	}
+}
+
+// overlayBool sets dst to value when the named flag was passed.
+func overlayBool(cmd *cobra.Command, flag string, dst *bool, value bool) {
+	if cmd.Flags().Changed(flag) {
+		*dst = value
+	}
+}
+
 // listFlags is the parsed value of a --set-<field> / --add-<field> /
 // --rm-<field> flag group for one list field. The list's existing setter
 // (e.g. --local-path) can stand in for --set-<field>; registerEdits adds

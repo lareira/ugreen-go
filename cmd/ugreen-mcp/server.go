@@ -153,6 +153,7 @@ func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 	}, u.appsStatus)
 	addSyncBackupTools(s, u)
 	addLogsTools(s, u)
+	addUserTools(s, u)
 	return s
 }
 

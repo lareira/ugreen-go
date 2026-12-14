@@ -135,6 +135,11 @@ func TestToolRegistration(t *testing.T) {
 		"ugreen_syncbackup_pools",
 		"ugreen_syncbackup_device",
 		"ugreen_syncbackup_api_key",
+		"ugreen_user_list",
+		"ugreen_user_get",
+		"ugreen_user_create",
+		"ugreen_user_update",
+		"ugreen_user_delete",
 	}
 	for _, name := range want {
 		if !got[name] {

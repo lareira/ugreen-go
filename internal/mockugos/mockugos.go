@@ -156,6 +156,12 @@ type Server struct {
 
 	apps map[string]map[string]any // appId -> app entry (App Center)
 
+	userEntries  map[int]map[string]any // uid -> user entry (Control Panel User Management)
+	userSeq      int                    // next uid assigned by user/create
+	userCounts   map[string]int         // user endpoint request counts, for tests
+	userLastBody map[string]string      // last request body per user endpoint, for tests
+	userErrors   map[string]userErr     // per-endpoint failure knobs, for tests
+
 	syncbackupGeneral       map[string]any
 	syncbackupWarnings      []map[string]any
 	syncbackupLogLevel      int
@@ -298,6 +304,12 @@ func New(t *testing.T) *Server {
 		dlTokens:        make(map[string]string),
 		apps:            defaultApps(),
 		appStates:       map[string]map[string]any{},
+
+		userEntries:  defaultUsers(),
+		userSeq:      1002,
+		userCounts:   make(map[string]int),
+		userLastBody: make(map[string]string),
+		userErrors:   make(map[string]userErr),
 
 		syncbackupGeneral:       defaultSyncBackupGeneral(),
 		syncbackupWarnings:      []map[string]any{},
@@ -644,6 +656,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleSyncBackupConnectionCreate(w, r, path)
 		return
 	}
+	if strings.HasPrefix(path, "user/uid/") {
+		s.handleUserGet(w, r, path)
+		return
+	}
 	switch path {
 	case "test/task":
 		s.handleTaskCreate(w, r)
@@ -719,6 +735,24 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "desktop/task/count":
 		s.handleTaskCount(w, r)
+		return
+	case "user/list":
+		s.handleUserList(w, r)
+		return
+	case "user/name/check":
+		s.handleUserNameCheck(w, r)
+		return
+	case "user/rule/password":
+		s.handleUserPasswordRule(w, r)
+		return
+	case "user/create":
+		s.handleUserCreate(w, r)
+		return
+	case "user/edit":
+		s.handleUserEdit(w, r)
+		return
+	case "user/delete":
+		s.handleUserDelete(w, r)
 		return
 	case "app/list":
 		s.handleAppList(w, r)
