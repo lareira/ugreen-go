@@ -325,6 +325,9 @@ logs, and Syncthing settings.
 | GET | `/v1/web/sync/taskname/check?task_name=` | Task-name duplicate check (`{result: bool}`) |
 | POST | `/v2/web/syncbackup/task/path/check` | NAS path readability (`{connect_id, perm, paths}`) |
 | GET | `/v2/web/syncbackup/depend/storage/pool` | Storage pools available as backup targets |
+| GET | `/v2/web/syncbackup/task/backup/version/list` | Backup versions of a task (not modeled) |
+| DELETE | `/v2/web/syncbackup/task/backup/version/delete` | Delete a backup version (not modeled) |
+| GET | `/v1/web/sync/task/policy/list` | Task policies (not modeled; 9999 "record not found" on the test NAS) |
 | GET | `/v1/web/sync/log/task/summary` | Transfer log summary counters |
 | GET | `/v1/web/sync/log/task/list` | Task entries for the log filters |
 | GET | `/v1/web/sync/log/transfer/search?page=&size=` | Transfer log |
