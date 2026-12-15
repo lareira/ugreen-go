@@ -212,12 +212,15 @@ func (u *ugreenServer) iscsiTargetCreate(ctx context.Context, _ *mcp.CallToolReq
 	if chapType == "" {
 		chapType = iscsi.CHAPClose
 	}
-	chapInfoType := iscsi.CHAPTypeOneWay
-	if args.Mutual {
-		chapInfoType = iscsi.CHAPTypeMutual
-	}
-	if args.CHAPInfoType != 0 {
-		chapInfoType = args.CHAPInfoType
+	chapInfoType := 0
+	if chapType == iscsi.CHAPCustom {
+		chapInfoType = iscsi.CHAPTypeOneWay
+		if args.Mutual {
+			chapInfoType = iscsi.CHAPTypeMutual
+		}
+		if args.CHAPInfoType != 0 {
+			chapInfoType = args.CHAPInfoType
+		}
 	}
 	err := iscsi.CreateTarget(ctx, u.c, iscsi.CreateTargetRequest{
 		Name: args.Name, IQN: args.IQN, LUNID: args.LUNID, CHAPType: chapType,
@@ -274,15 +277,15 @@ func (u *ugreenServer) iscsiTargetUpdate(ctx context.Context, _ *mcp.CallToolReq
 			req.CHAP.Type = iscsi.CHAPTypeOneWay
 		}
 	}
-	if args.CHAPInfoType != nil {
-		req.CHAP.Type = *args.CHAPInfoType
-	}
 	if args.Mutual != nil {
 		if *args.Mutual {
 			req.CHAP.Type = iscsi.CHAPTypeMutual
 		} else if req.CHAP.Type == iscsi.CHAPTypeMutual {
 			req.CHAP.Type = iscsi.CHAPTypeOneWay
 		}
+	}
+	if args.CHAPInfoType != nil {
+		req.CHAP.Type = *args.CHAPInfoType
 	}
 	if args.CHAPUser != nil {
 		req.CHAP.UserID = *args.CHAPUser

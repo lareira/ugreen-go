@@ -393,12 +393,15 @@ func (f *iscsiTargetCreateFlags) add(cmd *cobra.Command) {
 }
 
 func (f *iscsiTargetCreateFlags) request() iscsi.CreateTargetRequest {
-	chapInfoType := iscsi.CHAPTypeOneWay
-	if f.mutual {
-		chapInfoType = iscsi.CHAPTypeMutual
-	}
-	if f.chapInfoType != 0 {
-		chapInfoType = f.chapInfoType
+	chapInfoType := 0
+	if f.chapType == iscsi.CHAPCustom {
+		chapInfoType = iscsi.CHAPTypeOneWay
+		if f.mutual {
+			chapInfoType = iscsi.CHAPTypeMutual
+		}
+		if f.chapInfoType != 0 {
+			chapInfoType = f.chapInfoType
+		}
 	}
 	return iscsi.CreateTargetRequest{
 		Name: f.name, IQN: f.iqn, LUNID: f.lunID, CHAPType: f.chapType,
@@ -429,7 +432,7 @@ func newISCSITargetCreateCmd(a *app) *cobra.Command {
 			if a.dryRun {
 				return a.previewRequest(http.MethodPost, "/v1/iscsi/target", map[string]any{
 					"name": req.Name, "iqn": req.IQN, "lun_id": req.LUNID,
-					"chap_type": req.CHAPType, "chap_info": previewCHAP(req.CHAP),
+					"chap_type": req.CHAPType, "chap_info": previewCHAPForType(req.CHAPType, req.CHAP),
 				})
 			}
 			c, _, err := a.clientWithSession()
@@ -444,6 +447,15 @@ func newISCSITargetCreateCmd(a *app) *cobra.Command {
 	}
 	f.add(cmd)
 	return cmd
+}
+
+// previewCHAPForType is the previewed CHAP body with non-custom CHAP
+// normalized to type 0, matching what the SDK sends.
+func previewCHAPForType(chapType string, info iscsi.CHAPInfo) map[string]any {
+	if chapType != iscsi.CHAPCustom {
+		return map[string]any{"type": 0}
+	}
+	return previewCHAP(info)
 }
 
 // previewCHAP is the previewed CHAP body (passwords sealed on send).
@@ -506,15 +518,15 @@ func (f *iscsiTargetUpdateFlags) overlay(cmd *cobra.Command, req *iscsi.UpdateTa
 			req.CHAP.Type = iscsi.CHAPTypeOneWay
 		}
 	}
-	if cmd.Flags().Changed("chap-info-type") {
-		req.CHAP.Type = f.chapInfoType
-	}
 	if cmd.Flags().Changed("mutual") {
 		if f.mutual {
 			req.CHAP.Type = iscsi.CHAPTypeMutual
 		} else if req.CHAP.Type == iscsi.CHAPTypeMutual {
 			req.CHAP.Type = iscsi.CHAPTypeOneWay
 		}
+	}
+	if cmd.Flags().Changed("chap-info-type") {
+		req.CHAP.Type = f.chapInfoType
 	}
 	if cmd.Flags().Changed("chap-user") {
 		req.CHAP.UserID = f.chapUser
@@ -578,7 +590,7 @@ func newISCSITargetUpdateCmd(a *app) *cobra.Command {
 			if a.dryRun {
 				return a.previewRequest(http.MethodPut, "/v1/iscsi/target?id="+strconv.Itoa(id), map[string]any{
 					"id": id, "name": req.Name, "iqn": req.IQN, "multi_conn": req.MultiConn,
-					"chap_type": req.CHAPType, "chap_info": previewCHAP(req.CHAP),
+					"chap_type": req.CHAPType, "chap_info": previewCHAPForType(req.CHAPType, req.CHAP),
 					"crc_info": map[string]any{"enable_head_crc": req.EnableHeadCRC, "enable_data_crc": req.EnableDataCRC},
 				})
 			}

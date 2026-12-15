@@ -422,6 +422,7 @@ func TestCreateTargetValidation(t *testing.T) {
 		{Name: "t", IQN: "iqn.x", LUNID: 1, CHAPType: "bogus"},
 		{Name: "t", IQN: "iqn.x", LUNID: 1, CHAPType: iscsi.CHAPCustom},
 		{Name: "t", IQN: "iqn.x", LUNID: 1, CHAPType: iscsi.CHAPCustom, CHAP: iscsi.CHAPInfo{UserID: "u", Password: "p"}},
+		{Name: "t", IQN: "iqn.x", LUNID: 1, CHAPType: iscsi.CHAPClose, CHAP: iscsi.CHAPInfo{UserID: "u", Password: "p"}},
 	}
 	for i, req := range cases {
 		if err := iscsi.CreateTarget(context.Background(), c, req); err == nil {
@@ -471,6 +472,42 @@ func TestCreateTargetCustomCHAPSealsPassword(t *testing.T) {
 		if target.Name == "target-chap" && (target.CHAPInfo.Password != "" || target.CHAPInfo.MutualPassword != "") {
 			t.Errorf("target CHAP info = %+v, want no password fields", target.CHAPInfo)
 		}
+	}
+}
+
+func TestUpdateTargetDefaultsCustomCHAPType(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	current, err := iscsi.ListTargets(context.Background(), c, 20)
+	if err != nil {
+		t.Fatalf("ListTargets: %v", err)
+	}
+	req := iscsi.UpdateTargetRequestFromTarget(current[0])
+	req.CHAPType = iscsi.CHAPCustom
+	req.CHAP = iscsi.CHAPInfo{UserID: "user", Type: 0}
+	if err := iscsi.UpdateTarget(context.Background(), c, current[0].ID, req); err != nil {
+		t.Fatalf("UpdateTarget with type 0 custom CHAP: %v", err)
+	}
+}
+
+func TestDeleteTargetWithLUNsWrongPassword(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	err := iscsi.DeleteTargetWithLUNs(context.Background(), c, 1, "wrong-password")
+	if err == nil {
+		t.Fatal("DeleteTargetWithLUNs with wrong password: nil error, want 1101")
+	}
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) || ugosErr.Code != client.CodePasswordVerify {
+		t.Fatalf("error = %T %v, want code %d", err, err, client.CodePasswordVerify)
+	}
+	if got := s.ISCSITargetCount(); got != 1 {
+		t.Errorf("targets = %d, want 1 (nothing deleted)", got)
+	}
+	if got := s.ISCSILUNCount(); got != 1 {
+		t.Errorf("LUNs = %d, want 1 (nothing deleted)", got)
 	}
 }
 

@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/lareira/ugreen-go/internal/mockugos"
@@ -83,6 +84,17 @@ func TestISCSITools(t *testing.T) {
 	})
 	if tchap["created"] != true {
 		t.Errorf("chap target_create = %v, want created:true", tchap)
+	}
+	var chapBody struct {
+		CHAPInfo struct {
+			Type int `json:"type"`
+		} `json:"chap_info"`
+	}
+	if err := json.Unmarshal([]byte(s.LastISCSIBody("target/create")), &chapBody); err != nil {
+		t.Fatalf("chap create body is not JSON: %v", err)
+	}
+	if chapBody.CHAPInfo.Type != 2 {
+		t.Errorf("chap_info.type = %d, want 2", chapBody.CHAPInfo.Type)
 	}
 
 	// Group list and create.

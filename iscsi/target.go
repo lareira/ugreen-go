@@ -71,6 +71,9 @@ func chapFields(chapType string, info CHAPInfo) []validate.FieldError {
 	}
 	switch chapType {
 	case CHAPClose, CHAPDefault:
+		if info.Type != 0 || info.UserID != "" || info.Password != "" || info.MutualUserID != "" || info.MutualPassword != "" {
+			add("chap_info", "is only valid with custom CHAP")
+		}
 	case CHAPCustom:
 		if info.Type != CHAPTypeOneWay && info.Type != CHAPTypeMutual {
 			add("chap_info.type", "must be 1 (one-way) or 2 (mutual) for custom CHAP")
@@ -246,6 +249,9 @@ func updateCHAP(ctx context.Context, c *client.Client, chapType string, info CHA
 // custom CHAP password is sealed before sending; an empty one keeps the
 // stored password.
 func UpdateTarget(ctx context.Context, c *client.Client, id int, req UpdateTargetRequest) error {
+	if req.CHAPType == CHAPCustom && req.CHAP.Type == 0 {
+		req.CHAP.Type = CHAPTypeOneWay
+	}
 	if err := req.Validate(id); err != nil {
 		return err
 	}
