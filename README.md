@@ -35,9 +35,11 @@ from Go, a terminal, or an AI assistant.
 > update, delete, and the web UI's username/password validators — landed
 > with issue #13. The groups domain — list, get, create, read-modify-write
 > update, and delete, with membership that references users — landed with
-> issue #14. Remaining domain slices (shares, …) and their MCP tools land
-> with delivery slices S2+ (see
-> [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
+> issue #14. The shares domain — list, get, create, read-modify-write
+> update, delete, and the per-path access rules that reference users and
+> groups — landed with issue #15. Remaining domain slices (iSCSI,
+> network, snapshots, …) and their MCP tools land with delivery slices
+> S2+ (see [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
 
 ## Tested versions
 
@@ -152,6 +154,16 @@ ugreen group update 1000 --add-member bob  # read-modify-write
 ugreen group update 1000 --rm-member bob
 ugreen group delete 1000
 
+# Shared folders (issue #15).
+ugreen share list                          # id, name, path, filesystem
+ugreen share get 7                         # one share's settings
+ugreen share create --name media --volume /volume1 \
+  --user alice=read --group family=rw
+ugreen share update 7 --quota 1024 --hide-network   # read-modify-write
+ugreen share permissions 7                 # access rules (id or path)
+ugreen share set-permissions 7 --group family=rw --user alice=none
+ugreen share delete 7                      # deletes the folder and its contents
+
 # Log Center operations (issue #21).
 ugreen logs list                          # newest page of the event log
 ugreen logs list --module login --level warning --asc
@@ -172,7 +184,7 @@ is password-protected and defaults `--password` to the login password
 (issue #17). Update commands are read-modify-write: only the named fields
 change, and list fields support `--set-<field>` / `--add-<field>` /
 `--rm-<field>` (with `match=` selectors for object lists; issue #10).
-Remaining domain commands (`ugreen share list`, …) land with their
+Remaining domain commands (`ugreen snapshot list`, …) land with their
 delivery slices.
 
 ### MCP server
@@ -194,7 +206,7 @@ The server logs in at startup — fail fast on bad credentials — and the
 client re-authenticates automatically when the session expires. When the
 NAS runs a UGOS version other than the tested one, the server logs a
 warning at startup (issue #12). The current tools cover the auth, system, users,
-groups, volumes, files, apps, logs, and Sync & Backup domains:
+groups, shares, volumes, files, apps, logs, and Sync & Backup domains:
 
 - `ugreen_auth_login` / `ugreen_auth_logout` — manage the NAS session
 - `ugreen_auth_status` — is the session logged in?
@@ -210,6 +222,11 @@ groups, volumes, files, apps, logs, and Sync & Backup domains:
 - `ugreen_group_create` — create a group with members that reference users
 - `ugreen_group_update` — update a group read-modify-write
 - `ugreen_group_delete` — delete a group
+- `ugreen_shares_list` / `ugreen_shares_get` — list shared folders and read one by id
+- `ugreen_shares_create` — create a share with access rules referencing users and groups
+- `ugreen_shares_update` — update share settings read-modify-write
+- `ugreen_shares_delete` — delete a share and its contents (password-protected)
+- `ugreen_shares_permissions` / `ugreen_shares_set_permissions` — read/change a share's access rules
 - `ugreen_volumes_list` — list volumes
 - `ugreen_volumes_create` — create a volume on a storage pool
 - `ugreen_volumes_delete` — delete a volume (password-protected)
@@ -234,7 +251,7 @@ groups, volumes, files, apps, logs, and Sync & Backup domains:
 - `ugreen_syncbackup_pools` — storage pools available as backup targets
 - `ugreen_syncbackup_device` / `ugreen_syncbackup_api_key` — Syncthing device settings
 
-Remaining domain tools (`ugreen_shares_*`, …) land with their delivery
+Remaining domain tools (`ugreen_snapshot_*`, …) land with their delivery
 slices.
 
 ```sh

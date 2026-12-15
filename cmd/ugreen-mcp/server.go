@@ -155,6 +155,7 @@ func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 	addLogsTools(s, u)
 	addUserTools(s, u)
 	addGroupTools(s, u)
+	addShareTools(s, u)
 	return s
 }
 

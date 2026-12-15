@@ -11,7 +11,7 @@ with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth + system + users + volumes + files + apps + Sync & Backup + Logs captured (S1/S2/S6/S7/S8/S11).** The auth endpoints below were
+> **Status: auth + system + users + groups + shared folders + volumes + files + apps + Sync & Backup + Logs landed (S1/S2/S3/S6/S7/S8/S11).** The auth endpoints below were
 > captured from the web UI; `/v1/verify/check`, `/v1/verify/login`,
 > `/v1/verify/heartbeat`, `/v1/verify/is_login`, and `/v1/verify/logout` are
 > additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
@@ -46,6 +46,10 @@ timestamp. Pagination via `page` / `page_size` query parameters.
 > Control Panel's group list, detail, create, edit, and delete — follow the
 > web UI's User Group bundle and are implemented with the `groups` package
 > (issue #14); the env-gated integration tests are the live verification
+> step. The shared-folder endpoints — the file manager's share list,
+> settings, create/update/delete, and per-path access list — follow the
+> file manager's share bundle and are implemented with the `shares` package
+> (issue #15); the env-gated integration tests are the live verification
 > step. The rest of the inventory is
 > populated as endpoints are captured and verified; each entry is added
 > together with its delivery slice and its per-domain doc in
@@ -200,6 +204,65 @@ members you did not name are preserved.
 `DELETE /v1/group/delete` takes a JSON array of gids (`[1000]`) and answers
 an empty data object. It is not password-protected (unlike user and volume
 deletion).
+
+## Shared folders
+
+Shared-folder management (issue #15): create, read, update, delete, and list
+the top-level folders UGOS offers to the network, plus the per-path access
+rules that reference local users and groups. The endpoint names and
+payloads follow the file manager's share bundle; the env-gated integration
+tests are the live verification step. All endpoints require auth headers.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v1/filemgr/getShareList` | List shares (`data.result`) |
+| GET | `/v1/filemgr/getShareFolderInfo?id={id}` | One share's settings |
+| POST | `/v2/filemgr/createShareFolder` | Create a share; answers the new share |
+| POST | `/v1/filemgr/updateShareFolderInfo` | Update settings (nested body) |
+| DELETE | `/v2/filemgr/delSharedFolder?path={path}` | Delete a share, password-protected |
+| GET | `/v2/filemgr/pathAcl?path={path}` | Access rules of a share path |
+| POST | `/v1/filemgr/modifyPathAlc` | Change access rules |
+
+A share carries `id`, `name`, `path` (e.g. `/volume1/media`),
+`filesystem`, `owner`, `time_backup`, `ctime`, and `mtime`. Its settings
+add `volume` (e.g. `/volume1`), `quota` and `unit` (0 = MB, 1 = GB, 2 = TB;
+0 quota means no limit), `data_check`, `network_places_hide`,
+`no_permission_hide`, and `encrypt_status`.
+
+`POST /v2/filemgr/createShareFolder` takes the web UI's flat body:
+`{volume, name, quota, unit, data_check, network_places_hide,
+no_permission_hide, permissions: [{type, name, permission_mask, is_admin}],
+enable_recycle, allow_only_admin_recycle, open_encrypt,
+encrypt_session_id}`. The share name is 1 to 80 characters, not
+`personal_folder`, `homes`, or `home` (any case), and has no leading `@`,
+slash, or surrounding spaces. The SDK validates those rules, the volume,
+the quota, and the unit before sending. Initial permissions reference local
+users and groups by name.
+
+`POST /v1/filemgr/updateShareFolderInfo` takes `{id,
+set_share_folder_info: {data_check, name, network_places_hide, quota,
+volume, unit}, permissions: [], no_permission_hide}`. `no_permission_hide`
+goes **beside** the settings, not inside them; a body with the settings at
+the top level is accepted and changes nothing. The SDK exposes it as
+read-modify-write (`UpdateRequestFromInfo` + `Update`).
+
+`GET /v2/filemgr/pathAcl?path=` answers `{acls: [group],
+no_permission_hide, total_users}`. Each group has `name`, `gid`,
+`permission_mask`, `select_permissions`, `parent_permissions`, and its
+`users`; each user has `username`, `uid`, `is_admin`, and the same three
+masks. `select_permissions` is what is set on the path (`-1` = nothing);
+`permission_mask` is the effective access. A group with no members is not
+listed. `POST /v1/filemgr/modifyPathAlc` takes `{path, permissions: [{type,
+name, permission_mask, is_admin}]}` and changes only the entries named.
+`type` is `user` or `group`. The web UI writes the masks `0` (none), `4`
+(read), `7` (read and write), and `-1` (inherit); it reads `5` as read and
+`6` as read and write. UGOS keeps the administrators group at read and
+write.
+
+`DELETE /v2/filemgr/delSharedFolder?path=` takes the share's absolute path
+and the current user's password RSA-sealed with a fresh key from `POST
+/v1/verify/check` in `X-CurPass-Token`. A wrong password answers **1115**
+(`client.CodeBadPassword`). The share and everything in it is deleted.
 
 ## Volumes
 
@@ -707,7 +770,7 @@ before submission. The users domain replicates two captured validators: `POST
 | --- | --- | --- | --- |
 | Users | `users` | S2 | `/v1/user/list`, `/v1/user/uid/{uid}`, `/v1/user/create`, `/v1/user/edit`, `/v1/user/delete`, `/v1/user/name/check`, `/v1/user/rule/password` |
 | Groups | `groups` | S2 | `/v1/group/list`, `/v1/group/info/{gid}`, `/v1/group/create`, `/v1/group/edit`, `/v1/group/delete` |
-| Shared folders | `shares` | S3 | _pending_ |
+| Shared folders | `shares` | S3 | `/v1/filemgr/getShareList`, `/v1/filemgr/getShareFolderInfo`, `/v2/filemgr/createShareFolder`, `/v1/filemgr/updateShareFolderInfo`, `/v2/filemgr/delSharedFolder`, `/v2/filemgr/pathAcl`, `/v1/filemgr/modifyPathAlc` |
 | Files | `files` | S4 | `/v2/filemgr/getDirFileListV2`, `/v2/filemgr/createFolder`, `/v2/filemgr/cpOrMvPath`, `/v2/filemgr/delPaths`, `/v2/filemgr/rename`, `/v1/filemgr/fileUploadV2`, `/v2/filemgr/addPathsTask`, `/v2/filemgr/getDownloadToken`, `/v2/filemgr/downloadFile`, `/v1/filemgr/pathExist`, `/v1/filemgr/getVolumes`, `/v1/filemgr/getPathFreeSize`, `/v1/filemgr/determinePath`, `/v1/desktop/task/list`, `/v1/desktop/task/count` |
 | iSCSI | `iscsi` | S5 | _pending_ |
 | Volumes / storage | `volumes` | S6 | `/v1/storage/volume/list`, `/v1/storage/volume/name`, `/v1/storage/volume/createWithPool`, `/v1/storage/volume/delete`, `/v1/storage/volume/spaceUsage` |
