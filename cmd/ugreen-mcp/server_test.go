@@ -140,6 +140,11 @@ func TestToolRegistration(t *testing.T) {
 		"ugreen_user_create",
 		"ugreen_user_update",
 		"ugreen_user_delete",
+		"ugreen_group_list",
+		"ugreen_group_get",
+		"ugreen_group_create",
+		"ugreen_group_update",
+		"ugreen_group_delete",
 	}
 	for _, name := range want {
 		if !got[name] {

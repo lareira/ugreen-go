@@ -162,6 +162,12 @@ type Server struct {
 	userLastBody map[string]string      // last request body per user endpoint, for tests
 	userErrors   map[string]userErr     // per-endpoint failure knobs, for tests
 
+	groupEntries  map[int]map[string]any // gid -> group entry (Control Panel User Groups)
+	groupSeq      int                    // next gid assigned by group/create
+	groupCounts   map[string]int         // group endpoint request counts, for tests
+	groupLastBody map[string]string      // last request body per group endpoint, for tests
+	groupErrors   map[string]groupErr    // per-endpoint failure knobs, for tests
+
 	syncbackupGeneral       map[string]any
 	syncbackupWarnings      []map[string]any
 	syncbackupLogLevel      int
@@ -310,6 +316,12 @@ func New(t *testing.T) *Server {
 		userCounts:   make(map[string]int),
 		userLastBody: make(map[string]string),
 		userErrors:   make(map[string]userErr),
+
+		groupEntries:  defaultGroups(),
+		groupSeq:      1002,
+		groupCounts:   make(map[string]int),
+		groupLastBody: make(map[string]string),
+		groupErrors:   make(map[string]groupErr),
 
 		syncbackupGeneral:       defaultSyncBackupGeneral(),
 		syncbackupWarnings:      []map[string]any{},
@@ -660,6 +672,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleUserGet(w, r, path)
 		return
 	}
+	if strings.HasPrefix(path, "group/info/") {
+		s.handleGroupGet(w, r, path)
+		return
+	}
 	switch path {
 	case "test/task":
 		s.handleTaskCreate(w, r)
@@ -753,6 +769,18 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "user/delete":
 		s.handleUserDelete(w, r)
+		return
+	case "group/list":
+		s.handleGroupList(w, r)
+		return
+	case "group/create":
+		s.handleGroupCreate(w, r)
+		return
+	case "group/edit":
+		s.handleGroupEdit(w, r)
+		return
+	case "group/delete":
+		s.handleGroupDelete(w, r)
 		return
 	case "app/list":
 		s.handleAppList(w, r)
