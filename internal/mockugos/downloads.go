@@ -170,6 +170,15 @@ func (s *Server) LastDownloadQuery(endpoint string) url.Values {
 	return s.downloadLastQuery[endpoint].Clone()
 }
 
+// SetDownloadOmitTotal makes the download listings omit the total field, as a
+// server that does not report it would. The client must then fall back to the
+// short-page rule to know when to stop.
+func (s *Server) SetDownloadOmitTotal(omit bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.downloadOmitTotal = omit
+}
+
 // SetDownloadError makes a download endpoint fail with the given UGOS error
 // code and message. Pass code 0 to restore success.
 func (s *Server) SetDownloadError(endpoint string, code int, msg string) {
@@ -279,12 +288,17 @@ func (s *Server) handleDownloadList(w http.ResponseWriter, r *http.Request, endp
 	total := len(all)
 	start, end := pageBounds(page, limit, total)
 	pageTasks := append([]map[string]any(nil), all[start:end]...)
+	omitTotal := s.downloadOmitTotal
 	s.mu.Unlock()
 	var result any
 	if len(pageTasks) > 0 {
 		result = pageTasks
 	}
-	s.Success(w, map[string]any{"result": result, "total": total})
+	data := map[string]any{"result": result}
+	if !omitTotal {
+		data["total"] = total
+	}
+	s.Success(w, data)
 }
 
 // handleDownloadAdd serves POST /v1/downloadCenter/download/add. The body is

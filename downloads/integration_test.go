@@ -89,6 +89,13 @@ func cleanupDownloads(t *testing.T, c *client.Client, prefix string) {
 	t.Helper()
 	tasks, err := downloads.All(context.Background(), c)
 	if err != nil {
+		// The download center is optional: when it is not installed, a 404
+		// here is the same skip condition the tests use. Returning quietly
+		// keeps a skipped test skipped instead of turning it into a failure.
+		var ugosErr *client.Error
+		if errors.As(err, &ugosErr) && ugosErr.Code == client.CodeNotFound {
+			return
+		}
 		t.Errorf("cleanup list downloads: %v", err)
 		return
 	}
@@ -150,8 +157,15 @@ func TestDownloadsIntegration(t *testing.T) {
 		t.Fatalf("Add: %v", err)
 	}
 
+	// The download itself may fail if the NAS cannot reach the host; the
+	// queue/list/remove wire is what is under test, so a task failure is
+	// tolerated while transport and protocol errors are not.
 	if _, err := task.Wait(ctx); err != nil {
-		t.Fatalf("Wait: %v", err)
+		var failed *client.TaskFailedError
+		if !errors.As(err, &failed) {
+			t.Fatalf("Wait: %v", err)
+		}
+		t.Logf("download task failed as tolerated: %v", err)
 	}
 
 	got := findDownload(t, c, downloadURL)

@@ -177,7 +177,7 @@ func list(ctx context.Context, c *client.Client, path string) ([]Task, error) {
 			return nil, err
 		}
 		all = append(all, out.Result...)
-		if len(out.Result) == 0 || len(all) >= out.Total {
+		if len(out.Result) < pageSize || (out.Total > 0 && len(all) >= out.Total) {
 			break
 		}
 	}
@@ -211,9 +211,19 @@ func findTask(tasks []Task, ref taskRef) *Task {
 	var best *Task
 	for i := range tasks {
 		t := &tasks[i]
-		match := (ref.id != 0 && t.ID == ref.id) ||
-			(ref.taskID != "" && t.TaskID == ref.taskID) ||
-			(ref.url != "" && t.DownloadURL == ref.url)
+		// Match on the strongest identifier only. OR-ing them would let an
+		// older same-URL task satisfy the URL fallback while the newly queued
+		// task (with a known id) has not appeared yet, and Wait could return
+		// on that older task.
+		match := false
+		switch {
+		case ref.id != 0:
+			match = t.ID == ref.id
+		case ref.taskID != "":
+			match = t.TaskID == ref.taskID
+		case ref.url != "":
+			match = t.DownloadURL == ref.url
+		}
 		if match && (best == nil || t.ID > best.ID) {
 			best = t
 		}

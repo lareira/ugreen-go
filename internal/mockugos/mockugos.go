@@ -214,6 +214,7 @@ type Server struct {
 	downloadLastForm  map[string]url.Values  // last multipart form per endpoint, for tests
 	downloadLastQuery map[string]url.Values  // last query per endpoint, for tests
 	downloadErrors    map[string]downloadErr // per-endpoint failure knobs, for tests
+	downloadOmitTotal bool                   // omit the listings' total field, for tests
 
 	syncbackupGeneral       map[string]any
 	syncbackupWarnings      []map[string]any

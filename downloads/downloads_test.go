@@ -166,6 +166,25 @@ func TestListPaginates(t *testing.T) {
 	}
 }
 
+func TestListWithoutTotalUsesShortPageRule(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	s.ClearDownloads()
+	s.SeedRunningDownloads(501)
+	s.SetDownloadOmitTotal(true)
+
+	tasks, err := downloads.List(context.Background(), c)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(tasks) != 501 {
+		t.Fatalf("len(tasks) = %d, want 501 even without a total", len(tasks))
+	}
+	if got := s.DownloadRequestCount("running"); got != 2 {
+		t.Errorf("running requests = %d, want 2", got)
+	}
+}
+
 func TestListEmpty(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
