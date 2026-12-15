@@ -243,3 +243,55 @@ func TestNetworkIPv6(t *testing.T) {
 		t.Errorf("stdout = %q, want IPv6: off", stdout)
 	}
 }
+
+func TestNetworkGeneralUpdateDryRunRedactsProxyPassword(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+	s.SetNetworkSettings(map[string]any{
+		"general": map[string]any{
+			"dns": []string{"8.8.8.8", "1.1.1.1"}, "dns_mode": 1,
+			"ipv4_gateway":      map[string]any{"ipaddr": "192.168.20.1", "interface": "eth0", "label": "LAN1"},
+			"ipv6_gateway":      map[string]any{"ipaddr": "", "interface": "", "label": ""},
+			"multiple_gateways": 0, "prior_ipv4": 1, "clash_check": 1,
+		},
+		"proxy": map[string]any{
+			"enable": 1, "httpx_proxy": 0, "local_proxy": 0,
+			"auth": map[string]any{"enable": 1, "username": "proxyuser", "password": "supersecret123"},
+			"list": []map[string]any{{"host": "10.0.0.9", "port": 3128, "protocol": "all"}},
+		},
+	})
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"--dry-run", "network", "general", "update", "--dns-auto",
+	}, networkArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr)
+	}
+	if strings.Contains(stdout, "supersecret123") {
+		t.Errorf("preview leaked the proxy password:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, `"password": "<redacted>"`) {
+		t.Errorf("preview = %q, want the redacted password", stdout)
+	}
+}
+
+func TestNetworkUpdateDryRunRejectsEmptyChange(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	if _, stderr, code := runCLI(t, dir, append([]string{
+		"--dry-run", "network", "interface", "update", "eth0",
+	}, networkArgs(s)...)...); code == 0 {
+		t.Error("interface update with no flags: exit code 0, want an error")
+	} else if !strings.Contains(stderr, "no interface fields") {
+		t.Errorf("stderr = %q, want the empty-change error", stderr)
+	}
+
+	if _, stderr, code := runCLI(t, dir, append([]string{
+		"--dry-run", "network", "general", "update",
+	}, networkArgs(s)...)...); code == 0 {
+		t.Error("general update with no flags: exit code 0, want an error")
+	} else if !strings.Contains(stderr, "no general settings") {
+		t.Errorf("stderr = %q, want the empty-change error", stderr)
+	}
+}

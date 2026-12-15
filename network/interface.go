@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/lareira/ugreen-go/client"
@@ -115,6 +116,9 @@ func ApplyIfaceChange(iface Iface, change IfaceChange) (Iface, error) {
 // interface as sent and the addresses UGOS reports afterwards — the
 // session may now live at a different address.
 func UpdateInterface(ctx context.Context, c *client.Client, which string, change IfaceChange) (*IfaceUpdate, error) {
+	if change.IsEmpty() {
+		return nil, fieldError("change", "names no fields to change")
+	}
 	current, err := GetInterface(ctx, c, which)
 	if err != nil {
 		return nil, err
@@ -167,10 +171,14 @@ func IfaceRequestBody(iface Iface) (map[string]any, error) {
 			"ipv6": ipv6Minimal(iface.IPv6),
 		}, nil
 	case IfaceBond:
+		ipv4, err := spreadAddress(iface.IPv4, ipv4Minimal(iface.IPv4))
+		if err != nil {
+			return nil, err
+		}
 		return map[string]any{
 			"interface": iface.Interface,
 			"bond_mode": iface.BondMode,
-			"ipv4":      spreadAddress(iface.IPv4, ipv4Minimal(iface.IPv4)),
+			"ipv4":      ipv4,
 			"ipv6":      ipv6Minimal(iface.IPv6),
 		}, nil
 	case IfaceWiFi:
@@ -182,13 +190,17 @@ func IfaceRequestBody(iface Iface) (map[string]any, error) {
 	case IfaceBridge:
 		return bridgeBody(iface)
 	case IfaceThunderbolt:
+		ipv4, err := spreadAddress(iface.IPv4, map[string]any{
+			"protocol": iface.IPv4.Protocol, "ipaddr": iface.IPv4.IPAddr,
+			"netmask": iface.IPv4.Netmask,
+		})
+		if err != nil {
+			return nil, err
+		}
 		return map[string]any{
 			"interface": iface.Interface, "status": 0,
 			"mtu_manual": iface.MTUManual, "mtu": iface.MTU,
-			"ipv4": spreadAddress(iface.IPv4, map[string]any{
-				"protocol": iface.IPv4.Protocol, "ipaddr": iface.IPv4.IPAddr,
-				"netmask": iface.IPv4.Netmask,
-			}),
+			"ipv4": ipv4,
 			"ipv6": map[string]any{
 				"protocol": iface.IPv6.Protocol, "ipaddr": ipv6Text(iface.IPv6),
 			},
@@ -211,13 +223,21 @@ func bridgeBody(iface Iface) (map[string]any, error) {
 		first = v6.IP6Addr[0]
 	}
 	address, prefix, _ := strings.Cut(first, "/")
-	whole["ipv4"] = spreadAddress(iface.IPv4, map[string]any{
+	ipv4, err := spreadAddress(iface.IPv4, map[string]any{
 		"dns": ensureStrings(iface.IPv4.DNS), "route": iface.IPv4.Route,
 	})
-	whole["ipv6"] = spreadAddress(v6, map[string]any{
+	if err != nil {
+		return nil, err
+	}
+	ipv6, err := spreadAddress(v6, map[string]any{
 		"ip6addr": address, "prefixValue": prefix, "dns": ensureStrings(v6.DNS),
 		"ipaddr": ipv6Text(v6), "route": v6.Route,
 	})
+	if err != nil {
+		return nil, err
+	}
+	whole["ipv4"] = ipv4
+	whole["ipv6"] = ipv6
 	return whole, nil
 }
 
@@ -307,6 +327,9 @@ func applyIPv6(next *Iface, change IfaceChange) error {
 		v6.Route = boolInt(*change.IPv6Route)
 	}
 	if v6.Protocol != ProtocolStatic {
+		if change.IPv6Address != nil || change.IPv6Prefix != nil || change.IPv6Gateway != nil {
+			return fieldError("ipv6", "address, prefix, and gateway require a static IPv6 mode")
+		}
 		return nil
 	}
 	address := ""
@@ -316,9 +339,21 @@ func applyIPv6(next *Iface, change IfaceChange) error {
 	case len(v6.IP6Addr) > 0:
 		address = strings.SplitN(v6.IP6Addr[0], "/", 2)[0]
 	}
-	prefix := 64
-	if v6.Prefix > 0 {
+	// Preserve the prefix embedded in the current address ("addr/prefix");
+	// fall back to the Prefix field, then to the /64 the form defaults to.
+	prefix := 0
+	if len(v6.IP6Addr) > 0 {
+		if _, text, ok := strings.Cut(v6.IP6Addr[0], "/"); ok {
+			if n, err := strconv.Atoi(text); err == nil {
+				prefix = n
+			}
+		}
+	}
+	if prefix == 0 {
 		prefix = v6.Prefix
+	}
+	if prefix == 0 {
+		prefix = 64
 	}
 	if change.IPv6Prefix != nil {
 		prefix = *change.IPv6Prefix
@@ -355,6 +390,9 @@ func applyMTU(next *Iface, change IfaceChange) error {
 	if change.MTUAuto != nil && *change.MTUAuto {
 		if change.MTU != nil {
 			return fieldError("mtu", "use only one of mtu and mtu_auto")
+		}
+		if next.Kind != IfaceEthernet && next.Kind != IfaceThunderbolt {
+			return fieldError("mtu", "this kind of interface has no MTU setting")
 		}
 		next.MTUManual = 0
 	}
@@ -404,15 +442,15 @@ func ipv6Minimal(a Address) map[string]any {
 
 // spreadAddress serializes the whole address and puts the overrides on
 // top.
-func spreadAddress(a Address, overrides map[string]any) map[string]any {
+func spreadAddress(a Address, overrides map[string]any) (map[string]any, error) {
 	base, err := objectValue(a)
 	if err != nil {
-		return overrides
+		return nil, err
 	}
 	for key, value := range overrides {
 		base[key] = value
 	}
-	return base
+	return base, nil
 }
 
 // objectValue serializes v and decodes it back as a JSON object.

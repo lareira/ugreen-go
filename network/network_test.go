@@ -425,3 +425,155 @@ func TestServerErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateInterfacePreservesIPv6Prefix(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	ctx := context.Background()
+
+	s.SetNetworkInterfaces(map[string]map[string]any{"eth0": {
+		"interface": "eth0", "label": "LAN1", "type": 0, "connection": 1,
+		"ipv4": map[string]any{
+			"protocol": "static", "ipaddr": "192.168.20.20", "netmask": "255.255.255.0",
+			"gateway": "192.168.20.1", "dns": []any{"8.8.8.8"}, "route": 1,
+		},
+		"ipv6": map[string]any{
+			"protocol": "static", "ip6addr": []any{"fd00::20/48"},
+			"gateway": "fd00::1", "dns": []any{}, "prefix": 0, "route": 0,
+		},
+		"ieee8021x": map[string]any{"enable": false}, "slaves": []any{},
+	}})
+
+	dns := []string{"9.9.9.9"}
+	res, err := network.UpdateInterface(ctx, c, "eth0", network.IfaceChange{IPv4DNS: &dns})
+	if err != nil {
+		t.Fatalf("UpdateInterface: %v", err)
+	}
+	if got := res.Iface.IPv6.IP6Addr; len(got) != 1 || got[0] != "fd00::20/48" {
+		t.Errorf("ip6addr = %v, want the embedded /48 preserved", got)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(s.LastNetworkBody("iface/set")), &raw); err != nil {
+		t.Fatalf("body is not JSON: %v", err)
+	}
+	if got := raw["ipv6"].(map[string]any)["ipaddr"]; got != "fd00::20/48" {
+		t.Errorf("ipv6 ipaddr = %v, want fd00::20/48", got)
+	}
+}
+
+func TestUpdateInterfaceRejectsStaticIPv6FieldsWithoutStaticMode(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	ctx := context.Background()
+
+	cases := []network.IfaceChange{
+		{IPv6Address: ptr("fd00::20")},
+		{IPv6Prefix: ptr(64)},
+		{IPv6Gateway: ptr("fd00::1")},
+	}
+	for i, change := range cases {
+		if _, err := network.UpdateInterface(ctx, c, "eth0", change); err == nil {
+			t.Errorf("case %d: nil error, want static-mode validation error", i)
+		}
+	}
+	if got := s.NetworkCountFor("iface/set"); got != 0 {
+		t.Errorf("iface/set calls = %d, want 0", got)
+	}
+}
+
+func TestUpdateInterfaceMTUAutoUnsupportedKind(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	if _, err := network.UpdateInterface(context.Background(), c, "wlan0", network.IfaceChange{MTUAuto: ptr(true)}); err == nil {
+		t.Error("MTUAuto on Wi-Fi: nil error, want validation error")
+	}
+}
+
+func TestEmptyChangesMakeNoRequest(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	ctx := context.Background()
+	before := s.RequestCount()
+
+	if _, err := network.UpdateInterface(ctx, c, "eth0", network.IfaceChange{}); err == nil {
+		t.Error("UpdateInterface(empty): nil error, want validation error")
+	}
+	if _, _, err := network.UpdateGeneral(ctx, c, network.GeneralChange{}); err == nil {
+		t.Error("UpdateGeneral(empty): nil error, want validation error")
+	}
+	if _, err := network.SetGatewayOrder(ctx, c, false, nil); err == nil {
+		t.Error("SetGatewayOrder(empty): nil error, want validation error")
+	}
+	if got := s.RequestCount(); got != before {
+		t.Errorf("requests = %d, want %d (validation before any request)", got, before)
+	}
+}
+
+func TestIfaceRequestBodyPerKind(t *testing.T) {
+	bond := network.Iface{
+		Interface: "bond0", Kind: network.IfaceBond, BondMode: "active-backup",
+		IPv4: network.Address{
+			Protocol: network.ProtocolStatic, IPAddr: "10.0.0.2", Netmask: "255.255.255.0",
+			Gateway: "10.0.0.1", DNS: []string{"1.1.1.1"}, Route: 1,
+			Extra: map[string]json.RawMessage{"vlan": json.RawMessage("5")},
+		},
+		IPv6: network.Address{Protocol: network.ProtocolDHCP},
+	}
+	body, err := network.IfaceRequestBody(bond)
+	if err != nil {
+		t.Fatalf("IfaceRequestBody(bond): %v", err)
+	}
+	if body["bond_mode"] != "active-backup" {
+		t.Errorf("bond_mode = %v, want active-backup", body["bond_mode"])
+	}
+	bondV4 := body["ipv4"].(map[string]any)
+	if bondV4["protocol"] != "static" || bondV4["ipaddr"] != "10.0.0.2" || bondV4["vlan"] != float64(5) {
+		t.Errorf("bond ipv4 = %v, want the spread object with the preserved extra", bondV4)
+	}
+
+	tb := network.Iface{
+		Interface: "thunder0", Kind: network.IfaceThunderbolt, MTU: 9000, MTUManual: 1,
+		IPv4: network.Address{Protocol: network.ProtocolIPv4LL, IPAddr: "169.254.1.2", Netmask: "255.255.0.0"},
+		IPv6: network.Address{Protocol: network.ProtocolDHCP},
+	}
+	body, err = network.IfaceRequestBody(tb)
+	if err != nil {
+		t.Fatalf("IfaceRequestBody(thunderbolt): %v", err)
+	}
+	if body["status"] != 0 || body["mtu"] != 9000 || body["mtu_manual"] != 1 {
+		t.Errorf("thunderbolt = %v, want status/mtu fields", body)
+	}
+	if body["ipv4"].(map[string]any)["protocol"] != network.ProtocolIPv4LL {
+		t.Errorf("thunderbolt ipv4 = %v, want ipv4ll", body["ipv4"])
+	}
+	if body["ipv6"].(map[string]any)["ipaddr"] != "/" {
+		t.Errorf("thunderbolt ipv6 = %v, want the empty form", body["ipv6"])
+	}
+
+	wifi := network.Iface{
+		Interface: "wlan0", Kind: network.IfaceWiFi,
+		IPv4: network.Address{Protocol: network.ProtocolDHCP},
+		IPv6: network.Address{Protocol: network.ProtocolDHCP},
+	}
+	body, err = network.IfaceRequestBody(wifi)
+	if err != nil {
+		t.Fatalf("IfaceRequestBody(wifi): %v", err)
+	}
+	if _, ok := body["mtu"]; ok {
+		t.Errorf("wifi body = %v, want no MTU", body)
+	}
+}
+
+func TestSetGatewayOrderMatchesInterfaceCaseInsensitively(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	reordered, err := network.SetGatewayOrder(context.Background(), c, false, []string{"ETH1"})
+	if err != nil {
+		t.Fatalf("SetGatewayOrder: %v", err)
+	}
+	if reordered.IPv4[0].Interface != "eth1" {
+		t.Errorf("first gateway = %q, want eth1", reordered.IPv4[0].Interface)
+	}
+}

@@ -78,6 +78,9 @@ func ApplyGeneralChange(settings NetSettings, change GeneralChange) (NetSettings
 // untouched. It returns the settings as UGOS reports them afterwards and
 // whether UGOS asks for a reboot.
 func UpdateGeneral(ctx context.Context, c *client.Client, change GeneralChange) (*NetSettings, bool, error) {
+	if change.IsEmpty() {
+		return nil, false, fieldError("change", "names no settings to change")
+	}
 	current, err := GetGeneral(ctx, c)
 	if err != nil {
 		return nil, false, err
@@ -141,7 +144,7 @@ func ApplyGatewayOrder(gateways Gateways, ipv6 bool, order []string) (Gateways, 
 	for _, name := range order {
 		at := -1
 		for i, entry := range remaining {
-			if entry.Interface == name || strings.EqualFold(entry.Label, name) {
+			if strings.EqualFold(entry.Interface, name) || strings.EqualFold(entry.Label, name) {
 				at = i
 				break
 			}
@@ -170,6 +173,9 @@ func ApplyGatewayOrder(gateways Gateways, ipv6 bool, order []string) (Gateways, 
 // (POST /v1/network/general/gateway_set) and returns the list UGOS
 // reports afterwards.
 func SetGatewayOrder(ctx context.Context, c *client.Client, ipv6 bool, order []string) (*Gateways, error) {
+	if len(order) == 0 {
+		return nil, fieldError("order", "names no interfaces to order")
+	}
 	gateways, err := ListGateways(ctx, c)
 	if err != nil {
 		return nil, err

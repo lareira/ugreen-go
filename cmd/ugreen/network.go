@@ -10,6 +10,7 @@ package main
 // nominee. list/get are read-only, so --dry-run is rejected.
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -297,6 +298,9 @@ needed).`,
 			if err := f.overlay(cmd, *current, &change); err != nil {
 				return err
 			}
+			if change.IsEmpty() {
+				return errors.New("no interface fields to change")
+			}
 			next, err := network.ApplyIfaceChange(*current, change)
 			if err != nil {
 				return err
@@ -445,12 +449,19 @@ untouched. With --dry-run the request is previewed without sending it.`,
 			if err := f.overlay(cmd, *current, &change); err != nil {
 				return err
 			}
+			if change.IsEmpty() {
+				return errors.New("no general settings to change")
+			}
 			next, err := network.ApplyGeneralChange(*current, change)
 			if err != nil {
 				return err
 			}
 			if a.dryRun {
-				return a.previewRequest(http.MethodPost, "/v1/network/general/set", next)
+				body, err := redactedSettings(next)
+				if err != nil {
+					return err
+				}
+				return a.previewRequest(http.MethodPost, "/v1/network/general/set", body)
 			}
 			after, reboot, err := network.UpdateGeneralFrom(cmd.Context(), c, *current, change)
 			if err != nil {
@@ -600,6 +611,28 @@ func newNetworkIPv6Cmd(a *app) *cobra.Command {
 			return a.printResult(networkIPv6Result{IPv6Nominee: *nominee})
 		},
 	}
+}
+
+// redactedSettings renders the general update preview with the stored
+// proxy password masked, which the SDK preserves verbatim but never
+// prints.
+func redactedSettings(settings network.NetSettings) (map[string]any, error) {
+	b, err := json.Marshal(settings)
+	if err != nil {
+		return nil, err
+	}
+	var body map[string]any
+	if err := json.Unmarshal(b, &body); err != nil {
+		return nil, err
+	}
+	if proxy, ok := body["proxy"].(map[string]any); ok {
+		if auth, ok := proxy["auth"].(map[string]any); ok {
+			if _, ok := auth["password"]; ok {
+				auth["password"] = "<redacted>"
+			}
+		}
+	}
+	return body, nil
 }
 
 // --- formatting helpers ---
