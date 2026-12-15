@@ -248,6 +248,35 @@ func TestUpdateLUNGroupAccessAndRename(t *testing.T) {
 	if got := targets[0].LUNs[0].LUNName; got != "renamed-lun" {
 		t.Errorf("LUN name = %q, want renamed-lun", got)
 	}
+
+	// Renaming the group updates the LUN's access rule; deleting the group
+	// removes it.
+	groups, err := iscsi.ListGroups(ctx, c, 20)
+	if err != nil {
+		t.Fatalf("ListGroups: %v", err)
+	}
+	greq := iscsi.UpdateGroupRequestFromGroup(groups[0])
+	greq.Name = "renamed-group"
+	if err := iscsi.UpdateGroup(ctx, c, groups[0].ID, greq); err != nil {
+		t.Fatalf("UpdateGroup: %v", err)
+	}
+	list, err = iscsi.ListLUNs(ctx, c, 20)
+	if err != nil {
+		t.Fatalf("ListLUNs after group update: %v", err)
+	}
+	if got := list[0].GroupAccess[0].GroupName; got != "renamed-group" {
+		t.Errorf("group name = %q, want renamed-group", got)
+	}
+	if err := iscsi.DeleteGroup(ctx, c, groups[0].ID); err != nil {
+		t.Fatalf("DeleteGroup: %v", err)
+	}
+	list, err = iscsi.ListLUNs(ctx, c, 20)
+	if err != nil {
+		t.Fatalf("ListLUNs after group delete: %v", err)
+	}
+	if len(list[0].GroupAccess) != 0 {
+		t.Errorf("group access = %+v, want cleared after group delete", list[0].GroupAccess)
+	}
 }
 
 func TestDeleteLUN(t *testing.T) {

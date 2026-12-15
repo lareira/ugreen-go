@@ -345,6 +345,36 @@ func TestISCSITargetUpdateCustomRequiresPassword(t *testing.T) {
 	}
 }
 
+func TestISCSITargetCreateCHAPFlagsRequireCustom(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"iscsi", "target", "create", "--name", "t", "--iqn", "iqn.x", "--lun-id", "1", "--mutual",
+	}, iscsiArgs(s)...)...)
+	if code == 0 {
+		t.Fatal("target create with --mutual but no custom CHAP: exit code 0, want failure")
+	}
+	if !strings.Contains(stderr, "CHAP flags require --chap-type custom") {
+		t.Errorf("stderr = %q, want the CHAP flag requirement", stderr)
+	}
+}
+
+func TestISCSILUNUpdateUnknownGroupAccess(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"iscsi", "lun", "update", "1", "--group-access", "999:rw",
+	}, iscsiArgs(s)...)...)
+	if code == 0 {
+		t.Fatal("group access with unknown group: exit code 0, want failure")
+	}
+	if !strings.Contains(stderr, "group 999 not found") {
+		t.Errorf("stderr = %q, want the unknown-group error", stderr)
+	}
+}
+
 func TestISCSITargetTools(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)

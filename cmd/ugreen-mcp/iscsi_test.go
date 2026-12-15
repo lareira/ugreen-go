@@ -159,6 +159,16 @@ func TestISCSITools(t *testing.T) {
 	if delt["deleted"] != true {
 		t.Errorf("target_delete = %v, want deleted:true", delt)
 	}
+	wrong, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "ugreen_iscsi_lun_delete",
+		Arguments: map[string]any{"id": 2, "password": "wrong-password"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(lun_delete wrong password): %v", err)
+	}
+	if !wrong.IsError {
+		t.Error("lun_delete with wrong password: want tool error")
+	}
 	dell := callToolJSONArgs(t, cs, "ugreen_iscsi_lun_delete", map[string]any{"id": 2})
 	if dell["deleted"] != true {
 		t.Errorf("lun_delete = %v, want deleted:true", dell)

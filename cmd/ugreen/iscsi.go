@@ -240,11 +240,16 @@ func parseGroupAccess(values []string, groups []iscsi.Group) ([]iscsi.GroupAcces
 			name = strings.TrimSpace(parts[2])
 		}
 		if name == "" {
+			found := false
 			for _, g := range groups {
 				if g.ID == id {
 					name = g.Name
+					found = true
 					break
 				}
+			}
+			if !found {
+				return nil, fmt.Errorf("group %d not found; pass its name explicitly as id:mode:name", id)
 			}
 		}
 		out = append(out, iscsi.GroupAccess{
@@ -495,6 +500,9 @@ func newISCSITargetCreateCmd(a *app) *cobra.Command {
 		Short: "Create a target mapping a LUN",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req := f.request()
+			if req.CHAPType != iscsi.CHAPCustom && targetCHAPFlagsChanged(cmd) {
+				return errors.New("CHAP flags require --chap-type custom")
+			}
 			if err := req.Validate(); err != nil {
 				return err
 			}
@@ -912,8 +920,12 @@ func newISCSIGroupCreateCmd(a *app) *cobra.Command {
 				return err
 			}
 			if a.dryRun {
+				iqns := req.InitiatorIQNs
+				if iqns == nil {
+					iqns = []string{}
+				}
 				return a.previewRequest(http.MethodPost, "/v1/iscsi/group", map[string]any{
-					"name": req.Name, "desc": req.Description, "iqns": req.InitiatorIQNs,
+					"name": req.Name, "desc": req.Description, "iqns": iqns,
 				})
 			}
 			c, _, err := a.clientWithSession()
@@ -1005,8 +1017,12 @@ func newISCSIGroupUpdateCmd(a *app) *cobra.Command {
 				return err
 			}
 			if a.dryRun {
+				iqns := req.InitiatorIQNs
+				if iqns == nil {
+					iqns = []string{}
+				}
 				return a.previewRequest(http.MethodPut, "/v1/iscsi/group?id="+strconv.Itoa(id), map[string]any{
-					"name": req.Name, "desc": req.Description, "iqns": req.InitiatorIQNs,
+					"name": req.Name, "desc": req.Description, "iqns": iqns,
 				})
 			}
 			if err := iscsi.UpdateGroup(cmd.Context(), c, id, req); err != nil {

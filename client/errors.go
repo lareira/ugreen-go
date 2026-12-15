@@ -11,7 +11,7 @@ import (
 // UGOS protocol error codes (docs/api.md). Match *Error.Code against these
 // to branch on specific failures (e.g. re-auth on CodeAuthExpired).
 //
-// 404, 1005, 1006, 1007, 1115, 9999, 1301, and 1321 are captured from the
+// 404, 1005, 1006, 1007, 1101, 1115, 9999, 1301, and 1321 are captured from the
 // real NAS (UGOS Pro 1.17.0.0095): unknown routes answer with a bare HTTP 404
 // and an empty body (no envelope), malformed requests answer 1005
 // "Parameter error!", a password sealed with the wrong key answers 1006

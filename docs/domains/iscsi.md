@@ -175,8 +175,9 @@ All endpoints require auth headers.
   Port, CHAP})`, or `SettingsRequestFromSettings(current)` then overlay only
   the changed fields. The whole configuration is sent; CHAP passwords are
   sealed before sending, and an empty password keeps the stored one (the
-  read-modify-write path used by the CLI and MCP). `Port` must be
-  1001-65535.
+  read-modify-write path used by the CLI and MCP). The CLI and MCP require
+  a password when enabling CHAP from disabled and a mutual password when
+  switching to mutual CHAP. `Port` must be 1001-65535.
 - **Port check** — `iscsi.CheckPort(ctx, c, port)` reports
   `is_available` and `is_system_reserved`.
 

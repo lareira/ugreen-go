@@ -571,6 +571,13 @@ func (s *Server) handleISCSIGroupUpdate(w http.ResponseWriter, r *http.Request) 
 	g["name"] = req.Name
 	g["desc"] = req.Desc
 	g["initiator_iqns"] = req.IQNs
+	for _, l := range s.iscsiLUNs {
+		for _, ga := range l["group_access"].([]map[string]any) {
+			if numericID(ga["group_id"]) == id {
+				ga["group_name"] = req.Name
+			}
+		}
+	}
 	s.mu.Unlock()
 	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())
 }
@@ -595,6 +602,9 @@ func (s *Server) handleISCSIGroupDelete(w http.ResponseWriter, r *http.Request) 
 	s.mu.Lock()
 	for _, id := range req.GroupIDs {
 		delete(s.iscsiGroups, id)
+		for _, l := range s.iscsiLUNs {
+			l["group_access"] = removeLUNGroupAccess(l["group_access"], id)
+		}
 	}
 	s.mu.Unlock()
 	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())
@@ -870,6 +880,18 @@ func removeLUNTarget(raw any, targetID int) []map[string]any {
 	for _, t := range targets {
 		if id, _ := t["target_id"].(int); id != targetID {
 			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// removeLUNGroupAccess filters a LUN's group access rules.
+func removeLUNGroupAccess(raw any, groupID int) []map[string]any {
+	groups, _ := raw.([]map[string]any)
+	out := make([]map[string]any, 0, len(groups))
+	for _, g := range groups {
+		if numericID(g["group_id"]) != groupID {
+			out = append(out, g)
 		}
 	}
 	return out
