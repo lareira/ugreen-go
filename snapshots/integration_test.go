@@ -58,19 +58,47 @@ func snapshotsIntegrationClient(t *testing.T) *client.Client {
 	return c
 }
 
-// cleanupSnapshotShares deletes every share whose name has the prefix,
-// covering both the snapshot target and its clone.
-func cleanupSnapshotShares(t *testing.T, c *client.Client, prefix, password string) {
+// cleanupSnapshotShares deletes the test's snapshots and then every share
+// whose name has the prefix, covering both the snapshot target and its
+// clone. Snapshots are removed first so a failure while deleting a share
+// cannot leave a uniquely named snapshot behind.
+func cleanupSnapshotShares(t *testing.T, c *client.Client, sharePrefix, descPrefix, password string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
+	folders, err := snapshots.AllFolders(ctx, c)
+	if err != nil {
+		t.Errorf("cleanup list snapshot folders: %v", err)
+	}
+	for _, folder := range folders {
+		if !strings.HasPrefix(folder.FolderName, sharePrefix) {
+			continue
+		}
+		list, err := snapshots.List(ctx, c, folder.ID, folder.Type)
+		if err != nil {
+			t.Errorf("cleanup list snapshots of %s: %v", folder.FolderName, err)
+			continue
+		}
+		ids := make([]int, 0, len(list.List))
+		for _, snapshot := range list.List {
+			if strings.HasPrefix(snapshot.Desc, descPrefix) {
+				ids = append(ids, snapshot.ID)
+			}
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		if err := snapshots.Delete(ctx, c, folder.ID, folder.Type, ids); err != nil {
+			t.Errorf("cleanup delete snapshots of %s: %v", folder.FolderName, err)
+		}
+	}
 	list, err := shares.List(ctx, c)
 	if err != nil {
 		t.Errorf("cleanup list shares: %v", err)
 		return
 	}
 	for i := range list {
-		if !strings.HasPrefix(list[i].Name, prefix) {
+		if !strings.HasPrefix(list[i].Name, sharePrefix) {
 			continue
 		}
 		if err := shares.Delete(ctx, c, list[i].Path, password); err != nil {
@@ -126,10 +154,11 @@ func TestSnapshotsIntegration(t *testing.T) {
 
 	stamp := time.Now().UnixNano()
 	name := "tf-snap-" + strconv.FormatInt(stamp, 10)
-	cloneName := name + "-clone" // the clone is a second share beside the original
+	cloneName := name + "-clone"                     // the clone is a second share beside the original
+	desc := "tfsnap-" + strconv.FormatInt(stamp, 10) // the snapshot's unique description
 
 	t.Cleanup(func() {
-		cleanupSnapshotShares(t, c, name, password)
+		cleanupSnapshotShares(t, c, name, desc, password)
 	})
 
 	share, err := shares.Create(ctx, c, shares.NewCreateRequest(volume, name))
@@ -147,7 +176,6 @@ func TestSnapshotsIntegration(t *testing.T) {
 
 	// Create and find the new snapshot by its unique description (UGOS
 	// names it itself, after the creation time).
-	desc := "tfsnap-" + strconv.FormatInt(stamp, 10)
 	if err := snapshots.Create(ctx, c, folder.ID, folder.Type, desc, false); err != nil {
 		t.Fatalf("Create snapshot: %v", err)
 	}

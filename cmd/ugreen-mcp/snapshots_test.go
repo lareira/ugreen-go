@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/lareira/ugreen-go/internal/mockugos"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestSnapshotTools(t *testing.T) {
@@ -97,5 +98,39 @@ func TestSnapshotTools(t *testing.T) {
 	}
 	if got := s.SnapshotCount(); got != 2 {
 		t.Errorf("snapshots = %d, want 2 (the home snapshot and the created one)", got)
+	}
+}
+
+func TestSnapshotToolsValidateBeforeRequest(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser(testUser, testPassword)
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), testUser, testPassword); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	cs := connectClient(t, newHandler(c, testUser, testPassword, ""))
+
+	before := s.RequestCount()
+	cases := []struct {
+		name string
+		args map[string]any
+	}{
+		{"ugreen_snapshots_edit", map[string]any{"folder": "media", "id": 0}},
+		{"ugreen_snapshots_delete", map[string]any{"folder": "media", "ids": []any{}}},
+		{"ugreen_snapshots_delete", map[string]any{"folder": "media", "ids": []any{0}}},
+		{"ugreen_snapshots_clone", map[string]any{"folder": "media", "id": 0, "new_name": "x"}},
+		{"ugreen_snapshots_clone", map[string]any{"folder": "media", "id": 101, "new_name": "  "}},
+	}
+	for _, tc := range cases {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: tc.name, Arguments: tc.args})
+		if err != nil {
+			t.Fatalf("CallTool(%s): %v", tc.name, err)
+		}
+		if !res.IsError {
+			t.Errorf("%s(%v): no tool error, want failure", tc.name, tc.args)
+		}
+	}
+	if got := s.RequestCount(); got != before {
+		t.Errorf("requests = %d, want %d (validation before any request)", got, before)
 	}
 }

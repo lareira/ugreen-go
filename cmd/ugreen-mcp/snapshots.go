@@ -104,8 +104,19 @@ type snapshotsEditArgs struct {
 	IsLocked *bool   `json:"is_locked,omitempty" jsonschema:"New lock state"`
 }
 
+// requireSnapshotID validates a snapshot id before any request is sent.
+func requireSnapshotID(id int) error {
+	if id <= 0 {
+		return fmt.Errorf("snapshot id must be a positive integer")
+	}
+	return nil
+}
+
 // snapshotsEdit changes a snapshot read-modify-write.
 func (u *ugreenServer) snapshotsEdit(ctx context.Context, _ *mcp.CallToolRequest, args snapshotsEditArgs) (*mcp.CallToolResult, any, error) {
+	if err := requireSnapshotID(args.ID); err != nil {
+		return nil, nil, err
+	}
 	folder, err := snapshots.FindFolder(ctx, u.c, args.Folder)
 	if err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
@@ -142,6 +153,14 @@ type snapshotsDeleteArgs struct {
 
 // snapshotsDelete removes one or more snapshots.
 func (u *ugreenServer) snapshotsDelete(ctx context.Context, _ *mcp.CallToolRequest, args snapshotsDeleteArgs) (*mcp.CallToolResult, any, error) {
+	if len(args.IDs) == 0 {
+		return nil, nil, errors.New("give at least one snapshot id")
+	}
+	for _, id := range args.IDs {
+		if err := requireSnapshotID(id); err != nil {
+			return nil, nil, err
+		}
+	}
 	folder, err := snapshots.FindFolder(ctx, u.c, args.Folder)
 	if err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
@@ -163,11 +182,17 @@ type snapshotsCloneArgs struct {
 
 // snapshotsClone copies a snapshot into a new folder.
 func (u *ugreenServer) snapshotsClone(ctx context.Context, _ *mcp.CallToolRequest, args snapshotsCloneArgs) (*mcp.CallToolResult, any, error) {
+	if err := requireSnapshotID(args.ID); err != nil {
+		return nil, nil, err
+	}
+	newName := strings.TrimSpace(args.NewName)
+	if newName == "" {
+		return nil, nil, errors.New("new_name must not be empty")
+	}
 	folder, err := snapshots.FindFolder(ctx, u.c, args.Folder)
 	if err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
 	}
-	newName := strings.TrimSpace(args.NewName)
 	if err := snapshots.Clone(ctx, u.c, folder.ID, folder.Type, args.ID, newName); err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
 	}
