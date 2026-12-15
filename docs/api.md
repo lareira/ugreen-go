@@ -50,7 +50,12 @@ timestamp. Pagination via `page` / `page_size` query parameters.
 > settings, create/update/delete, and per-path access list — follow the
 > file manager's share bundle and are implemented with the `shares` package
 > (issue #15); the env-gated integration tests are the live verification
-> step. The rest of the inventory is
+> step. The network endpoints — the control panel's interface list and
+> update, general settings, default gateways, and the IPv6 nominee —
+> follow the Network web bundle and the `ugos-cli` network implementation
+> (read against a live NAS on UGOS 1.20) and are implemented with the
+> `network` package (issue #20); the env-gated integration tests are the
+> live verification step. The rest of the inventory is
 > populated as endpoints are captured and verified; each entry is added
 > together with its delivery slice and its per-domain doc in
 > [docs/domains/](domains/).
@@ -830,7 +835,7 @@ before submission. The users domain replicates two captured validators: `POST
 | iSCSI | `iscsi` | S5 | `/v1/iscsi/lun`, `/v1/iscsi/lun/exist`, `/v1/iscsi/lun/predict`, `/v1/iscsi/lun/page`, `/v1/iscsi/group`, `/v1/iscsi/group/exist`, `/v1/iscsi/group/bind`, `/v1/iscsi/group/check`, `/v1/iscsi/group/predict`, `/v1/iscsi/target`, `/v1/iscsi/target/conn`, `/v1/iscsi/target/predict`, `/v1/iscsi/target/exist`, `/v1/iscsi/target/page`, `/v1/iscsi/target/enable`, `/v1/iscsi/target/disable`, `/v1/iscsi/target/deleteWithLun`, `/v1/iscsi/target/checkCustomPassword`, `/v1/iscsi/setting`, `/v1/iscsi/setting/portCheck`, `/v1/iscsi/setting/checkCustomPassword`, `/v1/iscsi/popup` |
 | Volumes / storage | `volumes` | S6 | `/v1/storage/volume/list`, `/v1/storage/volume/name`, `/v1/storage/volume/createWithPool`, `/v1/storage/volume/delete`, `/v1/storage/volume/spaceUsage` |
 | Apps | `apps` | S7 | `/v1/app/list`, `/v1/app/info`, `/v1/app/preCheckInstall`, `/v1/app/install`, `/v1/app/uninstall`, `/v1/app/ctl`, `/v1/app/service/status`, `/v1/app/states` |
-| Network | `network` | S7 | _pending_ |
+| Network | `network` | S7 | `/v1/network/iface/list`, `/v1/network/iface/set`, `/v1/network/general/get`, `/v1/network/general/set`, `/v1/network/general/gateway_get`, `/v1/network/general/gateway_set`, `/v1/network/ipv6/nominate` |
 | System | `system` | S1 | `/v1/sysinfo/machine/common`, `/v1/firmware/version/is_new`, `/v1/firmware/status`, `/v1/taskmgr/stat/get_all` |
 | Logs | `logs` | S8 | `/v1/log/query`, `/v1/log/usersandmodules`, `/v1/log/export` |
 | Snapshots | `snapshots` | S8 | _pending_ |

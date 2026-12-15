@@ -40,8 +40,10 @@ from Go, a terminal, or an AI assistant.
 > groups — landed with issue #15. The iSCSI domain — LUNs backed by
 > volumes, initiator groups, targets with CHAP, and the global settings,
 > with password-protected LUN/target deletion — landed with issue #18.
-> Remaining domain slices (network, snapshots, …) and their MCP tools land
-> with delivery slices S2+ (see
+> The network domain — interface read/write, DNS/gateway settings, default
+> gateways, and the IPv6 nominee, with read-modify-write updates — landed
+> with issue #20. Remaining domain slices (snapshots, …) and their MCP
+> tools land with delivery slices S2+ (see
 > [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
 
 ## Tested versions
@@ -174,6 +176,16 @@ ugreen logs list --transfer               # Samba, FTP, WebDAV, file manager
 ugreen logs filters                       # users and modules to filter by
 ugreen logs export --out log.csv          # CSV with a byte order mark
 ugreen logs export --format html --out log.html
+
+# Network configuration (issue #20).
+ugreen network interface list             # name, label, type, link, IPv4
+ugreen network interface get LAN1         # by name or label
+ugreen network interface update eth0 --add-ipv4-dns 9.9.9.9   # read-modify-write
+ugreen network general get                # DNS, gateways, switches
+ugreen network general update --dns-auto
+ugreen network gateway list               # priority order
+ugreen network gateway order --iface LAN2 --iface LAN1
+ugreen network ipv6                        # IPv6 nominee
 ```
 
 Credentials can also come from the `UGREEN_HOST` / `UGREEN_USER` /
@@ -208,8 +220,9 @@ configured entirely via environment variables:
 The server logs in at startup — fail fast on bad credentials — and the
 client re-authenticates automatically when the session expires. When the
 NAS runs a UGOS version other than the tested one, the server logs a
-warning at startup (issue #12). The current tools cover the auth, system, users,
-groups, shares, volumes, files, apps, logs, and Sync & Backup domains:
+warning at startup (issue #12). The current tools cover the auth, system,
+users, groups, shares, volumes, files, apps, iSCSI, network, logs, and
+Sync & Backup domains:
 
 - `ugreen_auth_login` / `ugreen_auth_logout` — manage the NAS session
 - `ugreen_auth_status` — is the session logged in?
@@ -253,6 +266,13 @@ groups, shares, volumes, files, apps, logs, and Sync & Backup domains:
 - `ugreen_syncbackup_logs_summary` / `ugreen_syncbackup_logs_tasks` / `ugreen_syncbackup_logs_transfers` / `ugreen_syncbackup_logs_operations` — logs
 - `ugreen_syncbackup_pools` — storage pools available as backup targets
 - `ugreen_syncbackup_device` / `ugreen_syncbackup_api_key` — Syncthing device settings
+- `ugreen_iscsi_lun_*` / `ugreen_iscsi_target_*` / `ugreen_iscsi_group_*` — iSCSI LUNs, targets, and initiator groups
+- `ugreen_iscsi_setting_*` — global iSCSI settings and the port check
+- `ugreen_network_interface_list` / `ugreen_network_interface_get` — list interfaces and read one by name or label
+- `ugreen_network_interface_update` — update an interface read-modify-write
+- `ugreen_network_general_get` / `ugreen_network_general_update` — general network settings
+- `ugreen_network_gateway_list` / `ugreen_network_gateway_set` — default gateway order
+- `ugreen_network_ipv6` — IPv6 nominee
 
 Remaining domain tools (`ugreen_snapshot_*`, …) land with their delivery
 slices.

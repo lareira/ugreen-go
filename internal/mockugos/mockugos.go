@@ -180,6 +180,15 @@ type Server struct {
 	iscsiLastQuery map[string]url.Values  // last query per endpoint, for tests
 	iscsiErrors    map[string]iscsiErr    // per-endpoint failure knobs, for tests
 
+	networkIfaces    map[string]map[string]any // interface name -> interface (control panel Network)
+	networkSettings  map[string]any            // /network/general/get data
+	networkGateways  map[string]any            // /network/general/gateway_get data
+	networkIPv6      map[string]any            // /network/ipv6/nominate data
+	networkCounts    map[string]int            // endpoint request counts, for tests
+	networkLastBody  map[string]string         // last request body per endpoint, for tests
+	networkLastQuery map[string]url.Values     // last query per endpoint, for tests
+	networkErrors    map[string]networkErr     // per-endpoint failure knobs, for tests
+
 	shareEntries   map[int]map[string]any    // id -> share entry (file manager)
 	shareSeq       int                       // next id assigned by createShareFolder
 	shareACLs      map[string]map[string]int // path -> "type:name" -> permission mask
@@ -354,6 +363,15 @@ func New(t *testing.T) *Server {
 		iscsiLastBody:  make(map[string]string),
 		iscsiLastQuery: make(map[string]url.Values),
 		iscsiErrors:    make(map[string]iscsiErr),
+
+		networkIfaces:    defaultNetworkInterfaces(),
+		networkSettings:  defaultNetworkSettings(),
+		networkGateways:  defaultNetworkGateways(),
+		networkIPv6:      defaultNetworkIPv6(),
+		networkCounts:    make(map[string]int),
+		networkLastBody:  make(map[string]string),
+		networkLastQuery: make(map[string]url.Values),
+		networkErrors:    make(map[string]networkErr),
 
 		shareEntries:   defaultShares(),
 		shareSeq:       9,
@@ -878,6 +896,27 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "iscsi/setting/portCheck":
 		s.handleISCSIPortCheck(w, r)
+		return
+	case "network/iface/list":
+		s.handleNetworkIfaceList(w, r)
+		return
+	case "network/iface/set":
+		s.handleNetworkIfaceSet(w, r)
+		return
+	case "network/general/get":
+		s.handleNetworkGeneral(w, r, false)
+		return
+	case "network/general/set":
+		s.handleNetworkGeneral(w, r, true)
+		return
+	case "network/general/gateway_get":
+		s.handleNetworkGateways(w, r, false)
+		return
+	case "network/general/gateway_set":
+		s.handleNetworkGateways(w, r, true)
+		return
+	case "network/ipv6/nominate":
+		s.handleNetworkIPv6(w, r)
 		return
 	case "filemgr/getShareList":
 		s.handleShareList(w, r)
