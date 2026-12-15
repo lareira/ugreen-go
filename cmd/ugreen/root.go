@@ -71,5 +71,6 @@ can be overridden with UGREEN_CONFIG_DIR.`,
 	root.AddCommand(newGroupCmd(a))
 	root.AddCommand(newShareCmd(a))
 	root.AddCommand(newISCSICmd(a))
+	root.AddCommand(newNetworkCmd(a))
 	return root
 }

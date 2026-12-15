@@ -1,6 +1,6 @@
 # Testing
 
-> **Status: auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi landed.** The mock UGOS server in
+> **Status: auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network landed.** The mock UGOS server in
 > `internal/mockugos` is in place and exercised end-to-end by
 > `client/mock_test.go`. The client package's transport — base URL, standard
 > headers, envelope parsing, TLS options, pagination — landed with issue #4
@@ -195,6 +195,13 @@ built-in test endpoints are:
 | GET | `/v1/iscsi/setting` | global settings (auth required) |
 | POST | `/v1/iscsi/setting` | update global settings (auth required) |
 | GET | `/v1/iscsi/setting/portCheck` | port availability (auth required) |
+| GET | `/v1/network/iface/list` | interface list (auth required) |
+| POST | `/v1/network/iface/set` | update an interface (auth required) |
+| GET | `/v1/network/general/get` | general network settings (auth required) |
+| POST | `/v1/network/general/set` | update general network settings (auth required) |
+| GET | `/v1/network/general/gateway_get` | default gateways (auth required) |
+| POST | `/v1/network/general/gateway_set` | reorder default gateways (auth required) |
+| GET | `/v1/network/ipv6/nominate` | IPv6 nominee (auth required) |
 | GET | `/v1/filemgr/getShareList` | shared-folder list (auth required) |
 | GET | `/v1/filemgr/getShareFolderInfo` | one share's settings (auth required) |
 | POST | `/v2/filemgr/createShareFolder` | create a share (auth required) |
@@ -280,9 +287,10 @@ against the mock.
 | `groups` | list, get, create (member names resolved to users), read-modify-write update (whole member list preserved), delete, name/description validation before requests, unknown-member 9999, error paths (issue #14) |
 | `shares` | list, get, create (defaults, access rules referencing users and groups), read-modify-write update (nested settings shape), password-protected delete (wrong password 1115), path ACL read/change (select vs effective masks), name/quota/unit/permission validation before requests, error paths (issue #15) |
 | `iscsi` | LUN list/create/read-modify-write update/password-protected delete, group list/create/update/delete and helpers, target list/create/update/delete/enable/disable/connections and helpers, settings get/read-modify-write set/port check, CHAP password sealing, validation before requests, error paths (issue #18) |
+| `network` | interface list (selectors), get by name/label, read-modify-write update with per-kind Ethernet/bond/bridge/Wi-Fi/Thunderbolt bodies, general settings read-modify-write (proxy preserved), default gateway reorder, IPv6 nominee, validation before requests, error paths (issue #20) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, user commands (list/get/create/update/delete) with read-modify-write update and incremental group edits, group commands (list/get/create/update/delete) with read-modify-write update and incremental member edits, share commands (list/get/create/update/delete/permissions/set-permissions) with read-modify-write settings and user/group access rules, iSCSI commands (lun/target/group/settings) with read-modify-write updates, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21, #13, #14, #15, #18) |
-| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #13, #14, #15, #17, #16, #19, #26, #21, #18) |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, user commands (list/get/create/update/delete) with read-modify-write update and incremental group edits, group commands (list/get/create/update/delete) with read-modify-write update and incremental member edits, share commands (list/get/create/update/delete/permissions/set-permissions) with read-modify-write settings and user/group access rules, iSCSI commands (lun/target/group/settings) with read-modify-write updates, network commands (interface/general/gateway/ipv6) with read-modify-write updates and incremental DNS edits, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21, #13, #14, #15, #18, #20) |
+| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #13, #14, #15, #17, #16, #19, #26, #21, #18, #20) |
 
 ## Running unit tests
 
@@ -412,6 +420,26 @@ UGREEN_TEST_ISCSI=1 \
 go test -tags=integration ./iscsi/ -run TestISCSIIntegration
 ```
 
+The network domain's integration tests (`network/integration_test.go`,
+issue #20) have a read-only test that lists the interfaces, reads the
+general settings, the default gateways, and the IPv6 nominee, and a
+mutating test gated behind `UGREEN_TEST_NETWORK=1` because interface
+changes can move or disconnect the NAS. The mutating test flips the benign
+clash-check switch and reverses the IPv4 gateway order; each change
+registers a `t.Cleanup` before it runs that restores exactly the field it
+touched, so a failed or interrupted run leaves the settings as it found
+them. There is no resource to create, so the unique-prefix rule does not
+apply. Interface writes are not exercised against a live NAS. Run it
+with:
+
+```sh
+UGREEN_HOST=https://nas.local:9443 \
+UGREEN_USER=agent \
+UGREEN_PASSWORD=... \
+UGREEN_TEST_NETWORK=1 \
+go test -tags=integration ./network/ -run TestNetworkIntegration
+```
+
 ### Integration hygiene
 
 - Resources are uniquely prefixed: `tf-<resource>-<timestamp>`, or the
@@ -425,5 +453,7 @@ go test -tags=integration ./iscsi/ -run TestISCSIIntegration
   `UGREEN_TEST_GROUPS=1`, share-creation/deletion tests behind
   `UGREEN_TEST_SHARES=1`, and iSCSI LUN/target tests behind
   `UGREEN_TEST_ISCSI=1` (the riskiest tests only run when explicitly
-  enabled).
+  enabled). The network write test is behind `UGREEN_TEST_NETWORK=1`; it
+  flips a benign switch and a gateway order and restores each in a
+  `t.Cleanup` registered before the change.
 - Up to 50 GB free space is available on the test NAS.

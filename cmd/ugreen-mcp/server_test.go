@@ -169,6 +169,14 @@ func TestToolRegistration(t *testing.T) {
 		"ugreen_iscsi_setting_get",
 		"ugreen_iscsi_setting_set",
 		"ugreen_iscsi_setting_port_check",
+		"ugreen_network_interface_list",
+		"ugreen_network_interface_get",
+		"ugreen_network_interface_update",
+		"ugreen_network_general_get",
+		"ugreen_network_general_update",
+		"ugreen_network_gateway_list",
+		"ugreen_network_gateway_set",
+		"ugreen_network_ipv6",
 	}
 	for _, name := range want {
 		if !got[name] {
