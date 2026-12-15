@@ -158,7 +158,9 @@ ugreen share delete /volume1/media
 Mutating commands accept `--dry-run` and `-o json`; `share update` reads the
 current settings first and overlays only the flags passed. `share
 set-permissions` reads the ACL first so it can send the administrators flag
-for a user, then sends only the named rules.
+for a user, then sends only the named rules. `share create --dry-run` with
+`--user` rules also reads the user list to resolve their `is_admin` flag,
+so it needs credentials and network; without user rules it sends nothing.
 
 ## MCP tools
 

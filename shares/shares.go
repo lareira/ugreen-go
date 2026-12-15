@@ -350,6 +350,18 @@ func permissionErrors(perms []Permission) error {
 	return &validate.Error{Fields: fields}
 }
 
+// ValidatePermissions checks access rules before any request is sent. It
+// rejects an empty list, an unknown principal type, an empty name, and a
+// mask the web UI does not write.
+func ValidatePermissions(perms []Permission) error {
+	if len(perms) == 0 {
+		return &validate.Error{Fields: []validate.FieldError{
+			{Field: "permissions", Msg: "must not be empty"},
+		}}
+	}
+	return permissionErrors(perms)
+}
+
 // CreateRequest is the body of POST /v2/filemgr/createShareFolder: the
 // volume and name, the quota and unit, the checksum and visibility flags,
 // the recycle-bin settings, and the initial access rules. NewCreateRequest
@@ -603,12 +615,7 @@ func SetPermissions(ctx context.Context, c *client.Client, path string, changes 
 	if err := v.Err(); err != nil {
 		return err
 	}
-	if len(changes) == 0 {
-		return &validate.Error{Fields: []validate.FieldError{
-			{Field: "permissions", Msg: "must not be empty"},
-		}}
-	}
-	if err := permissionErrors(changes); err != nil {
+	if err := ValidatePermissions(changes); err != nil {
 		return err
 	}
 	return c.Post(ctx, "/v1/filemgr/modifyPathAlc", aclBody{

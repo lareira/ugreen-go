@@ -188,7 +188,9 @@ func newShareCreateCmd(a *app) *cobra.Command {
 		Short: "Create a shared folder",
 		Long: `Creates a shared folder (POST /v2/filemgr/createShareFolder).
 Access rules reference existing local users and groups with --user and
---group. With --dry-run the request is previewed without sending it.`,
+--group. With --dry-run the request is previewed without sending it; when
+--user rules are present, the preview still reads the user list to resolve
+their is_admin flag, so credentials and network are needed.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req, err := f.request()
 			if err != nil {

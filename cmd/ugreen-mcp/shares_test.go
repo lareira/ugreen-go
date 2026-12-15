@@ -192,3 +192,63 @@ func TestShareToolsResolveAdmin(t *testing.T) {
 		t.Errorf("admin permission = %v, want agent is_admin true", admin)
 	}
 }
+
+func TestShareToolsValidateBeforeLookup(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser(testUser, testPassword)
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), testUser, testPassword); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	cs := connectClient(t, newHandler(c, testUser, testPassword, ""))
+
+	// An invalid create must fail validation before the user-list lookup.
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "ugreen_shares_create",
+		Arguments: map[string]any{
+			"name": "homes", "volume": "/volume1",
+			"permissions": []any{
+				map[string]any{"type": "user", "name": "agent", "permission_mask": 4},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(ugreen_shares_create): %v", err)
+	}
+	if !res.IsError {
+		t.Error("shares_create with a reserved name: no tool error, want failure")
+	}
+	if got := s.UserCountFor("list"); got != 0 {
+		t.Errorf("user list calls = %d, want 0 (validation before lookup)", got)
+	}
+	if got := s.ShareCountFor("create"); got != 0 {
+		t.Errorf("create calls = %d, want 0", got)
+	}
+
+	// An invalid permission must fail validation before resolving the share
+	// path or reading its ACL.
+	res, err = cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "ugreen_shares_set_permissions",
+		Arguments: map[string]any{
+			"id": 7,
+			"permissions": []any{
+				map[string]any{"type": "user", "name": "alice", "permission_mask": 3},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(ugreen_shares_set_permissions): %v", err)
+	}
+	if !res.IsError {
+		t.Error("shares_set_permissions with a bad mask: no tool error, want failure")
+	}
+	if got := s.ShareCountFor("get"); got != 0 {
+		t.Errorf("share get calls = %d, want 0 (validation before lookup)", got)
+	}
+	if got := s.ShareCountFor("acl"); got != 0 {
+		t.Errorf("acl calls = %d, want 0 (validation before lookup)", got)
+	}
+	if got := s.ShareCountFor("acl/set"); got != 0 {
+		t.Errorf("acl set calls = %d, want 0", got)
+	}
+}

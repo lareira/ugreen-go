@@ -111,6 +111,9 @@ func (u *ugreenServer) sharesCreate(ctx context.Context, _ *mcp.CallToolRequest,
 		req.AllowOnlyAdminRecycle = *args.AllowOnlyAdminRecycle
 	}
 	req.Permissions = args.Permissions
+	if err := req.Validate(); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
+	}
 	if hasShareUserRules(req.Permissions) {
 		if err := resolveShareUserAdmins(ctx, u.c, req.Permissions); err != nil {
 			return nil, nil, errors.New(client.ErrorString(err))
@@ -267,8 +270,8 @@ type sharesSetPermissionsArgs struct {
 
 // sharesSetPermissions changes a share's access rules.
 func (u *ugreenServer) sharesSetPermissions(ctx context.Context, _ *mcp.CallToolRequest, args sharesSetPermissionsArgs) (*mcp.CallToolResult, any, error) {
-	if len(args.Permissions) == 0 {
-		return nil, nil, errors.New("give at least one permission")
+	if err := shares.ValidatePermissions(args.Permissions); err != nil {
+		return nil, nil, errors.New(client.ErrorString(err))
 	}
 	target, err := shareTarget(args.sharesTargetArgs)
 	if err != nil {
