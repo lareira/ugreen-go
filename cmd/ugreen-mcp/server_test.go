@@ -183,6 +183,10 @@ func TestToolRegistration(t *testing.T) {
 		"ugreen_snapshots_edit",
 		"ugreen_snapshots_delete",
 		"ugreen_snapshots_clone",
+		"ugreen_downloads_list",
+		"ugreen_downloads_status",
+		"ugreen_downloads_add",
+		"ugreen_downloads_remove",
 	}
 	for _, name := range want {
 		if !got[name] {

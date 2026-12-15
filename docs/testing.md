@@ -1,6 +1,6 @@
 # Testing
 
-> **Status: auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots landed.** The mock UGOS server in
+> **Status: auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots + downloads landed.** The mock UGOS server in
 > `internal/mockugos` is in place and exercised end-to-end by
 > `client/mock_test.go`. The client package's transport — base URL, standard
 > headers, envelope parsing, TLS options, pagination — landed with issue #4
@@ -91,7 +91,12 @@
 > with issue #22 and is covered by `snapshots/snapshots_test.go`,
 > `cmd/ugreen/snapshots_test.go`, and `cmd/ugreen-mcp/snapshots_test.go`;
 > the build-tagged integration tests live in
-> `snapshots/integration_test.go`.
+> `snapshots/integration_test.go`. The downloads domain — target/status,
+> running and finished listings, the multipart queue with its task Wait, and
+> the query-string remove — landed with issue #23 and is covered by
+> `downloads/downloads_test.go`, `cmd/ugreen/downloads_test.go`, and
+> `cmd/ugreen-mcp/downloads_test.go`; the build-tagged integration tests live
+> in `downloads/integration_test.go`.
 
 ## Single test seam
 
@@ -214,6 +219,12 @@ built-in test endpoints are:
 | PUT | `/v1/snapshot/snapshot` | edit a snapshot's description/lock (auth required) |
 | DELETE | `/v1/snapshot/snapshot` | delete snapshots, ids in the body (auth required) |
 | POST | `/v1/snapshot/snapshot/clone` | clone a snapshot into a new share (auth required) |
+| GET | `/v1/downloadCenter/download/getPath` | download target directory and free space (auth required) |
+| GET | `/v1/downloadCenter/download/globalSpeed` | download rates and task counts (auth required) |
+| GET | `/v1/downloadCenter/download/getListV3` | running downloads, paginated (auth required) |
+| GET | `/v1/downloadCenter/complete/getListV2` | finished downloads, paginated (auth required) |
+| POST | `/v1/downloadCenter/download/add` | queue a download, multipart form (auth required) |
+| DELETE | `/v1/downloadCenter/download/deleteTask` | remove a download task (auth required) |
 | GET | `/v1/filemgr/getShareList` | shared-folder list (auth required) |
 | GET | `/v1/filemgr/getShareFolderInfo` | one share's settings (auth required) |
 | POST | `/v2/filemgr/createShareFolder` | create a share (auth required) |
@@ -301,9 +312,10 @@ against the mock.
 | `iscsi` | LUN list/create/read-modify-write update/password-protected delete, group list/create/update/delete and helpers, target list/create/update/delete/enable/disable/connections and helpers, settings get/read-modify-write set/port check, CHAP password sealing, validation before requests, error paths (issue #18) |
 | `network` | interface list (selectors), get by name/label, read-modify-write update with per-kind Ethernet/bond/bridge/Wi-Fi/Thunderbolt bodies, general settings read-modify-write (proxy preserved), default gateway reorder, IPv6 nominee, validation before requests, error paths (issue #20) |
 | `snapshots` | snapshot folders (all pages), folder-name resolution (shares before homes), snapshot list (all pages, mandatory paging), create/edit/clone bodies, body-carrying delete (locked snapshots included), validation before requests, error paths (issue #22) |
+| `downloads` | target directory, global speed, running/finished listings (all pages, null result), multipart add with the task Wait over both listings, failure surfacing, query-string remove, validation before requests, error paths (issue #23) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, user commands (list/get/create/update/delete) with read-modify-write update and incremental group edits, group commands (list/get/create/update/delete) with read-modify-write update and incremental member edits, share commands (list/get/create/update/delete/permissions/set-permissions) with read-modify-write settings and user/group access rules, iSCSI commands (lun/target/group/settings) with read-modify-write updates, network commands (interface/general/gateway/ipv6) with read-modify-write updates and incremental DNS edits, snapshot commands (folders/list/create/edit/delete/clone) with read-modify-write edit and body-carrying delete, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21, #13, #14, #15, #18, #20, #22) |
-| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #13, #14, #15, #17, #16, #19, #26, #21, #18, #20, #22) |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, user commands (list/get/create/update/delete) with read-modify-write update and incremental group edits, group commands (list/get/create/update/delete) with read-modify-write update and incremental member edits, share commands (list/get/create/update/delete/permissions/set-permissions) with read-modify-write settings and user/group access rules, iSCSI commands (lun/target/group/settings) with read-modify-write updates, network commands (interface/general/gateway/ipv6) with read-modify-write updates and incremental DNS edits, snapshot commands (folders/list/create/edit/delete/clone) with read-modify-write edit and body-carrying delete, downloads commands (list/status/add/remove) with the async Wait and multipart preview, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21, #13, #14, #15, #18, #20, #22, #23) |
+| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots + downloads), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #13, #14, #15, #17, #16, #19, #26, #21, #18, #20, #22, #23) |
 
 ## Running unit tests
 
@@ -473,6 +485,24 @@ UGREEN_TEST_SNAPSHOTS=1 \
 go test -tags=integration ./snapshots/ -run TestSnapshotsIntegration
 ```
 
+The downloads domain's integration tests (`downloads/integration_test.go`,
+issue #23) have a read-only test that reads the target directory, the
+global speed, and both listings, and a mutating test gated behind
+`UGREEN_TEST_DOWNLOADS=1`. The mutating test queues a uniquely named URL,
+waits for the task (a download failure is tolerated, since the queue/list/
+remove wire is under test), finds it in the listings, and removes it with
+its file. Cleanup is registered before the add and removes every task whose
+URL carries the test prefix. The download center is an optional app; when it
+is not installed the endpoints answer 404 and both tests skip. Run it with:
+
+```sh
+UGREEN_HOST=https://nas.local:9443 \
+UGREEN_USER=agent \
+UGREEN_PASSWORD=... \
+UGREEN_TEST_DOWNLOADS=1 \
+go test -tags=integration ./downloads/ -run TestDownloadsIntegration
+```
+
 ### Integration hygiene
 
 - Resources are uniquely prefixed: `tf-<resource>-<timestamp>`, or the
@@ -486,7 +516,8 @@ go test -tags=integration ./snapshots/ -run TestSnapshotsIntegration
   `UGREEN_TEST_GROUPS=1`, share-creation/deletion tests behind
   `UGREEN_TEST_SHARES=1`, iSCSI LUN/target tests behind
   `UGREEN_TEST_ISCSI=1`, and snapshot share/snapshot/clone tests behind
-  `UGREEN_TEST_SNAPSHOTS=1` (the riskiest tests only run when explicitly
+  `UGREEN_TEST_SNAPSHOTS=1`, and download queue/remove tests behind
+  `UGREEN_TEST_DOWNLOADS=1` (the riskiest tests only run when explicitly
   enabled). The network write test is behind `UGREEN_TEST_NETWORK=1`; it
   flips a benign switch and a gateway order and restores each in a
   `t.Cleanup` registered before the change.

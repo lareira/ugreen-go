@@ -159,6 +159,7 @@ func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 	addISCSITools(s, u)
 	addNetworkTools(s, u)
 	addSnapshotTools(s, u)
+	addDownloadTools(s, u)
 	return s
 }
 

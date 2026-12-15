@@ -205,6 +205,16 @@ type Server struct {
 	snapshotLastQuery map[string]url.Values          // last query per snapshot endpoint, for tests
 	snapshotErrors    map[string]snapshotErr         // per-endpoint failure knobs, for tests
 
+	downloadRunning   []map[string]any       // running download tasks (getListV3)
+	downloadCompleted []map[string]any       // finished download tasks (complete/getListV2)
+	downloadPath      map[string]any         // download/getPath data
+	downloadSpeed     map[string]any         // download/globalSpeed data
+	downloadSeq       int                    // next numeric download id assigned by add
+	downloadCounts    map[string]int         // endpoint request counts, for tests
+	downloadLastForm  map[string]url.Values  // last multipart form per endpoint, for tests
+	downloadLastQuery map[string]url.Values  // last query per endpoint, for tests
+	downloadErrors    map[string]downloadErr // per-endpoint failure knobs, for tests
+
 	syncbackupGeneral       map[string]any
 	syncbackupWarnings      []map[string]any
 	syncbackupLogLevel      int
@@ -396,6 +406,16 @@ func New(t *testing.T) *Server {
 		snapshotLastBody:  make(map[string]string),
 		snapshotLastQuery: make(map[string]url.Values),
 		snapshotErrors:    make(map[string]snapshotErr),
+
+		downloadRunning:   defaultRunningDownloads(),
+		downloadCompleted: defaultCompletedDownloads(),
+		downloadPath:      defaultDownloadPath(),
+		downloadSpeed:     defaultDownloadSpeed(),
+		downloadSeq:       2, // the default tasks are 1 and 2, so the next is 3
+		downloadCounts:    make(map[string]int),
+		downloadLastForm:  make(map[string]url.Values),
+		downloadLastQuery: make(map[string]url.Values),
+		downloadErrors:    make(map[string]downloadErr),
 
 		syncbackupGeneral:       defaultSyncBackupGeneral(),
 		syncbackupWarnings:      []map[string]any{},
@@ -829,6 +849,24 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "desktop/task/count":
 		s.handleTaskCount(w, r)
+		return
+	case "downloadCenter/download/getPath":
+		s.handleDownloadPath(w, r)
+		return
+	case "downloadCenter/download/globalSpeed":
+		s.handleDownloadGlobalSpeed(w, r)
+		return
+	case "downloadCenter/download/getListV3":
+		s.handleDownloadRunning(w, r)
+		return
+	case "downloadCenter/complete/getListV2":
+		s.handleDownloadCompleted(w, r)
+		return
+	case "downloadCenter/download/add":
+		s.handleDownloadAdd(w, r)
+		return
+	case "downloadCenter/download/deleteTask":
+		s.handleDownloadRemove(w, r)
 		return
 	case "user/list":
 		s.handleUserList(w, r)

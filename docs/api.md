@@ -599,6 +599,47 @@ through the shares domain. `restore` is not exposed. See
 [the per-domain page](domains/snapshots.md) for the models and
 operations.
 
+## Downloads
+
+Download-center management (issue #23), the download app
+(`com.ugreen.downloadmgr`). The reconstruction follows
+[`metaneutrons/ugos-cli`](https://github.com/metaneutrons/ugos-cli); the
+read side was verified there against a live NAS, and this repo's env-gated
+integration tests are the live verification step. All endpoints require auth
+headers and answer plain requests over HTTPS.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v1/downloadCenter/download/getPath` | The configured target directory and its free space |
+| GET | `/v1/downloadCenter/download/globalSpeed` | Aggregate download/upload rates and task counts |
+| GET | `/v1/downloadCenter/download/getListV3` | Running tasks; paged with `page`/`limit` |
+| GET | `/v1/downloadCenter/complete/getListV2` | Finished tasks; paged with `page`/`limit` |
+| POST | `/v1/downloadCenter/download/add` | Queue a URL — **multipart/form-data**, not JSON |
+| POST | `/v1/downloadCenter/download/checkLinks` | Test a URL without queueing it (not exposed) |
+| DELETE | `/v1/downloadCenter/download/deleteTask` | Remove a task; query `ids`, `delete_file`, `is_download` |
+
+`getPath` answers `{path, path_display, path_is_validity, available_size}`.
+`globalSpeed` answers `{download_speed, upload_speed, downloading_num,
+completed_num}`. Both listings answer `{result: [Task] | null, total}`;
+`result` is **null rather than `[]`** when nothing is there. A task's running
+and finished shapes differ: running tasks carry `downloaded_size`,
+`download_speed`, `task_status`, `plan` (percent), `remaining_time`,
+`error_code`, `created_at`, `ext`, and `index`; finished ones carry
+`download_completed_time`, `uploaded_size`, `seeding_status`, and
+`is_zip_mode`. Both carry `id`, `task_id`, `download_file_name`,
+`download_url`, `save_dir`, `total_size`, `uname`, and `link_type`. A
+non-zero `error_code` is a failure (9 appears for a URL the NAS cannot
+reach); a finished task has a non-zero `download_completed_time`.
+
+`download/add` takes the multipart fields `is_batch` (`"false"`), `save_dir`,
+and `download_url`. `download/deleteTask` carries `ids` (the **numeric `id`**
+from the listing, not the `task_id` string, which answers 9999),
+`delete_file`, and `is_download` (`true` for a running task, `false` for a
+finished one). The add response's shape is not pinned by a capture: the SDK
+parses an optional `id`/`task_id` and otherwise finds the queued task in the
+listings by its URL. `checkLinks` (a multipart `download_url` whose
+`{status: 0}` means the link is usable) is documented but not exposed yet.
+
 ## Sync & Backup
 
 Sync & Backup app management (issue #26), discovered from the app's web
@@ -877,7 +918,7 @@ before submission. The users domain replicates two captured validators: `POST
 | System | `system` | S1 | `/v1/sysinfo/machine/common`, `/v1/firmware/version/is_new`, `/v1/firmware/status`, `/v1/taskmgr/stat/get_all` |
 | Logs | `logs` | S8 | `/v1/log/query`, `/v1/log/usersandmodules`, `/v1/log/export` |
 | Snapshots | `snapshots` | S8 | `/v1/snapshot/snapshot` (GET/POST/PUT/DELETE), `/v1/snapshot/snapshot/clone`, `/v1/snapshot/folder/home`, `/v1/snapshot/folder/share` |
-| Downloads | `downloads` | S8 | _pending_ |
+| Downloads | `downloads` | S8 | `/v1/downloadCenter/download/getPath`, `/v1/downloadCenter/download/globalSpeed`, `/v1/downloadCenter/download/getListV3`, `/v1/downloadCenter/complete/getListV2`, `/v1/downloadCenter/download/add`, `/v1/downloadCenter/download/deleteTask` |
 | Photos | `photos` | S9 | _pending_ |
 | Theater | `theater` | S10 | _pending_ |
 | Recycle Bin | `recyclebin` | S10 | _pending_ |
