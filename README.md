@@ -37,9 +37,12 @@ from Go, a terminal, or an AI assistant.
 > update, and delete, with membership that references users — landed with
 > issue #14. The shares domain — list, get, create, read-modify-write
 > update, delete, and the per-path access rules that reference users and
-> groups — landed with issue #15. Remaining domain slices (iSCSI,
-> network, snapshots, …) and their MCP tools land with delivery slices
-> S2+ (see [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
+> groups — landed with issue #15. The iSCSI domain — LUNs backed by
+> volumes, initiator groups, targets with CHAP, and the global settings,
+> with password-protected LUN/target deletion — landed with issue #18.
+> Remaining domain slices (network, snapshots, …) and their MCP tools land
+> with delivery slices S2+ (see
+> [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
 
 ## Tested versions
 

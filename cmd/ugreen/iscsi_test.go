@@ -1,0 +1,279 @@
+package main
+
+// CLI iSCSI-command tests (issue #18), run against the mock UGOS server —
+// the single test seam of the SDK (docs/testing.md). They drive the CLI
+// through run() and assert exit codes, stdout, --dry-run previews, and the
+// read-modify-write updates.
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/lareira/ugreen-go/internal/mockugos"
+)
+
+// iscsiArgs point the CLI at the mock after a cached session exists.
+func iscsiArgs(s *mockugos.Server) []string {
+	return []string{"--host", s.URL(), "--insecure"}
+}
+
+func TestISCSILUNList(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{"iscsi", "lun", "list"}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr)
+	}
+	for _, want := range []string{"data-lun", "volume1", "thin", "normal"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout missing %q:\n%s", want, stdout)
+		}
+	}
+}
+
+func TestISCSILUNListJSON(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{"-o", "json", "iscsi", "lun", "list"}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr)
+	}
+	var got struct {
+		LUNs []struct {
+			ID     int    `json:"id"`
+			Name   string `json:"name"`
+			Size   int64  `json:"size"`
+			Volume string `json:"volume_name"`
+			Type   string `json:"type"`
+		} `json:"luns"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v (%q)", err, stdout)
+	}
+	if len(got.LUNs) != 1 || got.LUNs[0].ID != 1 || got.LUNs[0].Name != "data-lun" {
+		t.Errorf("luns = %+v, want data-lun", got.LUNs)
+	}
+}
+
+func TestISCSILUNCreateDryRun(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"--dry-run", "iscsi", "lun", "create", "--name", "new", "--size", "2",
+		"--volume", "volume1",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, `"name": "new"`) || !strings.Contains(stdout, `"volume_name": "volume1"`) {
+		t.Errorf("preview = %q, want the request body", stdout)
+	}
+	if got := s.ISCSICountFor("lun/create"); got != 0 {
+		t.Errorf("create calls = %d, want 0 (dry run)", got)
+	}
+}
+
+func TestISCSILUNCreateAndDelete(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"iscsi", "lun", "create", "--name", "new", "--size", "2",
+		"--volume", "volume1", "--type", "thick",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("create exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "created LUN new") {
+		t.Errorf("stdout = %q, want the created message", stdout)
+	}
+	if got := s.ISCSILUNCount(); got != 2 {
+		t.Fatalf("LUNs = %d, want 2", got)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, append([]string{"iscsi", "lun", "delete", "1"}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("delete exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "deleted LUN 1") {
+		t.Errorf("stdout = %q, want the deleted message", stdout)
+	}
+	if got := s.ISCSILUNCount(); got != 1 {
+		t.Errorf("LUNs after delete = %d, want 1", got)
+	}
+}
+
+func TestISCSILUNUpdate(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"iscsi", "lun", "update", "1", "--description", "changed", "--enable-fua",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "updated LUN 1") {
+		t.Errorf("stdout = %q, want the updated message", stdout)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(s.LastISCSIBody("lun/update")), &raw); err != nil {
+		t.Fatalf("update body is not JSON: %v", err)
+	}
+	if raw["desc"] != "changed" || raw["enable_fua"] != true || raw["name"] != "data-lun" {
+		t.Errorf("update body = %v, want the overlaid fields", raw)
+	}
+}
+
+func TestISCSITargetTools(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{"iscsi", "target", "list"}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("list exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "target1") || !strings.Contains(stdout, "luns=1") {
+		t.Errorf("stdout = %q, want target1 with its LUN", stdout)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, append([]string{
+		"iscsi", "target", "create", "--name", "target2",
+		"--iqn", "iqn.2025-03.com.ugreen:target-2.mock", "--lun-id", "1",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("create exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "created target target2") {
+		t.Errorf("stdout = %q, want the created message", stdout)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, append([]string{
+		"iscsi", "target", "update", "1", "--enable-head-crc",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("update exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "updated target 1") {
+		t.Errorf("stdout = %q, want the updated message", stdout)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, append([]string{
+		"iscsi", "target", "enable", "1", "--disable",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("enable exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "disabled target 1") {
+		t.Errorf("stdout = %q, want disabled", stdout)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, append([]string{
+		"iscsi", "target", "delete", "2", "--with-luns",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("delete exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "deleted target 2") {
+		t.Errorf("stdout = %q, want the deleted message", stdout)
+	}
+	if got := s.ISCSITargetCount(); got != 1 {
+		t.Errorf("targets = %d, want 1", got)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, append([]string{
+		"iscsi", "target", "connections", "--target", "target1",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("connections exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "no connections") {
+		t.Errorf("stdout = %q, want no connections", stdout)
+	}
+}
+
+func TestISCSIGroupTools(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{"iscsi", "group", "list"}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("list exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "workstations") {
+		t.Errorf("stdout = %q, want workstations", stdout)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, append([]string{
+		"iscsi", "group", "create", "--name", "devs", "--iqn", "iqn.1994-05.com.redhat:dev",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("create exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "created group devs") {
+		t.Errorf("stdout = %q, want the created message", stdout)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, append([]string{
+		"iscsi", "group", "update", "1", "--add-iqn", "iqn.1994-05.com.redhat:extra",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("update exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "updated group 1") {
+		t.Errorf("stdout = %q, want the updated message", stdout)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(s.LastISCSIBody("group/update")), &raw); err != nil {
+		t.Fatalf("update body is not JSON: %v", err)
+	}
+	iqns, ok := raw["iqns"].([]any)
+	if !ok || len(iqns) != 2 {
+		t.Errorf("update iqns = %v, want the seeded IQN plus the added one", raw["iqns"])
+	}
+
+	stdout, stderr, code = runCLI(t, dir, append([]string{"iscsi", "group", "delete", "1"}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("delete exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "deleted group 1") {
+		t.Errorf("stdout = %q, want the deleted message", stdout)
+	}
+}
+
+func TestISCSISettings(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{"iscsi", "setting", "get"}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("get exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "port=3260") {
+		t.Errorf("stdout = %q, want the default port", stdout)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, append([]string{
+		"iscsi", "setting", "set", "--port", "3261",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("set exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "updated iSCSI settings") {
+		t.Errorf("stdout = %q, want the updated message", stdout)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, append([]string{
+		"iscsi", "setting", "port-check", "3261",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("port-check exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "available=true") {
+		t.Errorf("stdout = %q, want available", stdout)
+	}
+}

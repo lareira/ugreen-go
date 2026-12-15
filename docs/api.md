@@ -461,6 +461,60 @@ when no workflow is running. The **completed** workflow types are 11
 after completion and then disappears. Install and uninstall are
 polled through this endpoint (see [Async tasks](#async-tasks)).
 
+## iSCSI
+
+iSCSI management (issue #18), discovered from the SAN Manager's web bundle
+and verified against a real NAS. All endpoints live under **v1** and
+require auth headers. LUN and target-with-LUN deletion are
+password-protected with the current user's password sealed in
+`X-CurPass-Token`.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v1/iscsi/lun?page=1&page_size=N` | LUN list (`{results, total}`) |
+| POST | `/v1/iscsi/lun` | Create a LUN (empty data; async) |
+| PUT | `/v1/iscsi/lun?id=<id>` | Update a LUN (empty data) |
+| DELETE | `/v1/iscsi/lun` | Delete LUNs; body `{lun_ids, exclude}`; password-protected |
+| GET | `/v1/iscsi/lun/exist?name=...` | Name availability |
+| GET | `/v1/iscsi/lun/predict` | Next auto-generated name |
+| GET | `/v1/iscsi/lun/page?id=...&page_size=...` | Page a LUN appears on |
+| GET | `/v1/iscsi/group?page=1&page_size=N` | Initiator-group list |
+| POST | `/v1/iscsi/group` | Create a group (`{name, desc, iqns}`) |
+| PUT | `/v1/iscsi/group?id=<id>` | Update a group |
+| DELETE | `/v1/iscsi/group` | Delete groups (`{group_ids, exclude}`) |
+| GET | `/v1/iscsi/group/exist?name=...` | Name availability |
+| GET | `/v1/iscsi/group/bind?group_id=...` | LUNs bound to a group |
+| POST | `/v1/iscsi/group/check` | IQN bindings (`{iqns: [...]}`) |
+| GET | `/v1/iscsi/group/predict` | Next auto-generated name |
+| GET | `/v1/iscsi/target` | Target list |
+| POST | `/v1/iscsi/target` | Create a target mapping one LUN |
+| PUT | `/v1/iscsi/target?id=<id>` | Update a target |
+| DELETE | `/v1/iscsi/target` | Delete targets (`{target_ids, exclude}`) |
+| POST | `/v1/iscsi/target/deleteWithLun` | Delete a target and its LUNs; password-protected |
+| POST | `/v1/iscsi/target/enable?id=<id>` | Enable a target |
+| POST | `/v1/iscsi/target/disable?id=<id>` | Disable a target |
+| GET | `/v1/iscsi/target/conn?target_name=...` | Initiator connections |
+| GET | `/v1/iscsi/target/predict` | Next name and IQN |
+| GET | `/v1/iscsi/target/exist?target_name=...&target_iqn=...` | Name/IQN availability |
+| GET | `/v1/iscsi/target/page?id=...&page_size=...` | Page a target appears on |
+| POST | `/v1/iscsi/target/checkCustomPassword` | CHAP password validator |
+| GET | `/v1/iscsi/setting` | Global settings |
+| POST | `/v1/iscsi/setting` | Update the whole configuration |
+| GET | `/v1/iscsi/setting/portCheck?port=...` | Port availability |
+| POST | `/v1/iscsi/setting/checkCustomPassword` | CHAP password validator |
+| GET | `/v1/iscsi/popup` | First-run guide state |
+| POST | `/v1/iscsi/popup` | Mark the guide seen |
+
+**LUN** create/edit bodies carry `size` in `size_type` units (`GB` or
+`TB`), not bytes; the list reports bytes. LUNs are created asynchronously
+(status 5 = creating). **Targets** map one LUN via `lun_id` and carry
+`chap_type` (`close`, `default`, `custom`) plus `chap_info` (`type` 0/1/2,
+`userid`, `mutual_userid`); CHAP passwords are sealed with the current
+user's public key. **Settings** are `{iqn_prefix, port, type, userid,
+mutual_userid}` with `type` 0 (disabled), 1 (one-way CHAP), or 2 (mutual
+CHAP). See [the per-domain page](domains/iscsi.md) for the models and
+operations.
+
 ## Logs
 
 Log Center operations (issue #21): query the event and transfer logs,
@@ -656,6 +710,7 @@ and this table — see `tools/capture/README.md`.
 | 1006 | Password decryption failed (captured from UGOS Pro 1.17.0.0095 — a password sealed with the wrong key) |
 | 1007 | Username already exists (captured from UGOS Pro 1.17.0.0095 — user creation and the name validator; `client.CodeUsernameExists`) |
 | 1115 | Incorrect password (captured from UGOS Pro 1.17.0.0095 — password-protected operations like volume deletion) |
+| 1101 | Password verification failed (captured from the real NAS — the X-CurPass-Token on iSCSI LUN deletion is missing or invalid; `client.CodePasswordVerify`) |
 | 1301 | Access not allowed (captured from UGOS Pro 1.17.0.0095 — a download token issued for the wrong parameters) |
 | 1321 | File source and destination cannot be the same (captured from UGOS Pro 1.17.0.0095 — a file move/copy with the same src and dst) |
 | 9999 | Operation failed (captured from UGOS Pro 1.17.0.0095 — an operation already in progress, e.g. a volume already being deleted) |
@@ -681,7 +736,7 @@ generic `*client.Error`):
 | `*client.NotFoundError` | 404 (HTTP status) |
 | `*client.ValidationError` | 1005 |
 | `*client.TaskFailedError` | 5000 (provisional) |
-| `*client.Error` | 1006 (password decryption failed), 1115 (incorrect password), 9999 (operation failed), any other code |
+| `*client.Error` | 1006 (password decryption failed), 1101 (password verification failed), 1115 (incorrect password), 9999 (operation failed), any other code |
 
 Every error carries the envelope's `code`, `msg`, and optional `debug`
 field. `client.Retryable(err)` reports whether an error is worth retrying:
@@ -772,7 +827,7 @@ before submission. The users domain replicates two captured validators: `POST
 | Groups | `groups` | S2 | `/v1/group/list`, `/v1/group/info/{gid}`, `/v1/group/create`, `/v1/group/edit`, `/v1/group/delete` |
 | Shared folders | `shares` | S3 | `/v1/filemgr/getShareList`, `/v1/filemgr/getShareFolderInfo`, `/v2/filemgr/createShareFolder`, `/v1/filemgr/updateShareFolderInfo`, `/v2/filemgr/delSharedFolder`, `/v2/filemgr/pathAcl`, `/v1/filemgr/modifyPathAlc` |
 | Files | `files` | S4 | `/v2/filemgr/getDirFileListV2`, `/v2/filemgr/createFolder`, `/v2/filemgr/cpOrMvPath`, `/v2/filemgr/delPaths`, `/v2/filemgr/rename`, `/v1/filemgr/fileUploadV2`, `/v2/filemgr/addPathsTask`, `/v2/filemgr/getDownloadToken`, `/v2/filemgr/downloadFile`, `/v1/filemgr/pathExist`, `/v1/filemgr/getVolumes`, `/v1/filemgr/getPathFreeSize`, `/v1/filemgr/determinePath`, `/v1/desktop/task/list`, `/v1/desktop/task/count` |
-| iSCSI | `iscsi` | S5 | _pending_ |
+| iSCSI | `iscsi` | S5 | `/v1/iscsi/lun`, `/v1/iscsi/lun/exist`, `/v1/iscsi/lun/predict`, `/v1/iscsi/lun/page`, `/v1/iscsi/group`, `/v1/iscsi/group/exist`, `/v1/iscsi/group/bind`, `/v1/iscsi/group/check`, `/v1/iscsi/group/predict`, `/v1/iscsi/target`, `/v1/iscsi/target/conn`, `/v1/iscsi/target/predict`, `/v1/iscsi/target/exist`, `/v1/iscsi/target/page`, `/v1/iscsi/target/enable`, `/v1/iscsi/target/disable`, `/v1/iscsi/target/deleteWithLun`, `/v1/iscsi/target/checkCustomPassword`, `/v1/iscsi/setting`, `/v1/iscsi/setting/portCheck`, `/v1/iscsi/setting/checkCustomPassword`, `/v1/iscsi/popup` |
 | Volumes / storage | `volumes` | S6 | `/v1/storage/volume/list`, `/v1/storage/volume/name`, `/v1/storage/volume/createWithPool`, `/v1/storage/volume/delete`, `/v1/storage/volume/spaceUsage` |
 | Apps | `apps` | S7 | `/v1/app/list`, `/v1/app/info`, `/v1/app/preCheckInstall`, `/v1/app/install`, `/v1/app/uninstall`, `/v1/app/ctl`, `/v1/app/service/status`, `/v1/app/states` |
 | Network | `network` | S7 | _pending_ |

@@ -33,6 +33,7 @@ const (
 	CodeUsernameExists     = 1007
 	CodePasswordDecrypt    = 1006
 	CodeBadPassword        = 1115
+	CodePasswordVerify     = 1101
 	CodeAccessNotAllowed   = 1301
 	CodeSamePath           = 1321
 	CodeOperationFailed    = 9999
@@ -157,6 +158,8 @@ func CodeName(code int) string {
 		return "password decryption failed"
 	case CodeBadPassword:
 		return "incorrect password"
+	case CodePasswordVerify:
+		return "password verification failed"
 	case CodeAccessNotAllowed:
 		return "access not allowed"
 	case CodeSamePath:
