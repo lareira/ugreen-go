@@ -40,6 +40,7 @@ func TestISCSITools(t *testing.T) {
 	}
 	updated := callToolJSONArgs(t, cs, "ugreen_iscsi_lun_update", map[string]any{
 		"id": 1, "description": "changed", "enable_fua": true,
+		"group_access": []any{map[string]any{"group_id": 1, "group_name": "workstations", "access_mode": "rw"}},
 	})
 	if updated["updated"] != true {
 		t.Errorf("lun_update = %v, want updated:true", updated)

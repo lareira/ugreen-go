@@ -282,8 +282,8 @@ type deleteTargetBody struct {
 	Exclude   bool  `json:"exclude"`
 }
 
-// DeleteTarget deletes a target (DELETE /v1/iscsi/target). The target
-// must be unmapped from its LUNs first, or use DeleteTargetWithLUNs.
+// DeleteTarget deletes a target (DELETE /v1/iscsi/target). Use
+// DeleteTargetWithLUNs to remove the mapped LUNs together with the target.
 func DeleteTarget(ctx context.Context, c *client.Client, id int) error {
 	if err := idError("id", id); err != nil {
 		return err

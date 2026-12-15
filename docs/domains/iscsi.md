@@ -120,12 +120,15 @@ All endpoints require auth headers.
   `SizeType` units; overlay the fields you mean to change and call
   `iscsi.UpdateLUN(ctx, c, id, req)`. The backing volume and LUN type are
   fixed after creation; the size may grow. `GroupAccess` is the whole
-  list.
+  list; the CLI edits it with `--group-access id[:mode[:name]]` or
+  `--clear-group-access`, and the MCP tool takes a `group_access` array
+  (an empty array clears it).
 - **Delete** — `iscsi.DeleteLUN(ctx, c, id, password)`. Password-protected:
   the password is sealed with a fresh key from `POST /v1/verify/check`
   and sent in `X-CurPass-Token`. A failed verification answers **1101**
-  "Password verification failed!" (`client.CodePasswordVerify`). A LUN
-  mapped to a target must be unmapped first, or delete the target with
+  "Password verification failed!" (`client.CodePasswordVerify`). The CLI
+  uses the configured NAS password unless `--current-password` overrides
+  it. To remove a LUN and its target together, use
   `DeleteTargetWithLUNs`.
 
 ### Groups
@@ -136,8 +139,7 @@ All endpoints require auth headers.
 - **Update (read-modify-write)** — `iscsi.UpdateGroupRequestFromGroup`,
   then `iscsi.UpdateGroup(ctx, c, id, req)`. The IQN list is the whole
   list.
-- **Delete** — `iscsi.DeleteGroup(ctx, c, id)`. Not password-protected;
-  deleting a group bound to a LUN answers 9999 and the group stays.
+- **Delete** — `iscsi.DeleteGroup(ctx, c, id)`. Not password-protected.
 - **Helpers** — `GroupExists`, `PredictGroupName`, `GroupBindings` (the
   LUNs a group can access), and `CheckInitiatorIQNs` (whether IQNs are
   already bound).
@@ -180,6 +182,8 @@ All endpoints require auth headers.
 ugreen iscsi lun list
 ugreen iscsi lun create --name data --size 10 --volume volume1 --type thin
 ugreen iscsi lun update 1 --description 'hot data' --enable-fua
+ugreen iscsi lun update 1 --group-access 1:rw
+ugreen iscsi lun update 1 --clear-group-access
 ugreen iscsi lun delete 1
 
 ugreen iscsi target list

@@ -17,7 +17,8 @@ import (
 // "Parameter error!", a password sealed with the wrong key answers 1006
 // "Password decryption failed!", a taken username answers 1007
 // "Username already exists", password-protected operations (e.g.
-// volume deletion) answer 1115 when the submitted password is wrong, an
+// volume deletion) answer 1115 when the submitted password is wrong, iSCSI
+// X-CurPass-Token verification failures answer 1101, an
 // operation already in progress (e.g. a volume already being deleted)
 // answers 9999 "Operation failed", a download token issued for the wrong
 // parameters answers 1301 "Access not allowed", and a file move/copy with

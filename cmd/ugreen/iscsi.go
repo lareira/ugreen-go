@@ -7,6 +7,7 @@ package main
 // flags passed.
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -182,12 +183,14 @@ func newISCSILUNCreateCmd(a *app) *cobra.Command {
 }
 
 type iscsiLUNUpdateFlags struct {
-	name        string
-	description string
-	size        float64
-	sizeType    string
-	enableFUA   bool
-	accessType  string
+	name             string
+	description      string
+	size             float64
+	sizeType         string
+	enableFUA        bool
+	accessType       string
+	groupAccess      []string
+	clearGroupAccess bool
 }
 
 func (f *iscsiLUNUpdateFlags) add(cmd *cobra.Command) {
@@ -197,6 +200,8 @@ func (f *iscsiLUNUpdateFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.sizeType, "size-type", "", "size unit: GB or TB")
 	cmd.Flags().BoolVar(&f.enableFUA, "enable-fua", false, "enable FUA")
 	cmd.Flags().StringVar(&f.accessType, "access-type", "", "access type (default or custom)")
+	cmd.Flags().StringArrayVar(&f.groupAccess, "group-access", nil, "group access rule id[:mode[:name]] (repeatable)")
+	cmd.Flags().BoolVar(&f.clearGroupAccess, "clear-group-access", false, "clear all group access rules")
 }
 
 func (f *iscsiLUNUpdateFlags) overlay(cmd *cobra.Command, req *iscsi.UpdateLUNRequest) {
@@ -213,6 +218,40 @@ func overlayFloat64(cmd *cobra.Command, flag string, dst *float64, value float64
 	if cmd.Flags().Changed(flag) {
 		*dst = value
 	}
+}
+
+// parseGroupAccess parses --group-access values of the form
+// id[:mode[:name]]. The default mode is rw; the group name is resolved
+// from the group list when omitted.
+func parseGroupAccess(values []string, groups []iscsi.Group) ([]iscsi.GroupAccess, error) {
+	out := make([]iscsi.GroupAccess, 0, len(values))
+	for _, raw := range values {
+		parts := strings.SplitN(raw, ":", 3)
+		id, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+		if err != nil || id <= 0 {
+			return nil, fmt.Errorf("invalid group access %q (want id[:mode[:name]])", raw)
+		}
+		mode := "rw"
+		if len(parts) > 1 && strings.TrimSpace(parts[1]) != "" {
+			mode = strings.TrimSpace(parts[1])
+		}
+		name := ""
+		if len(parts) > 2 {
+			name = strings.TrimSpace(parts[2])
+		}
+		if name == "" {
+			for _, g := range groups {
+				if g.ID == id {
+					name = g.Name
+					break
+				}
+			}
+		}
+		out = append(out, iscsi.GroupAccess{
+			GroupID: id, GroupName: name, AccessMode: mode,
+		})
+	}
+	return out, nil
 }
 
 // findLUN returns the LUN with the given id, or nil.
@@ -257,6 +296,22 @@ func newISCSILUNUpdateCmd(a *app) *cobra.Command {
 			}
 			req := iscsi.UpdateLUNRequestFromLUN(*current)
 			f.overlay(cmd, &req)
+			if cmd.Flags().Changed("clear-group-access") && cmd.Flags().Changed("group-access") {
+				return errors.New("use only one of --group-access and --clear-group-access")
+			}
+			if cmd.Flags().Changed("clear-group-access") {
+				req.GroupAccess = []iscsi.GroupAccess{}
+			}
+			if cmd.Flags().Changed("group-access") {
+				groups, err := iscsi.ListGroups(cmd.Context(), c, 200)
+				if err != nil {
+					return err
+				}
+				req.GroupAccess, err = parseGroupAccess(f.groupAccess, groups)
+				if err != nil {
+					return err
+				}
+			}
 			if err := req.Validate(id); err != nil {
 				return err
 			}
@@ -285,12 +340,13 @@ type iscsiLUNDeleteResult struct {
 func (r iscsiLUNDeleteResult) String() string { return fmt.Sprintf("deleted LUN %d", r.ID) }
 
 func newISCSILUNDeleteCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	var currentPassword string
+	cmd := &cobra.Command{
 		Use:   "delete <id>",
 		Short: "Delete a LUN (password-protected)",
 		Long: `Deletes a LUN (DELETE /v1/iscsi/lun). The operation is
 password-protected: the configured NAS password is sealed with a fresh key
-and sent in X-CurPass-Token.`,
+and sent in X-CurPass-Token. Use --current-password to override it.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := parseResourceID(args[0])
@@ -306,12 +362,18 @@ and sent in X-CurPass-Token.`,
 			if err != nil {
 				return err
 			}
-			if err := iscsi.DeleteLUN(cmd.Context(), c, id, creds.Password); err != nil {
+			password := creds.Password
+			if cmd.Flags().Changed("current-password") {
+				password = currentPassword
+			}
+			if err := iscsi.DeleteLUN(cmd.Context(), c, id, password); err != nil {
 				return err
 			}
 			return a.printResult(iscsiLUNDeleteResult{Deleted: true, ID: id})
 		},
 	}
+	cmd.Flags().StringVar(&currentPassword, "current-password", "", "current user's password (defaults to the configured NAS password)")
+	return cmd
 }
 
 // --- Targets ---
@@ -613,6 +675,7 @@ func (r iscsiTargetDeleteResult) String() string { return fmt.Sprintf("deleted t
 
 func newISCSITargetDeleteCmd(a *app) *cobra.Command {
 	var withLUNs bool
+	var currentPassword string
 	cmd := &cobra.Command{
 		Use:   "delete <id>",
 		Short: "Delete a target",
@@ -641,7 +704,11 @@ operation is password-protected and uses the configured NAS password.`,
 				return err
 			}
 			if withLUNs {
-				err = iscsi.DeleteTargetWithLUNs(cmd.Context(), c, id, creds.Password)
+				password := creds.Password
+				if cmd.Flags().Changed("current-password") {
+					password = currentPassword
+				}
+				err = iscsi.DeleteTargetWithLUNs(cmd.Context(), c, id, password)
 			} else {
 				err = iscsi.DeleteTarget(cmd.Context(), c, id)
 			}
@@ -652,6 +719,7 @@ operation is password-protected and uses the configured NAS password.`,
 		},
 	}
 	cmd.Flags().BoolVar(&withLUNs, "with-luns", false, "delete the mapped LUNs too")
+	cmd.Flags().StringVar(&currentPassword, "current-password", "", "current user's password (defaults to the configured NAS password)")
 	return cmd
 }
 

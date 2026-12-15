@@ -128,13 +128,14 @@ func (u *ugreenServer) iscsiLUNCreate(ctx context.Context, _ *mcp.CallToolReques
 
 // iscsiLUNUpdateArgs are the arguments of ugreen_iscsi_lun_update.
 type iscsiLUNUpdateArgs struct {
-	ID          int      `json:"id" jsonschema:"LUN id"`
-	Name        *string  `json:"name,omitempty" jsonschema:"LUN name"`
-	Description *string  `json:"description,omitempty" jsonschema:"Description"`
-	Size        *float64 `json:"size,omitempty" jsonschema:"Size in size_type units"`
-	SizeType    *string  `json:"size_type,omitempty" jsonschema:"Size unit: GB or TB"`
-	EnableFUA   *bool    `json:"enable_fua,omitempty" jsonschema:"Enable FUA"`
-	AccessType  *string  `json:"access_type,omitempty" jsonschema:"Access type"`
+	ID          int                  `json:"id" jsonschema:"LUN id"`
+	Name        *string              `json:"name,omitempty" jsonschema:"LUN name"`
+	Description *string              `json:"description,omitempty" jsonschema:"Description"`
+	Size        *float64             `json:"size,omitempty" jsonschema:"Size in size_type units"`
+	SizeType    *string              `json:"size_type,omitempty" jsonschema:"Size unit: GB or TB"`
+	EnableFUA   *bool                `json:"enable_fua,omitempty" jsonschema:"Enable FUA"`
+	AccessType  *string              `json:"access_type,omitempty" jsonschema:"Access type"`
+	GroupAccess *[]iscsi.GroupAccess `json:"group_access,omitempty" jsonschema:"Group access rules (replaces the list; empty clears)"`
 }
 
 func (u *ugreenServer) iscsiLUNUpdate(ctx context.Context, _ *mcp.CallToolRequest, args iscsiLUNUpdateArgs) (*mcp.CallToolResult, any, error) {
@@ -164,6 +165,9 @@ func (u *ugreenServer) iscsiLUNUpdate(ctx context.Context, _ *mcp.CallToolReques
 	}
 	if args.AccessType != nil {
 		req.AccessType = *args.AccessType
+	}
+	if args.GroupAccess != nil {
+		req.GroupAccess = *args.GroupAccess
 	}
 	if err := iscsi.UpdateLUN(ctx, u.c, args.ID, req); err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))

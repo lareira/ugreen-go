@@ -129,6 +129,78 @@ func TestISCSILUNUpdate(t *testing.T) {
 	}
 }
 
+func TestISCSILUNUpdateGroupAccess(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"iscsi", "lun", "update", "1", "--group-access", "1:rw",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "updated LUN 1") {
+		t.Errorf("stdout = %q, want the updated message", stdout)
+	}
+	var raw struct {
+		GroupAccess []struct {
+			GroupID    int    `json:"group_id"`
+			GroupName  string `json:"group_name"`
+			AccessMode string `json:"access_mode"`
+		} `json:"group_access"`
+	}
+	if err := json.Unmarshal([]byte(s.LastISCSIBody("lun/update")), &raw); err != nil {
+		t.Fatalf("update body is not JSON: %v", err)
+	}
+	if len(raw.GroupAccess) != 1 || raw.GroupAccess[0].GroupID != 1 || raw.GroupAccess[0].GroupName != "workstations" || raw.GroupAccess[0].AccessMode != "rw" {
+		t.Errorf("group_access = %+v, want group 1 rw", raw.GroupAccess)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, append([]string{
+		"iscsi", "lun", "update", "1", "--clear-group-access",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("clear exit code = %d, stderr = %q", code, stderr)
+	}
+	if err := json.Unmarshal([]byte(s.LastISCSIBody("lun/update")), &raw); err != nil {
+		t.Fatalf("clear body is not JSON: %v", err)
+	}
+	if raw.GroupAccess == nil || len(raw.GroupAccess) != 0 {
+		t.Errorf("group_access = %v, want an empty list", raw.GroupAccess)
+	}
+}
+
+func TestISCSITargetCreateMutualCHAPBody(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"iscsi", "target", "create", "--name", "chap-target",
+		"--iqn", "iqn.2025-03.com.ugreen:chap-target", "--lun-id", "1",
+		"--chap-type", "custom", "--chap-user", "user", "--chap-password", "supersecret123",
+		"--mutual", "--mutual-user", "muser", "--mutual-password", "supersecret456",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr)
+	}
+	var raw struct {
+		CHAPType string `json:"chap_type"`
+		CHAPInfo struct {
+			Type     int    `json:"type"`
+			Password string `json:"password"`
+		} `json:"chap_info"`
+	}
+	if err := json.Unmarshal([]byte(s.LastISCSIBody("target/create")), &raw); err != nil {
+		t.Fatalf("create body is not JSON: %v", err)
+	}
+	if raw.CHAPType != "custom" || raw.CHAPInfo.Type != 2 {
+		t.Errorf("chap = %+v, want custom type 2", raw)
+	}
+	if raw.CHAPInfo.Password == "" || raw.CHAPInfo.Password == "supersecret123" {
+		t.Errorf("password = %q, want a sealed value", raw.CHAPInfo.Password)
+	}
+}
+
 func TestISCSITargetTools(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)

@@ -103,29 +103,35 @@ func cleanupISCSI(t *testing.T, c *client.Client, prefix, password string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	if targets, err := iscsi.ListTargets(ctx, c, 200); err == nil {
+	if targets, err := iscsi.ListTargets(ctx, c, 200); err != nil {
+		t.Errorf("cleanup list targets %s: %v", prefix, err)
+	} else {
 		for _, target := range targets {
 			if strings.HasPrefix(target.Name, prefix) {
 				if err := iscsi.DeleteTargetWithLUNs(ctx, c, target.ID, password); err != nil {
-					t.Logf("cleanup delete target %d: %v", target.ID, err)
+					t.Errorf("cleanup delete target %d: %v", target.ID, err)
 				}
 			}
 		}
 	}
-	if luns, err := iscsi.ListLUNs(ctx, c, 200); err == nil {
+	if luns, err := iscsi.ListLUNs(ctx, c, 200); err != nil {
+		t.Errorf("cleanup list LUNs %s: %v", prefix, err)
+	} else {
 		for _, lun := range luns {
 			if strings.HasPrefix(lun.Name, prefix) {
 				if err := iscsi.DeleteLUN(ctx, c, lun.ID, password); err != nil {
-					t.Logf("cleanup delete LUN %d: %v", lun.ID, err)
+					t.Errorf("cleanup delete LUN %d: %v", lun.ID, err)
 				}
 			}
 		}
 	}
-	if groups, err := iscsi.ListGroups(ctx, c, 200); err == nil {
+	if groups, err := iscsi.ListGroups(ctx, c, 200); err != nil {
+		t.Errorf("cleanup list groups %s: %v", prefix, err)
+	} else {
 		for _, group := range groups {
 			if strings.HasPrefix(group.Name, prefix) {
 				if err := iscsi.DeleteGroup(ctx, c, group.ID); err != nil {
-					t.Logf("cleanup delete group %d: %v", group.ID, err)
+					t.Errorf("cleanup delete group %d: %v", group.ID, err)
 				}
 			}
 		}

@@ -202,6 +202,21 @@ func stripCHAPSecrets(info map[string]any) map[string]any {
 	return out
 }
 
+// numericID converts a JSON-decoded number to an int. JSON numbers decode
+// as float64, while internally built maps use int.
+func numericID(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	default:
+		return 0
+	}
+}
+
 // handleISCSILUN serves GET/POST/PUT/DELETE /v1/iscsi/lun.
 func (s *Server) handleISCSILUN(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -325,6 +340,13 @@ func (s *Server) handleISCSILUNUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.GroupAccess != nil {
 		l["group_access"] = req.GroupAccess
+	}
+	for _, t := range s.iscsiTargets {
+		for _, tl := range t["luns"].([]map[string]any) {
+			if numericID(tl["lun_id"]) == id {
+				tl["lun_name"] = req.Name
+			}
+		}
 	}
 	s.mu.Unlock()
 	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())
@@ -593,7 +615,7 @@ func (s *Server) handleISCSIGroupBind(w http.ResponseWriter, r *http.Request) {
 	for _, l := range s.iscsiLUNs {
 		groups, _ := l["group_access"].([]map[string]any)
 		for _, g := range groups {
-			if gid, _ := g["group_id"].(int); gid == id {
+			if numericID(g["group_id"]) == id {
 				bound = append(bound, l)
 				break
 			}
@@ -774,6 +796,14 @@ func (s *Server) handleISCSITargetUpdate(w http.ResponseWriter, r *http.Request)
 	if req.CRCInfo != nil {
 		t["enable_head_crc"] = req.CRCInfo["enable_head_crc"]
 		t["enable_data_crc"] = req.CRCInfo["enable_data_crc"]
+	}
+	for _, l := range s.iscsiLUNs {
+		for _, tl := range l["targets"].([]map[string]any) {
+			if numericID(tl["target_id"]) == id {
+				tl["target_name"] = req.Name
+				tl["target_iqn"] = req.IQN
+			}
+		}
 	}
 	s.mu.Unlock()
 	writeEnvelope(w, 200, "success", map[string]any{}, s.elapsed())

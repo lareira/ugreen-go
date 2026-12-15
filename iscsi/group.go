@@ -124,8 +124,7 @@ type deleteGroupBody struct {
 }
 
 // DeleteGroup deletes an initiator group (DELETE /v1/iscsi/group). Unlike
-// LUN deletion it is not password-protected. Deleting a group that is
-// mapped to a LUN answers 9999 (client.CodeOperationFailed).
+// LUN deletion it is not password-protected.
 func DeleteGroup(ctx context.Context, c *client.Client, id int) error {
 	if err := idError("id", id); err != nil {
 		return err

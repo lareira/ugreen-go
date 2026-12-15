@@ -171,6 +171,68 @@ func TestUpdateLUN(t *testing.T) {
 	}
 }
 
+func TestUpdateLUNGroupAccessAndRename(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	ctx := context.Background()
+
+	current, err := iscsi.ListLUNs(ctx, c, 20)
+	if err != nil {
+		t.Fatalf("ListLUNs: %v", err)
+	}
+	req := iscsi.UpdateLUNRequestFromLUN(current[0])
+	req.Name = "renamed-lun"
+	req.GroupAccess = []iscsi.GroupAccess{{GroupID: 1, GroupName: "workstations", AccessMode: "rw"}}
+	if err := iscsi.UpdateLUN(ctx, c, current[0].ID, req); err != nil {
+		t.Fatalf("UpdateLUN: %v", err)
+	}
+
+	list, err := iscsi.ListLUNs(ctx, c, 20)
+	if err != nil {
+		t.Fatalf("ListLUNs after update: %v", err)
+	}
+	if list[0].Name != "renamed-lun" || len(list[0].GroupAccess) != 1 || list[0].GroupAccess[0].GroupID != 1 {
+		t.Errorf("LUN = %+v, want renamed with group 1 access", list[0])
+	}
+	if got := list[0].Targets[0].TargetName; got != "target1" {
+		t.Errorf("target name = %q, want target1", got)
+	}
+
+	bindings, err := iscsi.GroupBindings(ctx, c, 1)
+	if err != nil {
+		t.Fatalf("GroupBindings: %v", err)
+	}
+	if len(bindings) != 1 || bindings[0].ID != current[0].ID {
+		t.Errorf("bindings = %+v, want the updated LUN", bindings)
+	}
+
+	// Rename the target and check both sides of the mapping.
+	targets, err := iscsi.ListTargets(ctx, c, 20)
+	if err != nil {
+		t.Fatalf("ListTargets: %v", err)
+	}
+	treq := iscsi.UpdateTargetRequestFromTarget(targets[0])
+	treq.Name = "renamed-target"
+	treq.IQN = "iqn.2025-03.com.ugreen:renamed"
+	if err := iscsi.UpdateTarget(ctx, c, targets[0].ID, treq); err != nil {
+		t.Fatalf("UpdateTarget: %v", err)
+	}
+	list, err = iscsi.ListLUNs(ctx, c, 20)
+	if err != nil {
+		t.Fatalf("ListLUNs after target update: %v", err)
+	}
+	if got := list[0].Targets[0].TargetName; got != "renamed-target" {
+		t.Errorf("target name = %q, want renamed-target", got)
+	}
+	targets, err = iscsi.ListTargets(ctx, c, 20)
+	if err != nil {
+		t.Fatalf("ListTargets after update: %v", err)
+	}
+	if got := targets[0].LUNs[0].LUNName; got != "renamed-lun" {
+		t.Errorf("LUN name = %q, want renamed-lun", got)
+	}
+}
+
 func TestDeleteLUN(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
