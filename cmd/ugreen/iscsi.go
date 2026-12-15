@@ -67,7 +67,7 @@ func (r iscsiLUNListResult) String() string {
 	}
 	var b strings.Builder
 	for _, l := range r.LUNs {
-		fmt.Fprintf(&b, "%d\t%s\t%s\t%d %s\t%s\t%s\n", l.ID, l.Name, l.VolumeName, l.Size, l.SizeType, l.Type, iscsiLUNStatus(l.Status))
+		fmt.Fprintf(&b, "%d\t%s\t%s\t%s\t%s\t%s\n", l.ID, l.Name, l.VolumeName, formatBytes(l.Size), l.Type, iscsiLUNStatus(l.Status))
 	}
 	return strings.TrimSuffix(b.String(), "\n")
 }
@@ -296,10 +296,17 @@ func newISCSILUNUpdateCmd(a *app) *cobra.Command {
 			}
 			req := iscsi.UpdateLUNRequestFromLUN(*current)
 			f.overlay(cmd, &req)
-			if cmd.Flags().Changed("clear-group-access") && cmd.Flags().Changed("group-access") {
+			if cmd.Flags().Changed("size-type") && !cmd.Flags().Changed("size") {
+				oldType := current.SizeType
+				if oldType == "" {
+					oldType = iscsi.SizeGB
+				}
+				req.Size = iscsi.ConvertSize(req.Size, oldType, req.SizeType)
+			}
+			if f.clearGroupAccess && cmd.Flags().Changed("group-access") {
 				return errors.New("use only one of --group-access and --clear-group-access")
 			}
-			if cmd.Flags().Changed("clear-group-access") {
+			if f.clearGroupAccess {
 				req.GroupAccess = []iscsi.GroupAccess{}
 			}
 			if cmd.Flags().Changed("group-access") {
@@ -646,6 +653,14 @@ func newISCSITargetUpdateCmd(a *app) *cobra.Command {
 			}
 			req := iscsi.UpdateTargetRequestFromTarget(*current)
 			f.overlay(cmd, &req)
+			if req.CHAPType == iscsi.CHAPCustom && current.CHAPType != iscsi.CHAPCustom {
+				if req.CHAP.Password == "" {
+					return errors.New("--chap-password is required when enabling custom CHAP")
+				}
+				if req.CHAP.Type == iscsi.CHAPTypeMutual && req.CHAP.MutualPassword == "" {
+					return errors.New("--mutual-password is required for mutual CHAP")
+				}
+			}
 			if err := req.Validate(id); err != nil {
 				return err
 			}

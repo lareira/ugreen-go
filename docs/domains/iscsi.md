@@ -119,7 +119,9 @@ All endpoints require auth headers.
   returns the editable fields, including `Size` converted back to
   `SizeType` units; overlay the fields you mean to change and call
   `iscsi.UpdateLUN(ctx, c, id, req)`. The backing volume and LUN type are
-  fixed after creation; the size may grow. `GroupAccess` is the whole
+  fixed after creation; the size may grow. Changing only the unit
+  (`--size-type` / `size_type`) rescales the value to keep the byte count
+  unchanged. `GroupAccess` is the whole
   list; the CLI edits it with `--group-access id[:mode[:name]]` or
   `--clear-group-access`, and the MCP tool takes a `group_access` array
   (an empty array clears it).
@@ -153,7 +155,8 @@ All endpoints require auth headers.
   (one-way) or 2 (mutual), and `CHAP.UserID` and `CHAP.Password` are
   required; type 2 adds the mutual user and password. Passwords are
   plaintext on the Go type and are sealed with a fresh key before sending.
-  The CLI's `--chap-info-type 2` / `--mutual` and the MCP `chap_info_type` / `mutual` fields select type 2.
+  The CLI's `--chap-info-type 2` / `--mutual` and the MCP `chap_info_type` / `mutual` fields select type 2. Turning custom CHAP on for a target that
+  had it off requires a new password (and a mutual password for type 2).
 - **Update (read-modify-write)** — `iscsi.UpdateTargetRequestFromTarget`,
   overlay the fields, then `iscsi.UpdateTarget(ctx, c, id, req)`. An empty
   custom CHAP password keeps the stored one.

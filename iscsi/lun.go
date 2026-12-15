@@ -117,6 +117,22 @@ type UpdateLUNRequest struct {
 	GroupAccess []GroupAccess
 }
 
+// ConvertSize converts a size value between the GB and TB units, keeping
+// the byte count unchanged. Unknown units are treated as GB.
+func ConvertSize(value float64, from, to string) float64 {
+	if from == to {
+		return value
+	}
+	gb := value
+	if from == SizeTB {
+		gb = value * 1024
+	}
+	if to == SizeTB {
+		return gb / 1024
+	}
+	return gb
+}
+
 // UpdateLUNRequestFromLUN builds an UpdateLUNRequest from the current LUN,
 // converting its byte Size back to the requested unit. The value is kept
 // as a float so an update that does not change the size cannot round it.

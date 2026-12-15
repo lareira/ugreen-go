@@ -171,6 +171,23 @@ func TestUpdateLUN(t *testing.T) {
 	}
 }
 
+func TestConvertSize(t *testing.T) {
+	cases := []struct {
+		value    float64
+		from, to string
+		want     float64
+	}{
+		{10, iscsi.SizeGB, iscsi.SizeTB, 10.0 / 1024},
+		{1, iscsi.SizeTB, iscsi.SizeGB, 1024},
+		{10, iscsi.SizeGB, iscsi.SizeGB, 10},
+	}
+	for _, tc := range cases {
+		if got := iscsi.ConvertSize(tc.value, tc.from, tc.to); got != tc.want {
+			t.Errorf("ConvertSize(%v, %s, %s) = %v, want %v", tc.value, tc.from, tc.to, got, tc.want)
+		}
+	}
+}
+
 func TestUpdateLUNGroupAccessAndRename(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)

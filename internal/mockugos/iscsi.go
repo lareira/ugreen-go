@@ -330,6 +330,13 @@ func (s *Server) handleISCSILUNUpdate(w http.ResponseWriter, r *http.Request) {
 		s.Error(w, client.CodeNotFound, "LUN not found")
 		return
 	}
+	for otherID, other := range s.iscsiLUNs {
+		if otherID != id && other["name"] == req.Name {
+			s.mu.Unlock()
+			s.Error(w, client.CodeOperationFailed, "LUN name already exists")
+			return
+		}
+	}
 	l["name"] = req.Name
 	l["desc"] = req.Desc
 	l["size"] = iscsiSizeBytes(req.Size, req.SizeType)
@@ -553,6 +560,13 @@ func (s *Server) handleISCSIGroupUpdate(w http.ResponseWriter, r *http.Request) 
 		s.mu.Unlock()
 		s.Error(w, client.CodeNotFound, "Group not found")
 		return
+	}
+	for otherID, other := range s.iscsiGroups {
+		if otherID != id && other["name"] == req.Name {
+			s.mu.Unlock()
+			s.Error(w, client.CodeOperationFailed, "Group name already exists")
+			return
+		}
 	}
 	g["name"] = req.Name
 	g["desc"] = req.Desc
@@ -786,6 +800,13 @@ func (s *Server) handleISCSITargetUpdate(w http.ResponseWriter, r *http.Request)
 		s.Error(w, client.CodeNotFound, "Target not found")
 		return
 	}
+	for otherID, other := range s.iscsiTargets {
+		if otherID != id && (other["name"] == req.Name || other["iqn"] == req.IQN) {
+			s.mu.Unlock()
+			s.Error(w, client.CodeOperationFailed, "Target already exists")
+			return
+		}
+	}
 	t["name"] = req.Name
 	t["iqn"] = req.IQN
 	t["chap_type"] = req.CHAPType
@@ -881,6 +902,9 @@ func (s *Server) handleISCSITargetDeleteWithLUN(w http.ResponseWriter, r *http.R
 			for _, l := range luns {
 				if lunID, _ := l["lun_id"].(int); lunID != 0 {
 					delete(s.iscsiLUNs, lunID)
+					for _, other := range s.iscsiTargets {
+						other["luns"] = removeTargetLUN(other["luns"], lunID)
+					}
 				}
 			}
 		}

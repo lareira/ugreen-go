@@ -158,6 +158,13 @@ func (u *ugreenServer) iscsiLUNUpdate(ctx context.Context, _ *mcp.CallToolReques
 		req.Size = *args.Size
 	}
 	if args.SizeType != nil {
+		if args.Size == nil {
+			oldType := current.SizeType
+			if oldType == "" {
+				oldType = iscsi.SizeGB
+			}
+			req.Size = iscsi.ConvertSize(req.Size, oldType, *args.SizeType)
+		}
 		req.SizeType = *args.SizeType
 	}
 	if args.EnableFUA != nil {
@@ -308,6 +315,14 @@ func (u *ugreenServer) iscsiTargetUpdate(ctx context.Context, _ *mcp.CallToolReq
 	}
 	if args.EnableDataCRC != nil {
 		req.EnableDataCRC = *args.EnableDataCRC
+	}
+	if req.CHAPType == iscsi.CHAPCustom && current.CHAPType != iscsi.CHAPCustom {
+		if req.CHAP.Password == "" {
+			return nil, nil, errors.New("chap_password is required when enabling custom CHAP")
+		}
+		if req.CHAP.Type == iscsi.CHAPTypeMutual && req.CHAP.MutualPassword == "" {
+			return nil, nil, errors.New("mutual_password is required for mutual CHAP")
+		}
 	}
 	if err := iscsi.UpdateTarget(ctx, u.c, args.ID, req); err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))

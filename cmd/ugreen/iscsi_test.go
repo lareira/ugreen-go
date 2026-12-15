@@ -7,6 +7,7 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 
@@ -198,6 +199,72 @@ func TestISCSITargetCreateMutualCHAPBody(t *testing.T) {
 	}
 	if raw.CHAPInfo.Password == "" || raw.CHAPInfo.Password == "supersecret123" {
 		t.Errorf("password = %q, want a sealed value", raw.CHAPInfo.Password)
+	}
+}
+
+func TestISCSILUNUpdateSizeTypeKeepsBytes(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"iscsi", "lun", "update", "1", "--size-type", "TB",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr)
+	}
+	var raw struct {
+		Size     float64 `json:"size"`
+		SizeType string  `json:"size_type"`
+	}
+	if err := json.Unmarshal([]byte(s.LastISCSIBody("lun/update")), &raw); err != nil {
+		t.Fatalf("update body is not JSON: %v", err)
+	}
+	if raw.SizeType != "TB" || math.Abs(raw.Size-10.0/1024) > 1e-9 {
+		t.Errorf("size = %v %s, want 10 GB expressed as TB", raw.Size, raw.SizeType)
+	}
+}
+
+func TestISCSILUNUpdateClearGroupAccessFalse(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	if _, stderr, code := runCLI(t, dir, append([]string{
+		"iscsi", "lun", "update", "1", "--group-access", "1:rw",
+	}, iscsiArgs(s)...)...); code != 0 {
+		t.Fatalf("set group access exit code = %d, stderr = %q", code, stderr)
+	}
+
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"iscsi", "lun", "update", "1", "--clear-group-access=false",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr)
+	}
+	var raw struct {
+		GroupAccess []struct {
+			GroupID int `json:"group_id"`
+		} `json:"group_access"`
+	}
+	if err := json.Unmarshal([]byte(s.LastISCSIBody("lun/update")), &raw); err != nil {
+		t.Fatalf("update body is not JSON: %v", err)
+	}
+	if len(raw.GroupAccess) != 1 || raw.GroupAccess[0].GroupID != 1 {
+		t.Errorf("group_access = %v, want the existing rule kept", raw.GroupAccess)
+	}
+}
+
+func TestISCSITargetUpdateCustomRequiresPassword(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"iscsi", "target", "update", "1", "--chap-type", "custom", "--chap-user", "user",
+	}, iscsiArgs(s)...)...)
+	if code == 0 {
+		t.Fatal("target update enabling custom CHAP without a password: exit code 0, want failure")
+	}
+	if !strings.Contains(stderr, "chap-password is required") {
+		t.Errorf("stderr = %q, want the password requirement", stderr)
 	}
 }
 
