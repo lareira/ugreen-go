@@ -168,6 +168,18 @@ type Server struct {
 	groupLastBody map[string]string      // last request body per group endpoint, for tests
 	groupErrors   map[string]groupErr    // per-endpoint failure knobs, for tests
 
+	iscsiLUNs      map[int]map[string]any // id -> LUN entry (SAN Manager)
+	iscsiLUNSeq    int                    // next id assigned by a LUN create
+	iscsiGroups    map[int]map[string]any // id -> initiator group entry
+	iscsiGroupSeq  int                    // next id assigned by a group create
+	iscsiTargets   map[int]map[string]any // id -> target entry
+	iscsiTargetSeq int                    // next id assigned by a target create
+	iscsiSettings  map[string]any         // /iscsi/setting data
+	iscsiCounts    map[string]int         // endpoint request counts, for tests
+	iscsiLastBody  map[string]string      // last request body per endpoint, for tests
+	iscsiLastQuery map[string]url.Values  // last query per endpoint, for tests
+	iscsiErrors    map[string]iscsiErr    // per-endpoint failure knobs, for tests
+
 	shareEntries   map[int]map[string]any    // id -> share entry (file manager)
 	shareSeq       int                       // next id assigned by createShareFolder
 	shareACLs      map[string]map[string]int // path -> "type:name" -> permission mask
@@ -330,6 +342,18 @@ func New(t *testing.T) *Server {
 		groupCounts:   make(map[string]int),
 		groupLastBody: make(map[string]string),
 		groupErrors:   make(map[string]groupErr),
+
+		iscsiLUNs:      defaultISCSILUNs(),
+		iscsiLUNSeq:    2,
+		iscsiGroups:    defaultISCSIGroups(),
+		iscsiGroupSeq:  2,
+		iscsiTargets:   defaultISCSITargets(),
+		iscsiTargetSeq: 2,
+		iscsiSettings:  defaultISCSISettings(),
+		iscsiCounts:    make(map[string]int),
+		iscsiLastBody:  make(map[string]string),
+		iscsiLastQuery: make(map[string]url.Values),
+		iscsiErrors:    make(map[string]iscsiErr),
 
 		shareEntries:   defaultShares(),
 		shareSeq:       9,
@@ -797,6 +821,63 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "group/delete":
 		s.handleGroupDelete(w, r)
+		return
+	case "iscsi/lun":
+		s.handleISCSILUN(w, r)
+		return
+	case "iscsi/lun/exist":
+		s.handleISCSILUNExist(w, r)
+		return
+	case "iscsi/lun/predict":
+		s.handleISCSIPredict(w, r, "lun")
+		return
+	case "iscsi/lun/page":
+		s.handleISCSIPage(w, r)
+		return
+	case "iscsi/group":
+		s.handleISCSIGroup(w, r)
+		return
+	case "iscsi/group/exist":
+		s.handleISCSIGroupExist(w, r)
+		return
+	case "iscsi/group/bind":
+		s.handleISCSIGroupBind(w, r)
+		return
+	case "iscsi/group/check":
+		s.handleISCSIGroupCheck(w, r)
+		return
+	case "iscsi/group/predict":
+		s.handleISCSIPredict(w, r, "group")
+		return
+	case "iscsi/target":
+		s.handleISCSITarget(w, r)
+		return
+	case "iscsi/target/conn":
+		s.handleISCSITargetConn(w, r)
+		return
+	case "iscsi/target/predict":
+		s.handleISCSIPredict(w, r, "target")
+		return
+	case "iscsi/target/exist":
+		s.handleISCSITargetExist(w, r)
+		return
+	case "iscsi/target/page":
+		s.handleISCSIPage(w, r)
+		return
+	case "iscsi/target/enable":
+		s.handleISCSITargetEnable(w, r, true)
+		return
+	case "iscsi/target/disable":
+		s.handleISCSITargetEnable(w, r, false)
+		return
+	case "iscsi/target/deleteWithLun":
+		s.handleISCSITargetDeleteWithLUN(w, r)
+		return
+	case "iscsi/setting":
+		s.handleISCSISetting(w, r)
+		return
+	case "iscsi/setting/portCheck":
+		s.handleISCSIPortCheck(w, r)
 		return
 	case "filemgr/getShareList":
 		s.handleShareList(w, r)

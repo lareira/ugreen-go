@@ -152,6 +152,23 @@ func TestToolRegistration(t *testing.T) {
 		"ugreen_shares_delete",
 		"ugreen_shares_permissions",
 		"ugreen_shares_set_permissions",
+		"ugreen_iscsi_lun_list",
+		"ugreen_iscsi_lun_create",
+		"ugreen_iscsi_lun_update",
+		"ugreen_iscsi_lun_delete",
+		"ugreen_iscsi_target_list",
+		"ugreen_iscsi_target_create",
+		"ugreen_iscsi_target_update",
+		"ugreen_iscsi_target_delete",
+		"ugreen_iscsi_target_enable",
+		"ugreen_iscsi_target_connections",
+		"ugreen_iscsi_group_list",
+		"ugreen_iscsi_group_create",
+		"ugreen_iscsi_group_update",
+		"ugreen_iscsi_group_delete",
+		"ugreen_iscsi_setting_get",
+		"ugreen_iscsi_setting_set",
+		"ugreen_iscsi_setting_port_check",
 	}
 	for _, name := range want {
 		if !got[name] {
