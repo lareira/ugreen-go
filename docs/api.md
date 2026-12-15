@@ -11,7 +11,7 @@ with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth + system + users + groups + shared folders + volumes + files + apps + Sync & Backup + Logs landed (S1/S2/S3/S6/S7/S8/S11).** The auth endpoints below were
+> **Status: auth + system + users + groups + shared folders + volumes + files + apps + Sync & Backup + Logs + Snapshots landed (S1/S2/S3/S6/S7/S8/S11).** The auth endpoints below were
 > captured from the web UI; `/v1/verify/check`, `/v1/verify/login`,
 > `/v1/verify/heartbeat`, `/v1/verify/is_login`, and `/v1/verify/logout` are
 > additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
@@ -55,7 +55,13 @@ timestamp. Pagination via `page` / `page_size` query parameters.
 > follow the Network web bundle and the `ugos-cli` network implementation
 > (read against a live NAS on UGOS 1.20) and are implemented with the
 > `network` package (issue #20); the env-gated integration tests are the
-> live verification step. The rest of the inventory is
+> live verification step. The filesystem-snapshot endpoints — the
+> REST-shaped `/v1/snapshot/snapshot` path, its clone, and the folder
+> listings — follow the `metaneutrons/ugos-cli` reconstruction (a HAR
+> capture plus the app's bundles, verified against a live NAS on
+> 2026-08-19) and are implemented with the `snapshots` package (issue
+> #22); the env-gated integration tests are the live verification step.
+> The rest of the inventory is
 > populated as endpoints are captured and verified; each entry is added
 > together with its delivery slice and its per-domain doc in
 > [docs/domains/](domains/).
@@ -561,6 +567,38 @@ filters `from_time` / `to_time`. The SDK reads the response as an
 authenticated raw body (the client's `GetRawWithSession`); the export is
 session-authenticated, unlike the token-authenticated file download.
 
+## Snapshots
+
+Filesystem snapshots of shared folders and user home directories (issue
+#22), the snapshot app's REST-shaped API. Unrelated to the KVM virtual
+machine snapshots.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v1/snapshot/snapshot` | List a folder's snapshots; requires `folder_id`, `folder_type`, `page_number`, `page_size` |
+| POST | `/v1/snapshot/snapshot` | Create a snapshot (`{folder_id, folder_type, desc, is_locked}`) |
+| PUT | `/v1/snapshot/snapshot` | Edit the description/lock (adds `snapshot_id`) |
+| DELETE | `/v1/snapshot/snapshot` | Delete snapshots, **with `snapshot_ids` in the body** |
+| POST | `/v1/snapshot/snapshot/clone` | Copy a snapshot into a new folder (`{..., snapshot_id, new_name}`) |
+| GET | `/v1/snapshot/folder/home` | Home folders that can hold snapshots; paged |
+| GET | `/v1/snapshot/folder/share` | Shared folders that can hold snapshots; paged |
+
+The folder listings answer `{folders: [Folder], total_number}`; the
+snapshot listing answers `{list: [Snapshot], total, folder_id,
+folder_name, snapshot_schedule_status}`. `folder_type` is `home` or
+`share`; any other value answers `unknown folder type: <value>`.
+
+Paging is mandatory: omitting `page_number`/`page_size`, or passing zero,
+fails with `9999, Failed to operate`. The DELETE carries its payload in
+the body, which is why the client grew `DeleteWithBody`. Success is code
+200, which the shared envelope already treats as success. The lock flag
+is a hint the web UI honours, not protection the API enforces: a locked
+snapshot is deleted just the same. A `clone` materialises as an ordinary
+shared folder; the snapshot API offers no way to remove it, so delete it
+through the shares domain. `restore` is not exposed. See
+[the per-domain page](domains/snapshots.md) for the models and
+operations.
+
 ## Sync & Backup
 
 Sync & Backup app management (issue #26), discovered from the app's web
@@ -838,7 +876,7 @@ before submission. The users domain replicates two captured validators: `POST
 | Network | `network` | S7 | `/v1/network/iface/list`, `/v1/network/iface/set`, `/v1/network/general/get`, `/v1/network/general/set`, `/v1/network/general/gateway_get`, `/v1/network/general/gateway_set`, `/v1/network/ipv6/nominate` |
 | System | `system` | S1 | `/v1/sysinfo/machine/common`, `/v1/firmware/version/is_new`, `/v1/firmware/status`, `/v1/taskmgr/stat/get_all` |
 | Logs | `logs` | S8 | `/v1/log/query`, `/v1/log/usersandmodules`, `/v1/log/export` |
-| Snapshots | `snapshots` | S8 | _pending_ |
+| Snapshots | `snapshots` | S8 | `/v1/snapshot/snapshot` (GET/POST/PUT/DELETE), `/v1/snapshot/snapshot/clone`, `/v1/snapshot/folder/home`, `/v1/snapshot/folder/share` |
 | Downloads | `downloads` | S8 | _pending_ |
 | Photos | `photos` | S9 | _pending_ |
 | Theater | `theater` | S10 | _pending_ |

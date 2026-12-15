@@ -42,9 +42,11 @@ from Go, a terminal, or an AI assistant.
 > with password-protected LUN/target deletion — landed with issue #18.
 > The network domain — interface read/write, DNS/gateway settings, default
 > gateways, and the IPv6 nominee, with read-modify-write updates — landed
-> with issue #20. Remaining domain slices (snapshots, …) and their MCP
-> tools land with delivery slices S2+ (see
-> [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
+> with issue #20. The snapshots domain — snapshot folders, list, create,
+> read-modify-write edit, body-carrying delete, and clone of shared folders
+> and home directories — landed with issue #22. Remaining domain slices
+> (downloads, photos, …) and their MCP tools land with delivery slices S2+
+> (see [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
 
 ## Tested versions
 
@@ -177,6 +179,14 @@ ugreen logs filters                       # users and modules to filter by
 ugreen logs export --out log.csv          # CSV with a byte order mark
 ugreen logs export --format html --out log.html
 
+# Filesystem snapshots (issue #22).
+ugreen snapshot folders                   # home directories and shares, with snapshot counts
+ugreen snapshot list media                # a folder's snapshots (locked/accessible, description)
+ugreen snapshot create media --desc before-upgrade
+ugreen snapshot edit media 101 --lock     # read-modify-write
+ugreen snapshot clone media 101 restored  # copy into a new share beside the original
+ugreen snapshot delete media 101           # locked snapshots are deleted too
+
 # Network configuration (issue #20).
 ugreen network interface list             # name, label, type, link, IPv4
 ugreen network interface get LAN1         # by name or label
@@ -199,7 +209,7 @@ is password-protected and defaults `--password` to the login password
 (issue #17). Update commands are read-modify-write: only the named fields
 change, and list fields support `--set-<field>` / `--add-<field>` /
 `--rm-<field>` (with `match=` selectors for object lists; issue #10).
-Remaining domain commands (`ugreen snapshot list`, …) land with their
+Remaining domain commands (`ugreen downloads …`, …) land with their
 delivery slices.
 
 ### MCP server
@@ -221,8 +231,8 @@ The server logs in at startup — fail fast on bad credentials — and the
 client re-authenticates automatically when the session expires. When the
 NAS runs a UGOS version other than the tested one, the server logs a
 warning at startup (issue #12). The current tools cover the auth, system,
-users, groups, shares, volumes, files, apps, iSCSI, network, logs, and
-Sync & Backup domains:
+users, groups, shares, volumes, files, apps, iSCSI, network, logs,
+Sync & Backup, and snapshots domains:
 
 - `ugreen_auth_login` / `ugreen_auth_logout` — manage the NAS session
 - `ugreen_auth_status` — is the session logged in?
@@ -273,8 +283,14 @@ Sync & Backup domains:
 - `ugreen_network_general_get` / `ugreen_network_general_update` — general network settings
 - `ugreen_network_gateway_list` / `ugreen_network_gateway_set` — default gateway order
 - `ugreen_network_ipv6` — IPv6 nominee
+- `ugreen_snapshots_folders` — home directories and shares that can hold snapshots
+- `ugreen_snapshots_list` — one folder's snapshots by folder name
+- `ugreen_snapshots_create` — take a snapshot of a folder
+- `ugreen_snapshots_edit` — change a snapshot's description/lock read-modify-write
+- `ugreen_snapshots_delete` — delete snapshots (locked ones too)
+- `ugreen_snapshots_clone` — copy a snapshot into a new shared folder
 
-Remaining domain tools (`ugreen_snapshot_*`, …) land with their delivery
+Remaining domain tools (`ugreen_downloads_*`, …) land with their delivery
 slices.
 
 ```sh
