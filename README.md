@@ -33,8 +33,10 @@ from Go, a terminal, or an AI assistant.
 > users-and-modules filter metadata, and the CSV/HTML export — landed with
 > issue #21. The users domain — list, get, create, read-modify-write
 > update, delete, and the web UI's username/password validators — landed
-> with issue #13. Remaining domain slices (groups, shares, …) and their
-> MCP tools land with delivery slices S2+ (see
+> with issue #13. The groups domain — list, get, create, read-modify-write
+> update, and delete, with membership that references users — landed with
+> issue #14. Remaining domain slices (shares, …) and their MCP tools land
+> with delivery slices S2+ (see
 > [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
 
 ## Tested versions
@@ -142,6 +144,14 @@ ugreen user create --username bob --initial-password 'Hunter2!' --role users
 ugreen user update 1000 --description 'admin' --add-group family
 ugreen user delete 1001                   # password-protected (defaults to login password)
 
+# User group management (issue #14).
+ugreen group list                          # gid, name, members, description
+ugreen group get 1000                      # one group
+ugreen group create --name family --member alice --member agent
+ugreen group update 1000 --add-member bob  # read-modify-write
+ugreen group update 1000 --rm-member bob
+ugreen group delete 1000
+
 # Log Center operations (issue #21).
 ugreen logs list                          # newest page of the event log
 ugreen logs list --module login --level warning --asc
@@ -162,7 +172,7 @@ is password-protected and defaults `--password` to the login password
 (issue #17). Update commands are read-modify-write: only the named fields
 change, and list fields support `--set-<field>` / `--add-<field>` /
 `--rm-<field>` (with `match=` selectors for object lists; issue #10).
-Remaining domain commands (`ugreen group list`, …) land with their
+Remaining domain commands (`ugreen share list`, …) land with their
 delivery slices.
 
 ### MCP server
@@ -184,7 +194,7 @@ The server logs in at startup — fail fast on bad credentials — and the
 client re-authenticates automatically when the session expires. When the
 NAS runs a UGOS version other than the tested one, the server logs a
 warning at startup (issue #12). The current tools cover the auth, system, users,
-volumes, files, apps, logs, and Sync & Backup domains:
+groups, volumes, files, apps, logs, and Sync & Backup domains:
 
 - `ugreen_auth_login` / `ugreen_auth_logout` — manage the NAS session
 - `ugreen_auth_status` — is the session logged in?
@@ -196,6 +206,10 @@ volumes, files, apps, logs, and Sync & Backup domains:
 - `ugreen_user_create` — create a user (sealed password + policy check)
 - `ugreen_user_update` — update a user read-modify-write
 - `ugreen_user_delete` — delete a user (password-protected)
+- `ugreen_group_list` / `ugreen_group_get` — list local groups and read one by gid
+- `ugreen_group_create` — create a group with members that reference users
+- `ugreen_group_update` — update a group read-modify-write
+- `ugreen_group_delete` — delete a group
 - `ugreen_volumes_list` — list volumes
 - `ugreen_volumes_create` — create a volume on a storage pool
 - `ugreen_volumes_delete` — delete a volume (password-protected)
@@ -220,8 +234,8 @@ volumes, files, apps, logs, and Sync & Backup domains:
 - `ugreen_syncbackup_pools` — storage pools available as backup targets
 - `ugreen_syncbackup_device` / `ugreen_syncbackup_api_key` — Syncthing device settings
 
-Remaining domain tools (`ugreen_groups_*`, `ugreen_shares_*`, …) land with
-their delivery slices.
+Remaining domain tools (`ugreen_shares_*`, …) land with their delivery
+slices.
 
 ```sh
 docker run -d --name ugreen-mcp -p 8080:8080 \
