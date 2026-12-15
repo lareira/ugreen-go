@@ -197,6 +197,14 @@ type Server struct {
 	shareLastQuery map[string]url.Values     // last query per share endpoint, for tests
 	shareErrors    map[string]shareErr       // per-endpoint failure knobs, for tests
 
+	snapshotFolders   map[string][]map[string]any    // "home"/"share" -> folders
+	snapshotEntries   map[int]map[int]map[string]any // folder id -> snapshot id -> entry
+	snapshotSeq       int                            // next snapshot id assigned by create
+	snapshotCounts    map[string]int                 // snapshot endpoint request counts, for tests
+	snapshotLastBody  map[string]string              // last request body per snapshot endpoint, for tests
+	snapshotLastQuery map[string]url.Values          // last query per snapshot endpoint, for tests
+	snapshotErrors    map[string]snapshotErr         // per-endpoint failure knobs, for tests
+
 	syncbackupGeneral       map[string]any
 	syncbackupWarnings      []map[string]any
 	syncbackupLogLevel      int
@@ -380,6 +388,14 @@ func New(t *testing.T) *Server {
 		shareLastBody:  make(map[string]string),
 		shareLastQuery: make(map[string]url.Values),
 		shareErrors:    make(map[string]shareErr),
+
+		snapshotFolders:   defaultSnapshotFolders(),
+		snapshotEntries:   defaultSnapshots(),
+		snapshotSeq:       1000,
+		snapshotCounts:    make(map[string]int),
+		snapshotLastBody:  make(map[string]string),
+		snapshotLastQuery: make(map[string]url.Values),
+		snapshotErrors:    make(map[string]snapshotErr),
 
 		syncbackupGeneral:       defaultSyncBackupGeneral(),
 		syncbackupWarnings:      []map[string]any{},
@@ -734,6 +750,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleGroupGet(w, r, path)
 		return
 	}
+	if strings.HasPrefix(path, "snapshot/folder/") {
+		s.handleSnapshotFolders(w, r, strings.TrimPrefix(path, "snapshot/folder/"))
+		return
+	}
 	switch path {
 	case "test/task":
 		s.handleTaskCreate(w, r)
@@ -938,6 +958,12 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "filemgr/delSharedFolder":
 		s.handleShareDelete(w, r)
+		return
+	case "snapshot/snapshot":
+		s.handleSnapshot(w, r)
+		return
+	case "snapshot/snapshot/clone":
+		s.handleSnapshotClone(w, r)
 		return
 	case "app/list":
 		s.handleAppList(w, r)
