@@ -156,7 +156,7 @@ func TestISCSILUNUpdateGroupAccess(t *testing.T) {
 		t.Errorf("group_access = %+v, want group 1 rw", raw.GroupAccess)
 	}
 
-	stdout, stderr, code = runCLI(t, dir, append([]string{
+	_, stderr, code = runCLI(t, dir, append([]string{
 		"iscsi", "lun", "update", "1", "--clear-group-access",
 	}, iscsiArgs(s)...)...)
 	if code != 0 {
