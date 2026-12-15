@@ -31,6 +31,7 @@ import (
 
 	"github.com/lareira/ugreen-go/client"
 	"github.com/lareira/ugreen-go/shares"
+	"github.com/lareira/ugreen-go/users"
 	"github.com/lareira/ugreen-go/volumes"
 )
 
@@ -142,6 +143,23 @@ func TestSharesIntegration(t *testing.T) {
 		volume = "/volume1"
 	}
 
+	usersList, err := users.List(ctx, c)
+	if err != nil {
+		t.Fatalf("users.List: %v", err)
+	}
+	isAdmin := false
+	foundUser := false
+	for _, u := range usersList {
+		if u.Username == user {
+			isAdmin = u.Role == users.RoleAdmin
+			foundUser = true
+			break
+		}
+	}
+	if !foundUser {
+		t.Fatalf("configured user %q missing from the user list", user)
+	}
+
 	stamp := time.Now().UnixNano()
 	name := fmt.Sprintf("tfshare%d", stamp)
 
@@ -158,7 +176,7 @@ func TestSharesIntegration(t *testing.T) {
 	req.Quota = 1
 	req.Unit = shares.UnitGB
 	req.Permissions = []shares.Permission{
-		{Type: shares.PrincipalUser, Name: user, Mask: shares.AccessReadWrite, IsAdmin: true},
+		{Type: shares.PrincipalUser, Name: user, Mask: shares.AccessReadWrite, IsAdmin: isAdmin},
 		{Type: shares.PrincipalGroup, Name: "users", Mask: shares.AccessRead},
 	}
 	created, err := shares.Create(ctx, c, req)
@@ -219,7 +237,7 @@ func TestSharesIntegration(t *testing.T) {
 		t.Errorf("GetACL = %+v, want at least the administrators group", acl)
 	}
 	if err := shares.SetPermissions(ctx, c, created.Path, []shares.Permission{
-		{Type: shares.PrincipalUser, Name: user, Mask: shares.AccessReadWrite, IsAdmin: true},
+		{Type: shares.PrincipalUser, Name: user, Mask: shares.AccessReadWrite, IsAdmin: isAdmin},
 		{Type: shares.PrincipalGroup, Name: "users", Mask: shares.AccessRead},
 	}); err != nil {
 		t.Fatalf("SetPermissions: %v", err)

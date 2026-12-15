@@ -14,6 +14,7 @@ import (
 
 	"github.com/lareira/ugreen-go/client"
 	"github.com/lareira/ugreen-go/shares"
+	"github.com/lareira/ugreen-go/users"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -110,6 +111,11 @@ func (u *ugreenServer) sharesCreate(ctx context.Context, _ *mcp.CallToolRequest,
 		req.AllowOnlyAdminRecycle = *args.AllowOnlyAdminRecycle
 	}
 	req.Permissions = args.Permissions
+	if hasShareUserRules(req.Permissions) {
+		if err := resolveShareUserAdmins(ctx, u.c, req.Permissions); err != nil {
+			return nil, nil, errors.New(client.ErrorString(err))
+		}
+	}
 	created, err := shares.Create(ctx, u.c, req)
 	if err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
@@ -117,6 +123,31 @@ func (u *ugreenServer) sharesCreate(ctx context.Context, _ *mcp.CallToolRequest,
 	return jsonResult(map[string]any{
 		"created": true, "id": created.ID, "name": created.Name, "path": created.Path,
 	}), nil, nil
+}
+
+// hasShareUserRules reports whether any rule references a user.
+func hasShareUserRules(perms []shares.Permission) bool {
+	for _, p := range perms {
+		if p.Type == shares.PrincipalUser {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveShareUserAdmins fills each user rule's is_admin flag from the
+// account's role, as the web UI does when it builds a create body.
+func resolveShareUserAdmins(ctx context.Context, c *client.Client, perms []shares.Permission) error {
+	list, err := users.List(ctx, c)
+	if err != nil {
+		return err
+	}
+	admins := make(map[string]bool, len(list))
+	for _, u := range list {
+		admins[u.Username] = u.Role == users.RoleAdmin
+	}
+	shares.ResolveUserAdmins(perms, admins)
+	return nil
 }
 
 // sharesUpdateArgs are the arguments of ugreen_shares_update. Only ID is

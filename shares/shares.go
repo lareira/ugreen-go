@@ -186,6 +186,18 @@ func (a ACL) ResolveIsAdmin(changes []Permission) {
 	}
 }
 
+// ResolveUserAdmins sets each user rule's administrator flag from a
+// username-to-administrator map, so a create body carries the is_admin value
+// the web UI sends. A user the map does not name is marked non-administrator.
+// Group rules are left alone.
+func ResolveUserAdmins(changes []Permission, admins map[string]bool) {
+	for i := range changes {
+		if changes[i].Type == PrincipalUser {
+			changes[i].IsAdmin = admins[changes[i].Name]
+		}
+	}
+}
+
 // List fetches the shared folders (GET /v1/filemgr/getShareList), the
 // response's result array.
 func List(ctx context.Context, c *client.Client) ([]Share, error) {

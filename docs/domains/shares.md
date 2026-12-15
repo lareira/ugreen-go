@@ -31,7 +31,8 @@ All endpoints require auth headers.
 
 `Share` is a list entry: `id`, `name`, `path` (e.g. `/volume1/media`),
 `filesystem`, `owner`, `time_backup` (Time Machine target), `ctime`, and
-`mtime`. The id is what the settings and ACL calls use.
+`mtime`. The id is what the settings calls use; the ACL and delete calls
+take the share's absolute path.
 
 `Info` is the settings object: the share's `id`, `name`, `path`, and
 `volume` (e.g. `/volume1`), `quota` and `unit` (0 = MB, 1 = GB, 2 = TB; a
@@ -85,9 +86,11 @@ The name is required, at most 80 characters, not `personal_folder`, `homes`,
 or `home` (any case), does not start with `@`, and has no slash or
 surrounding spaces. The volume is required; the quota may not be negative
 and the unit must be MB, GB, or TB. Initial `permissions` reference local
-users and groups by name. Failures return `*validate.Error` before any
-request is sent. The response is the new share, with `id`, `name`, and
-`path`.
+users and groups by name; the CLI and MCP tools resolve each user rule's
+`is_admin` flag from the user list, as the web UI does (the SDK caller sets
+it, or uses `shares.ResolveUserAdmins`). Failures return `*validate.Error`
+before any request is sent. The response is the new share, with `id`,
+`name`, and `path`.
 
 ### Update (read-modify-write)
 

@@ -147,6 +147,37 @@ func TestShareCreate(t *testing.T) {
 	if first["type"] != "user" || first["name"] != "alice" || first["permission_mask"] != float64(4) {
 		t.Errorf("create permission = %v, want user alice read", first)
 	}
+	if first["is_admin"] != false {
+		t.Errorf("alice is_admin = %v, want false", first["is_admin"])
+	}
+	if got := s.UserCountFor("list"); got != 1 {
+		t.Errorf("user list calls = %d, want 1 (resolve is_admin)", got)
+	}
+}
+
+func TestShareCreateResolvesAdmin(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"share", "create", "--name", "scratch", "--volume", "/volume1",
+		"--user", "agent=read",
+	}, shareArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("share create exit code = %d, stderr = %q", code, stderr)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(s.LastShareBody("create")), &raw); err != nil {
+		t.Fatalf("create body is not JSON: %v", err)
+	}
+	perms, ok := raw["permissions"].([]any)
+	if !ok || len(perms) != 1 {
+		t.Fatalf("create permissions = %v, want one rule", raw["permissions"])
+	}
+	admin := perms[0].(map[string]any)
+	if admin["name"] != "agent" || admin["is_admin"] != true {
+		t.Errorf("admin permission = %v, want agent is_admin true", admin)
+	}
 }
 
 func TestShareCreateDryRun(t *testing.T) {

@@ -9,6 +9,7 @@ package main
 // set-permissions command so an update never drops an access rule.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,7 +18,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lareira/ugreen-go/client"
 	"github.com/lareira/ugreen-go/shares"
+	"github.com/lareira/ugreen-go/users"
 	"github.com/spf13/cobra"
 )
 
@@ -194,12 +197,27 @@ Access rules reference existing local users and groups with --user and
 			if err := req.Validate(); err != nil {
 				return err
 			}
+			// User rules carry the web UI's is_admin flag. Resolve it from
+			// the user list when rules are present; a dry-run with no user
+			// rules still needs no client or network.
+			var c *client.Client
+			if hasShareUserRules(req.Permissions) {
+				c, _, err = a.clientWithSession()
+				if err != nil {
+					return err
+				}
+				if err := resolveShareUserAdmins(cmd.Context(), c, req.Permissions); err != nil {
+					return err
+				}
+			}
 			if a.dryRun {
 				return a.previewRequest(http.MethodPost, "/v2/filemgr/createShareFolder", shareCreatePreview(req))
 			}
-			c, _, err := a.clientWithSession()
-			if err != nil {
-				return err
+			if c == nil {
+				c, _, err = a.clientWithSession()
+				if err != nil {
+					return err
+				}
 			}
 			created, err := shares.Create(cmd.Context(), c, req)
 			if err != nil {
@@ -463,6 +481,31 @@ func parseShareID(s string) (int, error) {
 		return 0, fmt.Errorf("invalid share id %q (want a positive integer)", s)
 	}
 	return id, nil
+}
+
+// hasShareUserRules reports whether any rule references a user.
+func hasShareUserRules(perms []shares.Permission) bool {
+	for _, p := range perms {
+		if p.Type == shares.PrincipalUser {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveShareUserAdmins fills each user rule's is_admin flag from the
+// account's role, as the web UI does when it builds a create body.
+func resolveShareUserAdmins(ctx context.Context, c *client.Client, perms []shares.Permission) error {
+	list, err := users.List(ctx, c)
+	if err != nil {
+		return err
+	}
+	admins := make(map[string]bool, len(list))
+	for _, u := range list {
+		admins[u.Username] = u.Role == users.RoleAdmin
+	}
+	shares.ResolveUserAdmins(perms, admins)
+	return nil
 }
 
 // parsePermissionFlags parses --user/--group name=access rules.

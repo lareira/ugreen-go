@@ -74,6 +74,9 @@ func TestShareTools(t *testing.T) {
 	if p := perms[0].(map[string]any); p["type"] != "user" || p["name"] != "alice" || p["permission_mask"] != float64(4) {
 		t.Errorf("create permission = %v, want user alice read", p)
 	}
+	if p := perms[0].(map[string]any); p["is_admin"] != false {
+		t.Errorf("alice is_admin = %v, want false", p["is_admin"])
+	}
 
 	// ugreen_shares_update: overlays only the provided fields
 	// (read-modify-write), preserving the name and volume.
@@ -155,5 +158,37 @@ func TestShareToolsTargetValidation(t *testing.T) {
 	}
 	if !res.IsError {
 		t.Error("shares_delete without id or path: no tool error, want failure")
+	}
+}
+
+func TestShareToolsResolveAdmin(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser(testUser, testPassword)
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), testUser, testPassword); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	cs := connectClient(t, newHandler(c, testUser, testPassword, ""))
+
+	created := callToolJSONArgs(t, cs, "ugreen_shares_create", map[string]any{
+		"name": "scratch", "volume": "/volume1",
+		"permissions": []any{
+			map[string]any{"type": "user", "name": "agent", "permission_mask": 4},
+		},
+	})
+	if created["created"] != true {
+		t.Errorf("shares_create = %v, want created", created)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(s.LastShareBody("create")), &raw); err != nil {
+		t.Fatalf("create body is not JSON: %v", err)
+	}
+	perms, ok := raw["permissions"].([]any)
+	if !ok || len(perms) != 1 {
+		t.Fatalf("create permissions = %v, want one rule", raw["permissions"])
+	}
+	admin := perms[0].(map[string]any)
+	if admin["name"] != "agent" || admin["is_admin"] != true {
+		t.Errorf("admin permission = %v, want agent is_admin true", admin)
 	}
 }
