@@ -1,6 +1,6 @@
 # Testing
 
-> **Status: auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network landed.** The mock UGOS server in
+> **Status: auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots landed.** The mock UGOS server in
 > `internal/mockugos` is in place and exercised end-to-end by
 > `client/mock_test.go`. The client package's transport — base URL, standard
 > headers, envelope parsing, TLS options, pagination — landed with issue #4
@@ -86,7 +86,12 @@
 > reference users and groups — landed with issue #15 and is covered by
 > `shares/shares_test.go`, `cmd/ugreen/shares_test.go`, and
 > `cmd/ugreen-mcp/shares_test.go`; the build-tagged integration tests live
-> in `shares/integration_test.go`.
+> in `shares/integration_test.go`. The snapshots domain — folders, list,
+> create, read-modify-write edit, body-carrying delete, and clone — landed
+> with issue #22 and is covered by `snapshots/snapshots_test.go`,
+> `cmd/ugreen/snapshots_test.go`, and `cmd/ugreen-mcp/snapshots_test.go`;
+> the build-tagged integration tests live in
+> `snapshots/integration_test.go`.
 
 ## Single test seam
 
@@ -202,6 +207,13 @@ built-in test endpoints are:
 | GET | `/v1/network/general/gateway_get` | default gateways (auth required) |
 | POST | `/v1/network/general/gateway_set` | reorder default gateways (auth required) |
 | GET | `/v1/network/ipv6/nominate` | IPv6 nominee (auth required) |
+| GET | `/v1/snapshot/folder/home` | home folders that can hold snapshots, paginated (auth required) |
+| GET | `/v1/snapshot/folder/share` | shared folders that can hold snapshots, paginated (auth required) |
+| GET | `/v1/snapshot/snapshot` | one folder's snapshots, paginated (auth required) |
+| POST | `/v1/snapshot/snapshot` | create a snapshot (auth required) |
+| PUT | `/v1/snapshot/snapshot` | edit a snapshot's description/lock (auth required) |
+| DELETE | `/v1/snapshot/snapshot` | delete snapshots, ids in the body (auth required) |
+| POST | `/v1/snapshot/snapshot/clone` | clone a snapshot into a new share (auth required) |
 | GET | `/v1/filemgr/getShareList` | shared-folder list (auth required) |
 | GET | `/v1/filemgr/getShareFolderInfo` | one share's settings (auth required) |
 | POST | `/v2/filemgr/createShareFolder` | create a share (auth required) |
@@ -276,7 +288,7 @@ against the mock.
 
 | Module | Coverage |
 | --- | --- |
-| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login and New's conditional host (issue #8); session restore, session getter, error-code names, auth-expired classification, login system-version capture (issues #9, #12); raw-body requests, token-authenticated raw GET, authenticated raw GET with re-auth, v1/v2 path routing (issues #16, #21); list-based task polling with numeric-status mapping (issue #16); function-backed task status (`NewTaskFunc`, issue #19) |
+| `client` | transport, envelope, pagination, TLS (issue #4); auth, login handshake, token sealing (issue #5); typed errors, re-auth (issue #6); async task machinery (issue #7); SDK-side validation of Login and New's conditional host (issue #8); session restore, session getter, error-code names, auth-expired classification, login system-version capture (issues #9, #12); raw-body requests, token-authenticated raw GET, authenticated raw GET with re-auth, v1/v2 path routing (issues #16, #21); list-based task polling with numeric-status mapping (issue #16); function-backed task status (`NewTaskFunc`, issue #19); DELETE with a JSON body (`DeleteWithBody`, issue #22) |
 | `validate` | required-field and conditional checks, error aggregation (issue #8) |
 | `system` | machine info, firmware version/status, live readings, error paths, version contract (CheckVersion/VersionString) (issue #12) |
 | `files` | list, create folder, move/copy (async task flow), delete, rename, upload (raw bytes), download (3-step token flow), path validators, error paths, validation (issue #16) |
@@ -288,9 +300,10 @@ against the mock.
 | `shares` | list, get, create (defaults, access rules referencing users and groups), read-modify-write update (nested settings shape), password-protected delete (wrong password 1115), path ACL read/change (select vs effective masks), name/quota/unit/permission validation before requests, error paths (issue #15) |
 | `iscsi` | LUN list/create/read-modify-write update/password-protected delete, group list/create/update/delete and helpers, target list/create/update/delete/enable/disable/connections and helpers, settings get/read-modify-write set/port check, CHAP password sealing, validation before requests, error paths (issue #18) |
 | `network` | interface list (selectors), get by name/label, read-modify-write update with per-kind Ethernet/bond/bridge/Wi-Fi/Thunderbolt bodies, general settings read-modify-write (proxy preserved), default gateway reorder, IPv6 nominee, validation before requests, error paths (issue #20) |
+| `snapshots` | snapshot folders (all pages), folder-name resolution (shares before homes), snapshot list (all pages, mandatory paging), create/edit/clone bodies, body-carrying delete (locked snapshots included), validation before requests, error paths (issue #22) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, user commands (list/get/create/update/delete) with read-modify-write update and incremental group edits, group commands (list/get/create/update/delete) with read-modify-write update and incremental member edits, share commands (list/get/create/update/delete/permissions/set-permissions) with read-modify-write settings and user/group access rules, iSCSI commands (lun/target/group/settings) with read-modify-write updates, network commands (interface/general/gateway/ipv6) with read-modify-write updates and incremental DNS edits, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21, #13, #14, #15, #18, #20) |
-| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #13, #14, #15, #17, #16, #19, #26, #21, #18, #20) |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, user commands (list/get/create/update/delete) with read-modify-write update and incremental group edits, group commands (list/get/create/update/delete) with read-modify-write update and incremental member edits, share commands (list/get/create/update/delete/permissions/set-permissions) with read-modify-write settings and user/group access rules, iSCSI commands (lun/target/group/settings) with read-modify-write updates, network commands (interface/general/gateway/ipv6) with read-modify-write updates and incremental DNS edits, snapshot commands (folders/list/create/edit/delete/clone) with read-modify-write edit and body-carrying delete, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21, #13, #14, #15, #18, #20, #22) |
+| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #13, #14, #15, #17, #16, #19, #26, #21, #18, #20, #22) |
 
 ## Running unit tests
 
@@ -440,6 +453,26 @@ UGREEN_TEST_NETWORK=1 \
 go test -tags=integration ./network/ -run TestNetworkIntegration
 ```
 
+The snapshots domain's integration tests (`snapshots/integration_test.go`,
+issue #22) have a read-only test that lists the snapshot folders and the
+snapshots of the first folder that has any, and a mutating test gated
+behind `UGREEN_TEST_SNAPSHOTS=1`. The mutating test creates a
+uniquely-prefixed share (`tf-snap-<timestamp>`) as the snapshot target,
+takes a snapshot, finds it by its unique description, edits the
+description read-modify-write, clones it into a second uniquely-prefixed
+share (`…-clone`) beside the original, and deletes the snapshot. Cleanup is registered
+before creation and deletes every share whose name carries the test's
+prefix, covering both the target and its clone, so a failed or interrupted
+run cannot leave a share or a clone behind. Run it with:
+
+```sh
+UGREEN_HOST=https://nas.local:9443 \
+UGREEN_USER=agent \
+UGREEN_PASSWORD=... \
+UGREEN_TEST_SNAPSHOTS=1 \
+go test -tags=integration ./snapshots/ -run TestSnapshotsIntegration
+```
+
 ### Integration hygiene
 
 - Resources are uniquely prefixed: `tf-<resource>-<timestamp>`, or the
@@ -451,8 +484,9 @@ go test -tags=integration ./network/ -run TestNetworkIntegration
   files tests behind `UGREEN_TEST_FILES=1`, user-creation tests behind
   `UGREEN_TEST_USERS=1`, group-creation tests behind
   `UGREEN_TEST_GROUPS=1`, share-creation/deletion tests behind
-  `UGREEN_TEST_SHARES=1`, and iSCSI LUN/target tests behind
-  `UGREEN_TEST_ISCSI=1` (the riskiest tests only run when explicitly
+  `UGREEN_TEST_SHARES=1`, iSCSI LUN/target tests behind
+  `UGREEN_TEST_ISCSI=1`, and snapshot share/snapshot/clone tests behind
+  `UGREEN_TEST_SNAPSHOTS=1` (the riskiest tests only run when explicitly
   enabled). The network write test is behind `UGREEN_TEST_NETWORK=1`; it
   flips a benign switch and a gateway order and restores each in a
   `t.Cleanup` registered before the change.

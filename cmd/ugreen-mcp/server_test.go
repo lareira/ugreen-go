@@ -177,6 +177,12 @@ func TestToolRegistration(t *testing.T) {
 		"ugreen_network_gateway_list",
 		"ugreen_network_gateway_set",
 		"ugreen_network_ipv6",
+		"ugreen_snapshots_folders",
+		"ugreen_snapshots_list",
+		"ugreen_snapshots_create",
+		"ugreen_snapshots_edit",
+		"ugreen_snapshots_delete",
+		"ugreen_snapshots_clone",
 	}
 	for _, name := range want {
 		if !got[name] {

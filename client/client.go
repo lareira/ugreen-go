@@ -615,6 +615,15 @@ func (c *Client) Delete(ctx context.Context, path string, query url.Values, out 
 	return c.Do(ctx, http.MethodDelete, path, nil, query, out)
 }
 
+// DeleteWithBody performs a DELETE request with a JSON body. It exists for
+// the few endpoints that carry their payload in the DELETE body rather than
+// in the path or query — the filesystem snapshot app deletes a list of ids
+// this way. The request is sealed like Do, and the automatic re-auth on
+// auth expiry (1024) applies exactly as in Do.
+func (c *Client) DeleteWithBody(ctx context.Context, path string, body any, out any) error {
+	return c.Do(ctx, http.MethodDelete, path, body, nil, out)
+}
+
 // envelope is the UGOS response envelope: {code, msg, data, time}, with an
 // optional debug field on errors. The HTTP status is always 200; the code
 // lives in the envelope. Time is the server's per-request elapsed time in
