@@ -208,6 +208,23 @@ func TestDeleteLUNValidation(t *testing.T) {
 	}
 }
 
+func TestDeleteLUNWrongPassword(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	err := iscsi.DeleteLUN(context.Background(), c, 1, "wrong-password")
+	if err == nil {
+		t.Fatal("DeleteLUN with wrong password: nil error, want 1101")
+	}
+	var ugosErr *client.Error
+	if !errors.As(err, &ugosErr) || ugosErr.Code != client.CodePasswordVerify {
+		t.Fatalf("error = %T %v, want code %d", err, err, client.CodePasswordVerify)
+	}
+	if got := s.ISCSILUNCount(); got != 1 {
+		t.Errorf("LUNs = %d, want 1 (nothing deleted)", got)
+	}
+}
+
 func TestLUNHelpers(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
@@ -404,6 +421,7 @@ func TestCreateTargetValidation(t *testing.T) {
 		{Name: "t", IQN: "iqn.x", LUNID: 0, CHAPType: iscsi.CHAPClose},
 		{Name: "t", IQN: "iqn.x", LUNID: 1, CHAPType: "bogus"},
 		{Name: "t", IQN: "iqn.x", LUNID: 1, CHAPType: iscsi.CHAPCustom},
+		{Name: "t", IQN: "iqn.x", LUNID: 1, CHAPType: iscsi.CHAPCustom, CHAP: iscsi.CHAPInfo{UserID: "u", Password: "p"}},
 	}
 	for i, req := range cases {
 		if err := iscsi.CreateTarget(context.Background(), c, req); err == nil {
@@ -444,6 +462,15 @@ func TestCreateTargetCustomCHAPSealsPassword(t *testing.T) {
 	}
 	if raw.CHAPInfo.Password == "" || raw.CHAPInfo.Password == "supersecret123" {
 		t.Errorf("password = %q, want a sealed value", raw.CHAPInfo.Password)
+	}
+	list, err := iscsi.ListTargets(context.Background(), c, 20)
+	if err != nil {
+		t.Fatalf("ListTargets: %v", err)
+	}
+	for _, target := range list {
+		if target.Name == "target-chap" && (target.CHAPInfo.Password != "" || target.CHAPInfo.MutualPassword != "") {
+			t.Errorf("target CHAP info = %+v, want no password fields", target.CHAPInfo)
+		}
 	}
 }
 

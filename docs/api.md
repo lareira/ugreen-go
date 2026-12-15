@@ -497,13 +497,13 @@ password-protected with the current user's password sealed in
 | GET | `/v1/iscsi/target/predict` | Next name and IQN |
 | GET | `/v1/iscsi/target/exist?target_name=...&target_iqn=...` | Name/IQN availability |
 | GET | `/v1/iscsi/target/page?id=...&page_size=...` | Page a target appears on |
-| POST | `/v1/iscsi/target/checkCustomPassword` | CHAP password validator |
+| POST | `/v1/iscsi/target/checkCustomPassword` | CHAP password validator (inventory only; not modeled) |
 | GET | `/v1/iscsi/setting` | Global settings |
 | POST | `/v1/iscsi/setting` | Update the whole configuration |
 | GET | `/v1/iscsi/setting/portCheck?port=...` | Port availability |
-| POST | `/v1/iscsi/setting/checkCustomPassword` | CHAP password validator |
-| GET | `/v1/iscsi/popup` | First-run guide state |
-| POST | `/v1/iscsi/popup` | Mark the guide seen |
+| POST | `/v1/iscsi/setting/checkCustomPassword` | CHAP password validator (inventory only; not modeled) |
+| GET | `/v1/iscsi/popup` | First-run guide state (inventory only; not modeled) |
+| POST | `/v1/iscsi/popup` | Mark the guide seen (inventory only; not modeled) |
 
 **LUN** create/edit bodies carry `size` in `size_type` units (`GB` or
 `TB`), not bytes; the list reports bytes. LUNs are created asynchronously

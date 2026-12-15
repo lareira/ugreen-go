@@ -158,6 +158,50 @@ func (s *Server) iscsiBody(r *http.Request) ([]byte, bool) {
 	return body, true
 }
 
+// verifyISCSIPassword checks the sealed X-CurPass-Token against the
+// authenticated user's password, answering 1101 on any failure, as the
+// real NAS does for iSCSI deletion.
+func (s *Server) verifyISCSIPassword(w http.ResponseWriter, r *http.Request) bool {
+	sealed := r.Header.Get("X-CurPass-Token")
+	if sealed == "" {
+		s.Error(w, client.CodePasswordVerify, "Password verification failed!")
+		return false
+	}
+	password, err := s.rsaDecrypt(sealed)
+	if err != nil {
+		s.Error(w, client.CodePasswordVerify, "Password verification failed!")
+		return false
+	}
+	sess, ok := s.requireAuth(w, r)
+	if !ok {
+		return false
+	}
+	s.mu.Lock()
+	want, hasUser := s.users[sess.user]
+	s.mu.Unlock()
+	if !hasUser || password != want {
+		s.Error(w, client.CodePasswordVerify, "Password verification failed!")
+		return false
+	}
+	return true
+}
+
+// stripCHAPSecrets removes the sealed password fields from a chap_info
+// object before it is stored and served, matching the real responses.
+func stripCHAPSecrets(info map[string]any) map[string]any {
+	if info == nil {
+		return map[string]any{"type": 0}
+	}
+	out := make(map[string]any, len(info))
+	for k, v := range info {
+		if k == "password" || k == "mutual_password" {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
 // handleISCSILUN serves GET/POST/PUT/DELETE /v1/iscsi/lun.
 func (s *Server) handleISCSILUN(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -293,11 +337,10 @@ func (s *Server) handleISCSILUNDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code, msg := s.iscsiEndpoint("lun/delete", string(body), r.URL.Query())
-	if s.failIfSet(w, code, msg) {
+	if !s.verifyISCSIPassword(w, r) {
 		return
 	}
-	if r.Header.Get("X-CurPass-Token") == "" {
-		s.Error(w, client.CodePasswordVerify, "Password verification failed!")
+	if s.failIfSet(w, code, msg) {
 		return
 	}
 	var req struct {
@@ -672,10 +715,7 @@ func (s *Server) handleISCSITargetCreate(w http.ResponseWriter, r *http.Request)
 	}
 	id := s.iscsiTargetSeq
 	s.iscsiTargetSeq++
-	chapInfo := req.CHAPInfo
-	if chapInfo == nil {
-		chapInfo = map[string]any{"type": 0}
-	}
+	chapInfo := stripCHAPSecrets(req.CHAPInfo)
 	s.iscsiTargets[id] = map[string]any{
 		"id": id, "name": req.Name, "iqn": req.IQN,
 		"chap_type":       req.CHAPType,
@@ -729,7 +769,7 @@ func (s *Server) handleISCSITargetUpdate(w http.ResponseWriter, r *http.Request)
 	t["chap_type"] = req.CHAPType
 	t["multi_conn"] = req.MultiConn
 	if req.CHAPInfo != nil {
-		t["chap_info"] = req.CHAPInfo
+		t["chap_info"] = stripCHAPSecrets(req.CHAPInfo)
 	}
 	if req.CRCInfo != nil {
 		t["enable_head_crc"] = req.CRCInfo["enable_head_crc"]
@@ -791,11 +831,10 @@ func (s *Server) handleISCSITargetDeleteWithLUN(w http.ResponseWriter, r *http.R
 		return
 	}
 	code, msg := s.iscsiEndpoint("target/deleteWithLun", string(body), r.URL.Query())
-	if s.failIfSet(w, code, msg) {
+	if !s.verifyISCSIPassword(w, r) {
 		return
 	}
-	if r.Header.Get("X-CurPass-Token") == "" {
-		s.Error(w, client.CodePasswordVerify, "Password verification failed!")
+	if s.failIfSet(w, code, msg) {
 		return
 	}
 	var req struct {

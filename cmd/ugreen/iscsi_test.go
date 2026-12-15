@@ -196,6 +196,27 @@ func TestISCSITargetTools(t *testing.T) {
 	}
 }
 
+func TestISCSITargetCreateMutualCHAPPreview(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{
+		"--dry-run", "iscsi", "target", "create", "--name", "chap-target",
+		"--iqn", "iqn.2025-03.com.ugreen:chap-target", "--lun-id", "1",
+		"--chap-type", "custom", "--chap-user", "user", "--chap-password", "secret123456",
+		"--mutual", "--mutual-user", "muser", "--mutual-password", "secret654321",
+	}, iscsiArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, `"type": 2`) {
+		t.Errorf("preview = %q, want chap_info.type 2", stdout)
+	}
+	if !strings.Contains(stdout, "<sealed-on-send>") {
+		t.Errorf("preview = %q, want sealed password placeholders", stdout)
+	}
+}
+
 func TestISCSIGroupTools(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)

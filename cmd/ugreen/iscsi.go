@@ -375,6 +375,7 @@ type iscsiTargetCreateFlags struct {
 	chapPassword   string
 	mutualUser     string
 	mutualPassword string
+	mutual         bool
 }
 
 func (f *iscsiTargetCreateFlags) add(cmd *cobra.Command) {
@@ -386,13 +387,18 @@ func (f *iscsiTargetCreateFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.chapPassword, "chap-password", "", "CHAP password")
 	cmd.Flags().StringVar(&f.mutualUser, "mutual-user", "", "mutual CHAP user id")
 	cmd.Flags().StringVar(&f.mutualPassword, "mutual-password", "", "mutual CHAP password")
+	cmd.Flags().BoolVar(&f.mutual, "mutual", false, "mutual CHAP (chap_info.type=2); one-way by default")
 }
 
 func (f *iscsiTargetCreateFlags) request() iscsi.CreateTargetRequest {
+	chapInfoType := iscsi.CHAPTypeOneWay
+	if f.mutual {
+		chapInfoType = iscsi.CHAPTypeMutual
+	}
 	return iscsi.CreateTargetRequest{
 		Name: f.name, IQN: f.iqn, LUNID: f.lunID, CHAPType: f.chapType,
 		CHAP: iscsi.CHAPInfo{
-			UserID: f.chapUser, Password: f.chapPassword,
+			Type: chapInfoType, UserID: f.chapUser, Password: f.chapPassword,
 			MutualUserID: f.mutualUser, MutualPassword: f.mutualPassword,
 		},
 	}
@@ -462,6 +468,7 @@ type iscsiTargetUpdateFlags struct {
 	chapPassword   string
 	mutualUser     string
 	mutualPassword string
+	mutual         bool
 	enableHeadCRC  bool
 	enableDataCRC  bool
 }
@@ -475,6 +482,7 @@ func (f *iscsiTargetUpdateFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.chapPassword, "chap-password", "", "CHAP password (empty keeps it)")
 	cmd.Flags().StringVar(&f.mutualUser, "mutual-user", "", "mutual CHAP user id")
 	cmd.Flags().StringVar(&f.mutualPassword, "mutual-password", "", "mutual CHAP password (empty keeps it)")
+	cmd.Flags().BoolVar(&f.mutual, "mutual", false, "mutual CHAP (chap_info.type=2)")
 	cmd.Flags().BoolVar(&f.enableHeadCRC, "enable-head-crc", false, "enable header CRC")
 	cmd.Flags().BoolVar(&f.enableDataCRC, "enable-data-crc", false, "enable data CRC")
 }
@@ -487,6 +495,16 @@ func (f *iscsiTargetUpdateFlags) overlay(cmd *cobra.Command, req *iscsi.UpdateTa
 	overlayBool(cmd, "enable-data-crc", &req.EnableDataCRC, f.enableDataCRC)
 	if cmd.Flags().Changed("chap-type") {
 		req.CHAPType = f.chapType
+		if req.CHAPType == iscsi.CHAPCustom && req.CHAP.Type == 0 {
+			req.CHAP.Type = iscsi.CHAPTypeOneWay
+		}
+	}
+	if cmd.Flags().Changed("mutual") {
+		if f.mutual {
+			req.CHAP.Type = iscsi.CHAPTypeMutual
+		} else if req.CHAP.Type == iscsi.CHAPTypeMutual {
+			req.CHAP.Type = iscsi.CHAPTypeOneWay
+		}
 	}
 	if cmd.Flags().Changed("chap-user") {
 		req.CHAP.UserID = f.chapUser

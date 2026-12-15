@@ -203,6 +203,7 @@ type iscsiTargetCreateArgs struct {
 	CHAPPassword   string `json:"chap_password,omitempty" jsonschema:"CHAP password"`
 	MutualUser     string `json:"mutual_user,omitempty" jsonschema:"Mutual CHAP user id"`
 	MutualPassword string `json:"mutual_password,omitempty" jsonschema:"Mutual CHAP password"`
+	Mutual         bool   `json:"mutual,omitempty" jsonschema:"Mutual CHAP (chap_info.type=2); one-way by default"`
 }
 
 func (u *ugreenServer) iscsiTargetCreate(ctx context.Context, _ *mcp.CallToolRequest, args iscsiTargetCreateArgs) (*mcp.CallToolResult, any, error) {
@@ -210,10 +211,14 @@ func (u *ugreenServer) iscsiTargetCreate(ctx context.Context, _ *mcp.CallToolReq
 	if chapType == "" {
 		chapType = iscsi.CHAPClose
 	}
+	chapInfoType := iscsi.CHAPTypeOneWay
+	if args.Mutual {
+		chapInfoType = iscsi.CHAPTypeMutual
+	}
 	err := iscsi.CreateTarget(ctx, u.c, iscsi.CreateTargetRequest{
 		Name: args.Name, IQN: args.IQN, LUNID: args.LUNID, CHAPType: chapType,
 		CHAP: iscsi.CHAPInfo{
-			UserID: args.CHAPUser, Password: args.CHAPPassword,
+			Type: chapInfoType, UserID: args.CHAPUser, Password: args.CHAPPassword,
 			MutualUserID: args.MutualUser, MutualPassword: args.MutualPassword,
 		},
 	})
@@ -234,6 +239,7 @@ type iscsiTargetUpdateArgs struct {
 	CHAPPassword   *string `json:"chap_password,omitempty" jsonschema:"CHAP password (empty keeps it)"`
 	MutualUser     *string `json:"mutual_user,omitempty" jsonschema:"Mutual CHAP user id"`
 	MutualPassword *string `json:"mutual_password,omitempty" jsonschema:"Mutual CHAP password (empty keeps it)"`
+	Mutual         *bool   `json:"mutual,omitempty" jsonschema:"Mutual CHAP (chap_info.type=2)"`
 	EnableHeadCRC  *bool   `json:"enable_head_crc,omitempty" jsonschema:"Enable header CRC"`
 	EnableDataCRC  *bool   `json:"enable_data_crc,omitempty" jsonschema:"Enable data CRC"`
 }
@@ -259,6 +265,16 @@ func (u *ugreenServer) iscsiTargetUpdate(ctx context.Context, _ *mcp.CallToolReq
 	}
 	if args.CHAPType != nil {
 		req.CHAPType = *args.CHAPType
+		if req.CHAPType == iscsi.CHAPCustom && req.CHAP.Type == 0 {
+			req.CHAP.Type = iscsi.CHAPTypeOneWay
+		}
+	}
+	if args.Mutual != nil {
+		if *args.Mutual {
+			req.CHAP.Type = iscsi.CHAPTypeMutual
+		} else if req.CHAP.Type == iscsi.CHAPTypeMutual {
+			req.CHAP.Type = iscsi.CHAPTypeOneWay
+		}
 	}
 	if args.CHAPUser != nil {
 		req.CHAP.UserID = *args.CHAPUser

@@ -60,7 +60,7 @@ All endpoints require auth headers.
 | GET | `/v1/iscsi/target/predict` | Next name and IQN (`data.name`, `data.iqn`) |
 | GET | `/v1/iscsi/target/exist?target_name=...&target_iqn=...` | Name/IQN availability |
 | GET | `/v1/iscsi/target/page?id=...&page_size=...` | Page a target appears on |
-| POST | `/v1/iscsi/target/checkCustomPassword` | CHAP password validator |
+| POST | `/v1/iscsi/target/checkCustomPassword` | CHAP password validator (inventory only; not modeled by the SDK) |
 
 ### Settings
 
@@ -69,9 +69,9 @@ All endpoints require auth headers.
 | GET | `/v1/iscsi/setting` | Global settings |
 | POST | `/v1/iscsi/setting` | Update the whole configuration |
 | GET | `/v1/iscsi/setting/portCheck?port=...` | Port availability |
-| POST | `/v1/iscsi/setting/checkCustomPassword` | CHAP password validator |
-| GET | `/v1/iscsi/popup` | First-run guide state |
-| POST | `/v1/iscsi/popup` | Mark the guide seen |
+| POST | `/v1/iscsi/setting/checkCustomPassword` | CHAP password validator (inventory only; not modeled by the SDK) |
+| GET | `/v1/iscsi/popup` | First-run guide state (inventory only; not modeled by the SDK) |
+| POST | `/v1/iscsi/popup` | Mark the guide seen (inventory only; not modeled by the SDK) |
 
 ## Models
 
@@ -147,10 +147,11 @@ All endpoints require auth headers.
 - **List** — `iscsi.ListTargets`.
 - **Create** — `iscsi.CreateTarget` with `Name`, `IQN`, `LUNID`, and a
   CHAP configuration. `chap_type` is `close` (disabled), `default` (the
-  global credentials), or `custom`. With `custom`, `CHAP.UserID` and
-  `CHAP.Password` are required; `CHAP.Type` 2 adds the mutual user and
-  password. Passwords are plaintext on the Go type and are sealed with a
-  fresh key before sending.
+  global credentials), or `custom`. With `custom`, `CHAP.Type` must be 1
+  (one-way) or 2 (mutual), and `CHAP.UserID` and `CHAP.Password` are
+  required; type 2 adds the mutual user and password. Passwords are
+  plaintext on the Go type and are sealed with a fresh key before sending.
+  The CLI's `--mutual` and the MCP `mutual` field select type 2.
 - **Update (read-modify-write)** — `iscsi.UpdateTargetRequestFromTarget`,
   overlay the fields, then `iscsi.UpdateTarget(ctx, c, id, req)`. An empty
   custom CHAP password keeps the stored one.
@@ -183,6 +184,9 @@ ugreen iscsi lun delete 1
 
 ugreen iscsi target list
 ugreen iscsi target create --name target1 --iqn iqn.2025-03.com.ugreen:t1 --lun-id 1
+ugreen iscsi target create --name t2 --iqn iqn.2025-03.com.ugreen:t2 --lun-id 1 \
+  --chap-type custom --chap-user u --chap-password s3cret --mutual \
+  --mutual-user m --mutual-password s3cret2
 ugreen iscsi target update 1 --enable-head-crc
 ugreen iscsi target enable 1 --disable
 ugreen iscsi target connections --target target1

@@ -75,6 +75,16 @@ func TestISCSITools(t *testing.T) {
 		t.Errorf("target_connections = %v, want empty", conns)
 	}
 
+	// Custom mutual CHAP threads chap_info.type=2.
+	tchap := callToolJSONArgs(t, cs, "ugreen_iscsi_target_create", map[string]any{
+		"name": "chap-target", "iqn": "iqn.2025-03.com.ugreen:chap-target", "lun_id": 1,
+		"chap_type": "custom", "chap_user": "user", "chap_password": "secret123456",
+		"mutual": true, "mutual_user": "muser", "mutual_password": "secret654321",
+	})
+	if tchap["created"] != true {
+		t.Errorf("chap target_create = %v, want created:true", tchap)
+	}
+
 	// Group list and create.
 	groups := callToolJSON(t, cs, "ugreen_iscsi_group_list")
 	gentries, ok := groups["groups"].([]any)

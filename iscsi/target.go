@@ -72,6 +72,9 @@ func chapFields(chapType string, info CHAPInfo) []validate.FieldError {
 	switch chapType {
 	case CHAPClose, CHAPDefault:
 	case CHAPCustom:
+		if info.Type != CHAPTypeOneWay && info.Type != CHAPTypeMutual {
+			add("chap_info.type", "must be 1 (one-way) or 2 (mutual) for custom CHAP")
+		}
 		if info.UserID == "" {
 			add("chap_info.userid", "is required")
 		}
@@ -202,6 +205,9 @@ func (r UpdateTargetRequest) Validate(id int) error {
 	switch r.CHAPType {
 	case CHAPClose, CHAPDefault:
 	case CHAPCustom:
+		if r.CHAP.Type != CHAPTypeOneWay && r.CHAP.Type != CHAPTypeMutual {
+			fields = append(fields, validate.FieldError{Field: "chap_info.type", Msg: "must be 1 (one-way) or 2 (mutual) for custom CHAP"})
+		}
 		if r.CHAP.UserID == "" {
 			fields = append(fields, validate.FieldError{Field: "chap_info.userid", Msg: "is required"})
 		}
