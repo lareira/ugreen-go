@@ -69,5 +69,6 @@ can be overridden with UGREEN_CONFIG_DIR.`,
 	root.AddCommand(newLogsCmd(a))
 	root.AddCommand(newUserCmd(a))
 	root.AddCommand(newGroupCmd(a))
+	root.AddCommand(newShareCmd(a))
 	return root
 }

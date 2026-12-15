@@ -145,6 +145,13 @@ func TestToolRegistration(t *testing.T) {
 		"ugreen_group_create",
 		"ugreen_group_update",
 		"ugreen_group_delete",
+		"ugreen_shares_list",
+		"ugreen_shares_get",
+		"ugreen_shares_create",
+		"ugreen_shares_update",
+		"ugreen_shares_delete",
+		"ugreen_shares_permissions",
+		"ugreen_shares_set_permissions",
 	}
 	for _, name := range want {
 		if !got[name] {

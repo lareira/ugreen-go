@@ -168,6 +168,14 @@ type Server struct {
 	groupLastBody map[string]string      // last request body per group endpoint, for tests
 	groupErrors   map[string]groupErr    // per-endpoint failure knobs, for tests
 
+	shareEntries   map[int]map[string]any    // id -> share entry (file manager)
+	shareSeq       int                       // next id assigned by createShareFolder
+	shareACLs      map[string]map[string]int // path -> "type:name" -> permission mask
+	shareCounts    map[string]int            // share endpoint request counts, for tests
+	shareLastBody  map[string]string         // last request body per share endpoint, for tests
+	shareLastQuery map[string]url.Values     // last query per share endpoint, for tests
+	shareErrors    map[string]shareErr       // per-endpoint failure knobs, for tests
+
 	syncbackupGeneral       map[string]any
 	syncbackupWarnings      []map[string]any
 	syncbackupLogLevel      int
@@ -322,6 +330,14 @@ func New(t *testing.T) *Server {
 		groupCounts:   make(map[string]int),
 		groupLastBody: make(map[string]string),
 		groupErrors:   make(map[string]groupErr),
+
+		shareEntries:   defaultShares(),
+		shareSeq:       9,
+		shareACLs:      defaultShareACLs(),
+		shareCounts:    make(map[string]int),
+		shareLastBody:  make(map[string]string),
+		shareLastQuery: make(map[string]url.Values),
+		shareErrors:    make(map[string]shareErr),
 
 		syncbackupGeneral:       defaultSyncBackupGeneral(),
 		syncbackupWarnings:      []map[string]any{},
@@ -781,6 +797,27 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "group/delete":
 		s.handleGroupDelete(w, r)
+		return
+	case "filemgr/getShareList":
+		s.handleShareList(w, r)
+		return
+	case "filemgr/getShareFolderInfo":
+		s.handleShareGet(w, r)
+		return
+	case "filemgr/createShareFolder":
+		s.handleShareCreate(w, r)
+		return
+	case "filemgr/updateShareFolderInfo":
+		s.handleShareUpdate(w, r)
+		return
+	case "filemgr/pathAcl":
+		s.handleShareACL(w, r)
+		return
+	case "filemgr/modifyPathAlc":
+		s.handleShareACLSet(w, r)
+		return
+	case "filemgr/delSharedFolder":
+		s.handleShareDelete(w, r)
 		return
 	case "app/list":
 		s.handleAppList(w, r)
