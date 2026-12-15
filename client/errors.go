@@ -11,13 +11,14 @@ import (
 // UGOS protocol error codes (docs/api.md). Match *Error.Code against these
 // to branch on specific failures (e.g. re-auth on CodeAuthExpired).
 //
-// 404, 1005, 1006, 1007, 1115, 9999, 1301, and 1321 are captured from the
+// 404, 1005, 1006, 1007, 1101, 1115, 9999, 1301, and 1321 are captured from the
 // real NAS (UGOS Pro 1.17.0.0095): unknown routes answer with a bare HTTP 404
 // and an empty body (no envelope), malformed requests answer 1005
 // "Parameter error!", a password sealed with the wrong key answers 1006
 // "Password decryption failed!", a taken username answers 1007
 // "Username already exists", password-protected operations (e.g.
-// volume deletion) answer 1115 when the submitted password is wrong, an
+// volume deletion) answer 1115 when the submitted password is wrong, iSCSI
+// X-CurPass-Token verification failures answer 1101, an
 // operation already in progress (e.g. a volume already being deleted)
 // answers 9999 "Operation failed", a download token issued for the wrong
 // parameters answers 1301 "Access not allowed", and a file move/copy with
@@ -33,6 +34,7 @@ const (
 	CodeUsernameExists     = 1007
 	CodePasswordDecrypt    = 1006
 	CodeBadPassword        = 1115
+	CodePasswordVerify     = 1101
 	CodeAccessNotAllowed   = 1301
 	CodeSamePath           = 1321
 	CodeOperationFailed    = 9999
@@ -157,6 +159,8 @@ func CodeName(code int) string {
 		return "password decryption failed"
 	case CodeBadPassword:
 		return "incorrect password"
+	case CodePasswordVerify:
+		return "password verification failed"
 	case CodeAccessNotAllowed:
 		return "access not allowed"
 	case CodeSamePath:
