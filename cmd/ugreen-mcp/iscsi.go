@@ -316,6 +316,9 @@ func (u *ugreenServer) iscsiTargetUpdate(ctx context.Context, _ *mcp.CallToolReq
 	if args.EnableDataCRC != nil {
 		req.EnableDataCRC = *args.EnableDataCRC
 	}
+	if req.CHAPType != iscsi.CHAPCustom && (args.Mutual != nil || args.CHAPInfoType != nil || args.CHAPUser != nil || args.CHAPPassword != nil || args.MutualUser != nil || args.MutualPassword != nil) {
+		return nil, nil, errors.New("CHAP arguments require chap_type custom")
+	}
 	if req.CHAPType == iscsi.CHAPCustom {
 		if current.CHAPType != iscsi.CHAPCustom && req.CHAP.Password == "" {
 			return nil, nil, errors.New("chap_password is required when enabling custom CHAP")

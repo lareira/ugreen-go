@@ -157,6 +157,7 @@ All endpoints require auth headers.
   plaintext on the Go type and are sealed with a fresh key before sending.
   The CLI's `--chap-info-type 2` / `--mutual` and the MCP `chap_info_type` / `mutual` fields select type 2. Turning custom CHAP on for a target that
   had it off requires a new password (and a mutual password for type 2).
+  CHAP flags are rejected unless the effective `chap_type` is `custom`.
 - **Update (read-modify-write)** — `iscsi.UpdateTargetRequestFromTarget`,
   overlay the fields, then `iscsi.UpdateTarget(ctx, c, id, req)`. An empty
   custom CHAP password keeps the stored one.

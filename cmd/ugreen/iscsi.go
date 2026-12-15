@@ -611,6 +611,17 @@ func (f *iscsiTargetUpdateFlags) overlay(cmd *cobra.Command, req *iscsi.UpdateTa
 	}
 }
 
+// targetCHAPFlagsChanged reports whether any CHAP-specific update flag was
+// passed (excluding --chap-type, which selects the mode itself).
+func targetCHAPFlagsChanged(cmd *cobra.Command) bool {
+	for _, name := range []string{"chap-info-type", "mutual", "chap-user", "chap-password", "mutual-user", "mutual-password"} {
+		if cmd.Flags().Changed(name) {
+			return true
+		}
+	}
+	return false
+}
+
 // findTarget returns the target with the given id, or nil.
 func findTarget(list []iscsi.Target, id int) *iscsi.Target {
 	for i := range list {
@@ -653,6 +664,9 @@ func newISCSITargetUpdateCmd(a *app) *cobra.Command {
 			}
 			req := iscsi.UpdateTargetRequestFromTarget(*current)
 			f.overlay(cmd, &req)
+			if req.CHAPType != iscsi.CHAPCustom && targetCHAPFlagsChanged(cmd) {
+				return errors.New("CHAP flags require --chap-type custom")
+			}
 			if req.CHAPType == iscsi.CHAPCustom {
 				if current.CHAPType != iscsi.CHAPCustom && req.CHAP.Password == "" {
 					return errors.New("--chap-password is required when enabling custom CHAP")

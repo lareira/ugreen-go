@@ -238,6 +238,24 @@ func TestISCSISettingsCHAPRequiresPasswords(t *testing.T) {
 	}
 }
 
+func TestISCSITargetUpdateCHAPFlagsRequireCustom(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	for _, args := range [][]string{
+		{"iscsi", "target", "update", "1", "--chap-user", "user"},
+		{"iscsi", "target", "update", "1", "--chap-type", "close", "--mutual"},
+	} {
+		_, stderr, code := runCLI(t, dir, append(args, iscsiArgs(s)...)...)
+		if code == 0 {
+			t.Fatalf("%v: exit code 0, want failure", args)
+		}
+		if !strings.Contains(stderr, "CHAP flags require --chap-type custom") {
+			t.Errorf("%v: stderr = %q, want the CHAP flag requirement", args, stderr)
+		}
+	}
+}
+
 func TestISCSITargetUpdateSwitchingToMutualRequiresPassword(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)

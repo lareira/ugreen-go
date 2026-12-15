@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/lareira/ugreen-go/internal/mockugos"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestISCSITools(t *testing.T) {
@@ -123,6 +124,18 @@ func TestISCSITools(t *testing.T) {
 	})
 	if gupdated["updated"] != true {
 		t.Errorf("group_update = %v, want updated:true", gupdated)
+	}
+
+	// CHAP arguments require chap_type custom on update.
+	bad, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "ugreen_iscsi_target_update",
+		Arguments: map[string]any{"id": 1, "chap_user": "user"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(target_update chap_user): %v", err)
+	}
+	if !bad.IsError {
+		t.Error("target_update with chap_user but no custom chap_type: want tool error")
 	}
 
 	// Settings.
