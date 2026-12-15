@@ -376,6 +376,7 @@ type iscsiTargetCreateFlags struct {
 	mutualUser     string
 	mutualPassword string
 	mutual         bool
+	chapInfoType   int
 }
 
 func (f *iscsiTargetCreateFlags) add(cmd *cobra.Command) {
@@ -388,12 +389,16 @@ func (f *iscsiTargetCreateFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.mutualUser, "mutual-user", "", "mutual CHAP user id")
 	cmd.Flags().StringVar(&f.mutualPassword, "mutual-password", "", "mutual CHAP password")
 	cmd.Flags().BoolVar(&f.mutual, "mutual", false, "mutual CHAP (chap_info.type=2); one-way by default")
+	cmd.Flags().IntVar(&f.chapInfoType, "chap-info-type", 0, "explicit chap_info.type: 1 one-way, 2 mutual (overrides --mutual)")
 }
 
 func (f *iscsiTargetCreateFlags) request() iscsi.CreateTargetRequest {
 	chapInfoType := iscsi.CHAPTypeOneWay
 	if f.mutual {
 		chapInfoType = iscsi.CHAPTypeMutual
+	}
+	if f.chapInfoType != 0 {
+		chapInfoType = f.chapInfoType
 	}
 	return iscsi.CreateTargetRequest{
 		Name: f.name, IQN: f.iqn, LUNID: f.lunID, CHAPType: f.chapType,
@@ -469,6 +474,7 @@ type iscsiTargetUpdateFlags struct {
 	mutualUser     string
 	mutualPassword string
 	mutual         bool
+	chapInfoType   int
 	enableHeadCRC  bool
 	enableDataCRC  bool
 }
@@ -483,6 +489,7 @@ func (f *iscsiTargetUpdateFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.mutualUser, "mutual-user", "", "mutual CHAP user id")
 	cmd.Flags().StringVar(&f.mutualPassword, "mutual-password", "", "mutual CHAP password (empty keeps it)")
 	cmd.Flags().BoolVar(&f.mutual, "mutual", false, "mutual CHAP (chap_info.type=2)")
+	cmd.Flags().IntVar(&f.chapInfoType, "chap-info-type", 0, "explicit chap_info.type: 1 one-way, 2 mutual")
 	cmd.Flags().BoolVar(&f.enableHeadCRC, "enable-head-crc", false, "enable header CRC")
 	cmd.Flags().BoolVar(&f.enableDataCRC, "enable-data-crc", false, "enable data CRC")
 }
@@ -498,6 +505,9 @@ func (f *iscsiTargetUpdateFlags) overlay(cmd *cobra.Command, req *iscsi.UpdateTa
 		if req.CHAPType == iscsi.CHAPCustom && req.CHAP.Type == 0 {
 			req.CHAP.Type = iscsi.CHAPTypeOneWay
 		}
+	}
+	if cmd.Flags().Changed("chap-info-type") {
+		req.CHAP.Type = f.chapInfoType
 	}
 	if cmd.Flags().Changed("mutual") {
 		if f.mutual {

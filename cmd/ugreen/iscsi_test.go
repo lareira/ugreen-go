@@ -196,7 +196,7 @@ func TestISCSITargetTools(t *testing.T) {
 	}
 }
 
-func TestISCSITargetCreateMutualCHAPPreview(t *testing.T) {
+func TestISCSITargetCreateCHAPInfoTypePreview(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)
 
@@ -204,7 +204,7 @@ func TestISCSITargetCreateMutualCHAPPreview(t *testing.T) {
 		"--dry-run", "iscsi", "target", "create", "--name", "chap-target",
 		"--iqn", "iqn.2025-03.com.ugreen:chap-target", "--lun-id", "1",
 		"--chap-type", "custom", "--chap-user", "user", "--chap-password", "secret123456",
-		"--mutual", "--mutual-user", "muser", "--mutual-password", "secret654321",
+		"--chap-info-type", "2", "--mutual-user", "muser", "--mutual-password", "secret654321",
 	}, iscsiArgs(s)...)...)
 	if code != 0 {
 		t.Fatalf("exit code = %d, stderr = %q", code, stderr)

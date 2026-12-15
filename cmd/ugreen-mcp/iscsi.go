@@ -204,6 +204,7 @@ type iscsiTargetCreateArgs struct {
 	MutualUser     string `json:"mutual_user,omitempty" jsonschema:"Mutual CHAP user id"`
 	MutualPassword string `json:"mutual_password,omitempty" jsonschema:"Mutual CHAP password"`
 	Mutual         bool   `json:"mutual,omitempty" jsonschema:"Mutual CHAP (chap_info.type=2); one-way by default"`
+	CHAPInfoType   int    `json:"chap_info_type,omitempty" jsonschema:"Explicit chap_info.type: 1 one-way, 2 mutual (overrides mutual)"`
 }
 
 func (u *ugreenServer) iscsiTargetCreate(ctx context.Context, _ *mcp.CallToolRequest, args iscsiTargetCreateArgs) (*mcp.CallToolResult, any, error) {
@@ -214,6 +215,9 @@ func (u *ugreenServer) iscsiTargetCreate(ctx context.Context, _ *mcp.CallToolReq
 	chapInfoType := iscsi.CHAPTypeOneWay
 	if args.Mutual {
 		chapInfoType = iscsi.CHAPTypeMutual
+	}
+	if args.CHAPInfoType != 0 {
+		chapInfoType = args.CHAPInfoType
 	}
 	err := iscsi.CreateTarget(ctx, u.c, iscsi.CreateTargetRequest{
 		Name: args.Name, IQN: args.IQN, LUNID: args.LUNID, CHAPType: chapType,
@@ -240,6 +244,7 @@ type iscsiTargetUpdateArgs struct {
 	MutualUser     *string `json:"mutual_user,omitempty" jsonschema:"Mutual CHAP user id"`
 	MutualPassword *string `json:"mutual_password,omitempty" jsonschema:"Mutual CHAP password (empty keeps it)"`
 	Mutual         *bool   `json:"mutual,omitempty" jsonschema:"Mutual CHAP (chap_info.type=2)"`
+	CHAPInfoType   *int    `json:"chap_info_type,omitempty" jsonschema:"Explicit chap_info.type: 1 one-way, 2 mutual"`
 	EnableHeadCRC  *bool   `json:"enable_head_crc,omitempty" jsonschema:"Enable header CRC"`
 	EnableDataCRC  *bool   `json:"enable_data_crc,omitempty" jsonschema:"Enable data CRC"`
 }
@@ -268,6 +273,9 @@ func (u *ugreenServer) iscsiTargetUpdate(ctx context.Context, _ *mcp.CallToolReq
 		if req.CHAPType == iscsi.CHAPCustom && req.CHAP.Type == 0 {
 			req.CHAP.Type = iscsi.CHAPTypeOneWay
 		}
+	}
+	if args.CHAPInfoType != nil {
+		req.CHAP.Type = *args.CHAPInfoType
 	}
 	if args.Mutual != nil {
 		if *args.Mutual {

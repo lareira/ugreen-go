@@ -151,7 +151,7 @@ All endpoints require auth headers.
   (one-way) or 2 (mutual), and `CHAP.UserID` and `CHAP.Password` are
   required; type 2 adds the mutual user and password. Passwords are
   plaintext on the Go type and are sealed with a fresh key before sending.
-  The CLI's `--mutual` and the MCP `mutual` field select type 2.
+  The CLI's `--chap-info-type 2` / `--mutual` and the MCP `chap_info_type` / `mutual` fields select type 2.
 - **Update (read-modify-write)** — `iscsi.UpdateTargetRequestFromTarget`,
   overlay the fields, then `iscsi.UpdateTarget(ctx, c, id, req)`. An empty
   custom CHAP password keeps the stored one.
@@ -185,8 +185,8 @@ ugreen iscsi lun delete 1
 ugreen iscsi target list
 ugreen iscsi target create --name target1 --iqn iqn.2025-03.com.ugreen:t1 --lun-id 1
 ugreen iscsi target create --name t2 --iqn iqn.2025-03.com.ugreen:t2 --lun-id 1 \
-  --chap-type custom --chap-user u --chap-password s3cret --mutual \
-  --mutual-user m --mutual-password s3cret2
+  --chap-type custom --chap-user u --chap-password supersecret123 --mutual \
+  --mutual-user m --mutual-password supersecret456
 ugreen iscsi target update 1 --enable-head-crc
 ugreen iscsi target enable 1 --disable
 ugreen iscsi target connections --target target1

@@ -123,8 +123,8 @@ type UpdateLUNRequest struct {
 func UpdateLUNRequestFromLUN(l LUN) UpdateLUNRequest {
 	size := float64(l.Size)
 	sizeType := l.SizeType
-	switch {
-	case sizeType == SizeTB:
+	switch sizeType {
+	case SizeTB:
 		size /= 1024 * 1024 * 1024 * 1024
 	default:
 		sizeType = SizeGB
