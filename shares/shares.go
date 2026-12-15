@@ -399,7 +399,7 @@ type permissionWire struct {
 func permissionsWire(perms []Permission) []permissionWire {
 	out := make([]permissionWire, len(perms))
 	for i, p := range perms {
-		out[i] = permissionWire{Type: p.Type, Name: p.Name, Mask: p.Mask, IsAdmin: p.IsAdmin}
+		out[i] = permissionWire(p)
 	}
 	return out
 }
