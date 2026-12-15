@@ -248,7 +248,7 @@ snapshot is still read).`,
 		},
 	}
 	cmd.Flags().StringVar(&desc, "desc", "", "new description")
-	cmd.Flags().BoolVar(&lock, "lock", false, "lock the snapshot against deletion")
+	cmd.Flags().BoolVar(&lock, "lock", false, "mark the snapshot locked (the web UI then refuses to delete it)")
 	return cmd
 }
 

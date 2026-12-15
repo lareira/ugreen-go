@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/lareira/ugreen-go/client"
 	"github.com/lareira/ugreen-go/snapshots"
@@ -166,10 +167,11 @@ func (u *ugreenServer) snapshotsClone(ctx context.Context, _ *mcp.CallToolReques
 	if err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
 	}
-	if err := snapshots.Clone(ctx, u.c, folder.ID, folder.Type, args.ID, args.NewName); err != nil {
+	newName := strings.TrimSpace(args.NewName)
+	if err := snapshots.Clone(ctx, u.c, folder.ID, folder.Type, args.ID, newName); err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
 	}
 	return jsonResult(map[string]any{
-		"cloned": true, "folder": folder.FolderName, "id": args.ID, "new_name": args.NewName,
+		"cloned": true, "folder": folder.FolderName, "id": args.ID, "new_name": newName,
 	}), nil, nil
 }

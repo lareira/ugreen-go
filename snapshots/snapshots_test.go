@@ -310,7 +310,7 @@ func TestClone(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
 
-	if err := snapshots.Clone(context.Background(), c, 7, snapshots.FolderShare, 101, "restored"); err != nil {
+	if err := snapshots.Clone(context.Background(), c, 7, snapshots.FolderShare, 101, " restored "); err != nil {
 		t.Fatalf("Clone: %v", err)
 	}
 	var raw map[string]any
@@ -318,7 +318,7 @@ func TestClone(t *testing.T) {
 		t.Fatalf("clone body is not JSON: %v", err)
 	}
 	if raw["folder_id"] != float64(7) || raw["snapshot_id"] != float64(101) || raw["new_name"] != "restored" {
-		t.Errorf("clone body = %v, want folder/snapshot/new_name", raw)
+		t.Errorf("clone body = %v, want the trimmed folder/snapshot/new_name", raw)
 	}
 
 	// The clone materialises as a shared folder, as on the real NAS.

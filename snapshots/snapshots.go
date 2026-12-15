@@ -298,9 +298,10 @@ type cloneBody struct {
 // Clone copies a snapshot's contents into a new folder beside the original
 // (POST /v1/snapshot/snapshot/clone), leaving the original untouched. It
 // is the non-destructive way to reach a snapshot's files. The folder id
-// and type, the snapshot id, and the new folder name are required. The new
-// folder is an ordinary shared folder; remove it through the shares
-// domain.
+// and type, the snapshot id, and the new folder name are required; the
+// name is trimmed of surrounding whitespace before it is sent, since a
+// folder name may not begin or end with a space. The new folder is an
+// ordinary shared folder; remove it through the shares domain.
 func Clone(ctx context.Context, c *client.Client, folderID int, kind FolderType, snapshotID int, newName string) error {
 	if err := folderRefError(folderID, kind); err != nil {
 		return err
@@ -308,6 +309,7 @@ func Clone(ctx context.Context, c *client.Client, folderID int, kind FolderType,
 	if err := idError("snapshot_id", snapshotID); err != nil {
 		return err
 	}
+	newName = strings.TrimSpace(newName)
 	var v validate.Validator
 	v.Required("new_name", newName)
 	if err := v.Err(); err != nil {

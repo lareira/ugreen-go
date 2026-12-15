@@ -76,10 +76,10 @@ func TestSnapshotTools(t *testing.T) {
 
 	// ugreen_snapshots_clone: creates a new shared folder.
 	cloned := callToolJSONArgs(t, cs, "ugreen_snapshots_clone", map[string]any{
-		"folder": "media", "id": 101, "new_name": "restored",
+		"folder": "media", "id": 101, "new_name": " restored ",
 	})
 	if cloned["cloned"] != true || cloned["new_name"] != "restored" {
-		t.Errorf("snapshots_clone = %v, want cloned restored", cloned)
+		t.Errorf("snapshots_clone = %v, want cloned with the trimmed name", cloned)
 	}
 
 	// ugreen_snapshots_delete: the ids travel in the body.
