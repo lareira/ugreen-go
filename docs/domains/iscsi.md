@@ -242,8 +242,9 @@ required field and overlay the provided fields on the current resource
   type they are plaintext, and the SDK seals each non-empty password before
   sending. Response models never carry passwords.
 - **LUN size uses units, not bytes.** The create/edit body carries the
-  number in `size_type` units; the list reports bytes. `UpdateLUNRequestFromLUN`
-  converts back, rounding to the nearest unit.
+  number in `size_type` units; the list reports bytes.
+  `UpdateLUNRequestFromLUN` converts back and keeps the float, so a
+  description-only update cannot change the size.
 - **Integration tests** create a uniquely-prefixed group, LUN, and target
   (`tfis<ts>`), back the LUN on a ready volume, and delete them via
   `t.Cleanup` (target with its LUN, then any leftover LUN, then the

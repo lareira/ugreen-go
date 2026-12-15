@@ -229,8 +229,8 @@ type deleteLUNBody struct {
 // DeleteLUN deletes a LUN (DELETE /v1/iscsi/lun). The operation is
 // password-protected: password is sealed with a fresh key from
 // POST /v1/verify/check and sent in X-CurPass-Token. A wrong password
-// answers 1101 (client.CodePasswordVerify). A LUN mapped to a target must be
-// unmapped first (or the target deleted with DeleteTargetWithLUNs).
+// answers 1101 (client.CodePasswordVerify). To remove a LUN and its target
+// together, use DeleteTargetWithLUNs.
 func DeleteLUN(ctx context.Context, c *client.Client, id int, password string) error {
 	if err := idError("id", id); err != nil {
 		return err

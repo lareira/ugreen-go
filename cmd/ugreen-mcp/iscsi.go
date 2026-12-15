@@ -316,12 +316,12 @@ func (u *ugreenServer) iscsiTargetUpdate(ctx context.Context, _ *mcp.CallToolReq
 	if args.EnableDataCRC != nil {
 		req.EnableDataCRC = *args.EnableDataCRC
 	}
-	if req.CHAPType == iscsi.CHAPCustom && current.CHAPType != iscsi.CHAPCustom {
-		if req.CHAP.Password == "" {
+	if req.CHAPType == iscsi.CHAPCustom {
+		if current.CHAPType != iscsi.CHAPCustom && req.CHAP.Password == "" {
 			return nil, nil, errors.New("chap_password is required when enabling custom CHAP")
 		}
-		if req.CHAP.Type == iscsi.CHAPTypeMutual && req.CHAP.MutualPassword == "" {
-			return nil, nil, errors.New("mutual_password is required for mutual CHAP")
+		if req.CHAP.Type == iscsi.CHAPTypeMutual && current.CHAPInfo.Type != iscsi.CHAPTypeMutual && req.CHAP.MutualPassword == "" {
+			return nil, nil, errors.New("mutual_password is required when switching to mutual CHAP")
 		}
 	}
 	if err := iscsi.UpdateTarget(ctx, u.c, args.ID, req); err != nil {
@@ -495,6 +495,12 @@ func (u *ugreenServer) iscsiSettingSet(ctx context.Context, _ *mcp.CallToolReque
 	}
 	if args.MutualPassword != nil {
 		req.CHAP.MutualPassword = *args.MutualPassword
+	}
+	if req.CHAP.Type != iscsi.CHAPTypeDisabled && current.Type == iscsi.CHAPTypeDisabled && req.CHAP.Password == "" {
+		return nil, nil, errors.New("chap_password is required when enabling CHAP")
+	}
+	if req.CHAP.Type == iscsi.CHAPTypeMutual && current.Type != iscsi.CHAPTypeMutual && req.CHAP.MutualPassword == "" {
+		return nil, nil, errors.New("mutual_password is required when switching to mutual CHAP")
 	}
 	if err := iscsi.SetSettings(ctx, u.c, req); err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))

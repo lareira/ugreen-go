@@ -653,12 +653,12 @@ func newISCSITargetUpdateCmd(a *app) *cobra.Command {
 			}
 			req := iscsi.UpdateTargetRequestFromTarget(*current)
 			f.overlay(cmd, &req)
-			if req.CHAPType == iscsi.CHAPCustom && current.CHAPType != iscsi.CHAPCustom {
-				if req.CHAP.Password == "" {
+			if req.CHAPType == iscsi.CHAPCustom {
+				if current.CHAPType != iscsi.CHAPCustom && req.CHAP.Password == "" {
 					return errors.New("--chap-password is required when enabling custom CHAP")
 				}
-				if req.CHAP.Type == iscsi.CHAPTypeMutual && req.CHAP.MutualPassword == "" {
-					return errors.New("--mutual-password is required for mutual CHAP")
+				if req.CHAP.Type == iscsi.CHAPTypeMutual && current.CHAPInfo.Type != iscsi.CHAPTypeMutual && req.CHAP.MutualPassword == "" {
+					return errors.New("--mutual-password is required when switching to mutual CHAP")
 				}
 			}
 			if err := req.Validate(id); err != nil {
@@ -1129,6 +1129,12 @@ func newISCSISettingSetCmd(a *app) *cobra.Command {
 			}
 			req := iscsi.SettingsRequestFromSettings(*current)
 			f.overlay(cmd, &req)
+			if req.CHAP.Type != iscsi.CHAPTypeDisabled && current.Type == iscsi.CHAPTypeDisabled && req.CHAP.Password == "" {
+				return errors.New("--chap-password is required when enabling CHAP")
+			}
+			if req.CHAP.Type == iscsi.CHAPTypeMutual && current.Type != iscsi.CHAPTypeMutual && req.CHAP.MutualPassword == "" {
+				return errors.New("--mutual-password is required when switching to mutual CHAP")
+			}
 			if err := req.Validate(); err != nil {
 				return err
 			}

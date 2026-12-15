@@ -88,7 +88,9 @@ func TestISCSITools(t *testing.T) {
 	}
 	var chapBody struct {
 		CHAPInfo struct {
-			Type int `json:"type"`
+			Type           int    `json:"type"`
+			Password       string `json:"password"`
+			MutualPassword string `json:"mutual_password"`
 		} `json:"chap_info"`
 	}
 	if err := json.Unmarshal([]byte(s.LastISCSIBody("target/create")), &chapBody); err != nil {
@@ -96,6 +98,12 @@ func TestISCSITools(t *testing.T) {
 	}
 	if chapBody.CHAPInfo.Type != 2 {
 		t.Errorf("chap_info.type = %d, want 2", chapBody.CHAPInfo.Type)
+	}
+	if chapBody.CHAPInfo.Password == "" || chapBody.CHAPInfo.Password == "secret123456" {
+		t.Errorf("password = %q, want a sealed value", chapBody.CHAPInfo.Password)
+	}
+	if chapBody.CHAPInfo.MutualPassword == "" || chapBody.CHAPInfo.MutualPassword == "secret654321" {
+		t.Errorf("mutual password = %q, want a sealed value", chapBody.CHAPInfo.MutualPassword)
 	}
 
 	// Group list and create.

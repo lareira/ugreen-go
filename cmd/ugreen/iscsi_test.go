@@ -187,8 +187,9 @@ func TestISCSITargetCreateMutualCHAPBody(t *testing.T) {
 	var raw struct {
 		CHAPType string `json:"chap_type"`
 		CHAPInfo struct {
-			Type     int    `json:"type"`
-			Password string `json:"password"`
+			Type           int    `json:"type"`
+			Password       string `json:"password"`
+			MutualPassword string `json:"mutual_password"`
 		} `json:"chap_info"`
 	}
 	if err := json.Unmarshal([]byte(s.LastISCSIBody("target/create")), &raw); err != nil {
@@ -199,6 +200,64 @@ func TestISCSITargetCreateMutualCHAPBody(t *testing.T) {
 	}
 	if raw.CHAPInfo.Password == "" || raw.CHAPInfo.Password == "supersecret123" {
 		t.Errorf("password = %q, want a sealed value", raw.CHAPInfo.Password)
+	}
+	if raw.CHAPInfo.MutualPassword == "" || raw.CHAPInfo.MutualPassword == "supersecret456" {
+		t.Errorf("mutual password = %q, want a sealed value", raw.CHAPInfo.MutualPassword)
+	}
+}
+
+func TestISCSISettingsCHAPRequiresPasswords(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"iscsi", "setting", "set", "--chap-type", "1", "--chap-user", "user",
+	}, iscsiArgs(s)...)...)
+	if code == 0 {
+		t.Fatal("enabling CHAP without a password: exit code 0, want failure")
+	}
+	if !strings.Contains(stderr, "chap-password is required") {
+		t.Errorf("stderr = %q, want the password requirement", stderr)
+	}
+
+	if _, stderr, code = runCLI(t, dir, append([]string{
+		"iscsi", "setting", "set", "--chap-type", "1", "--chap-user", "user",
+		"--chap-password", "supersecret123",
+	}, iscsiArgs(s)...)...); code != 0 {
+		t.Fatalf("enable CHAP exit code = %d, stderr = %q", code, stderr)
+	}
+
+	_, stderr, code = runCLI(t, dir, append([]string{
+		"iscsi", "setting", "set", "--chap-type", "2", "--mutual-user", "muser",
+	}, iscsiArgs(s)...)...)
+	if code == 0 {
+		t.Fatal("switching to mutual CHAP without a mutual password: exit code 0, want failure")
+	}
+	if !strings.Contains(stderr, "mutual-password is required") {
+		t.Errorf("stderr = %q, want the mutual password requirement", stderr)
+	}
+}
+
+func TestISCSITargetUpdateSwitchingToMutualRequiresPassword(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	// Turn CHAP on as one-way first.
+	if _, stderr, code := runCLI(t, dir, append([]string{
+		"iscsi", "target", "update", "1", "--chap-type", "custom",
+		"--chap-user", "user", "--chap-password", "supersecret123",
+	}, iscsiArgs(s)...)...); code != 0 {
+		t.Fatalf("enable one-way CHAP exit code = %d, stderr = %q", code, stderr)
+	}
+
+	_, stderr, code := runCLI(t, dir, append([]string{
+		"iscsi", "target", "update", "1", "--mutual", "--mutual-user", "muser",
+	}, iscsiArgs(s)...)...)
+	if code == 0 {
+		t.Fatal("switching to mutual CHAP without a mutual password: exit code 0, want failure")
+	}
+	if !strings.Contains(stderr, "mutual-password is required") {
+		t.Errorf("stderr = %q, want the mutual password requirement", stderr)
 	}
 }
 
