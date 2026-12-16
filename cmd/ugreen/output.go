@@ -43,6 +43,28 @@ func (a *app) previewRequest(method, path string, body any) error {
 	return nil
 }
 
+// previewRequests previews several requests from one command. Text output
+// prints each request in order; JSON output is an array of requestPreview.
+func (a *app) previewRequests(requests []requestPreview) error {
+	if len(requests) == 1 {
+		return a.previewRequest(requests[0].Method, requests[0].Path, requests[0].Body)
+	}
+	if a.output == "json" {
+		return writeJSON(a.out, requests)
+	}
+	for _, req := range requests {
+		if _, err := fmt.Fprintf(a.out, "%s %s\n", req.Method, req.Path); err != nil {
+			return fmt.Errorf("ugreen: write output: %w", err)
+		}
+		if req.Body != nil {
+			if err := writeJSON(a.out, req.Body); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // requestPreview is the -o json form of a --dry-run preview.
 type requestPreview struct {
 	Method string `json:"method"`

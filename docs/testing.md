@@ -1,6 +1,6 @@
 # Testing
 
-> **Status: auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots + downloads landed.** The mock UGOS server in
+> **Status: auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots + downloads + photos + theater + recyclebin landed.** The mock UGOS server in
 > `internal/mockugos` is in place and exercised end-to-end by
 > `client/mock_test.go`. The client package's transport — base URL, standard
 > headers, envelope parsing, TLS options, pagination — landed with issue #4
@@ -102,7 +102,18 @@
 > is covered by `photos/photos_test.go`, `cmd/ugreen/photos_test.go`, and
 > `cmd/ugreen-mcp/photos_test.go`; the read-only build-tagged integration
 > tests live in `photos/integration_test.go`, with the reindex test gated by
-> `UGREEN_TEST_PHOTOS=1`.
+> `UGREEN_TEST_PHOTOS=1`. The Theater domain — media-library CRUD, the scan
+> task, users and permissions, preferences and data sources, videos,
+> collections, and the recently played/updated lists — landed with issue #25
+> and is covered by `theater/theater_test.go`, `cmd/ugreen/theater_test.go`,
+> and `cmd/ugreen-mcp/theater_test.go`; the read-only build-tagged integration
+> tests live in `theater/integration_test.go`, with the library lifecycle test
+> gated by `UGREEN_TEST_THEATER=1` and a folder in `UGREEN_THEATER_FOLDER`.
+> The Recycle Bin domain — the settings switches, bins, listings, restore,
+> empty/permanent delete, and cleanup plans — landed with issue #25 and is
+> covered by `recyclebin/recyclebin_test.go`, `cmd/ugreen/recycle_test.go`,
+> and `cmd/ugreen-mcp/recycle_test.go`; the read-only build-tagged integration
+> tests live in `recyclebin/integration_test.go`.
 
 ## Single test seam
 
@@ -241,6 +252,15 @@ built-in test endpoints are:
 | POST | `/v5/photo/picture/timeline/list` / `node` | photo timeline (auth required) |
 | POST | `/v5/photo/picture/folder/list` / `tree` | photo folder browser (auth required) |
 | GET | `/v5/photo/picture/info` | one picture (auth required) |
+| GET | `/v1/video/media_lib/get_all` | Theater media libraries (auth required) |
+| GET/POST | `/v1/video/media_lib/get`, `/create`, `/modify`, `/delete`, `/sort`, `/scan`, `/scan/status` | media libraries and their scan (auth required) |
+| POST | `/v2/video/media_lib/modify_name` | rename a media library (auth required) |
+| GET/POST | `/v1/video/preferences/*`, `/v1/video/data_source/*` | Theater preferences and metadata sources (auth required) |
+| GET/POST | `/v1/video/all`, `/recently_played/*`, `/recently_update/*`, `/collection/*`, `/search` | Theater videos, collections, and history (auth required) |
+| GET/POST | `/v1/filemgr/getRecycleConf`, `/setRecycleConf`, `/switchRecycle`, `/restoreRecycle`, `/emptyRecycleBin` | Recycle Bin switches and actions (auth required) |
+| GET | `/v2/filemgr/getRecycleList` | share and user recycle bins (auth required) |
+| POST | `/v2/filemgr/getDirFileListV2` with `is_access_recycle` | list a recycle bin (auth required) |
+| GET/POST/DELETE | `/v1/filemgr/taskPlanList`, `/shares`, `/addPlan`, `/editScheduledTask`, `/rmPlan` | Recycle Bin cleanup plans (auth required) |
 | GET | `/v1/downloadCenter/complete/getListV2` | finished downloads, paginated (auth required) |
 | POST | `/v1/downloadCenter/download/add` | queue a download, multipart form (auth required) |
 | DELETE | `/v1/downloadCenter/download/deleteTask` | remove a download task (auth required) |
@@ -333,9 +353,11 @@ against the mock.
 | `snapshots` | snapshot folders (all pages), folder-name resolution (shares before homes), snapshot list (all pages, mandatory paging), create/edit/clone bodies, body-carrying delete (locked snapshots included), validation before requests, error paths (issue #22) |
 | `downloads` | target directory, global speed, running/finished listings (all pages, null result), multipart add with the task Wait over both listings, failure surfacing, query-string remove, validation before requests, error paths (issue #23) |
 | `photos` | general settings and app state, folder range and folder-range readiness, folder add/remove/default, folder tree and browser, timeline and timeline markers, picture info, album list/get/create/rename/delete/pictures, add-to-albums, the reindex RPC's task Wait over folder settings, validation before requests, error paths (issue #24) |
+| `theater` | media-library list/get/create/modify/rename/delete/sort, folder check, scan status and the scan RPC's task Wait, users and permissions, preferences, data sources, videos, collections (CRUD and membership), recently played/updated, and search; validation before requests, error paths (issue #25) |
+| `recyclebin` | settings switches, bins, root and folder listings, restore, empty (named paths and roots), permanent delete with #recycle and force guards, cleanup plans (list/choices/add/edit/remove); traversal and validation guards, error paths (issue #25) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, user commands (list/get/create/update/delete) with read-modify-write update and incremental group edits, group commands (list/get/create/update/delete) with read-modify-write update and incremental member edits, share commands (list/get/create/update/delete/permissions/set-permissions) with read-modify-write settings and user/group access rules, iSCSI commands (lun/target/group/settings) with read-modify-write updates, network commands (interface/general/gateway/ipv6) with read-modify-write updates and incremental DNS edits, snapshot commands (folders/list/create/edit/delete/clone) with read-modify-write edit and body-carrying delete, downloads commands (list/status/add/remove) with the async Wait and multipart preview, photos commands (timeline/nodes/browse/tree/picture/albums/album/folders/folder/settings/status/reindex) with the async reindex Wait and dry-run previews, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21, #13, #14, #15, #18, #20, #22, #23, #24) |
-| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots + downloads + photos), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #13, #14, #15, #17, #16, #19, #26, #21, #18, #20, #22, #23, #24) |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, user commands (list/get/create/update/delete) with read-modify-write update and incremental group edits, group commands (list/get/create/update/delete) with read-modify-write update and incremental member edits, share commands (list/get/create/update/delete/permissions/set-permissions) with read-modify-write settings and user/group access rules, iSCSI commands (lun/target/group/settings) with read-modify-write updates, network commands (interface/general/gateway/ipv6) with read-modify-write updates and incremental DNS edits, snapshot commands (folders/list/create/edit/delete/clone) with read-modify-write edit and body-carrying delete, downloads commands (list/status/add/remove) with the async Wait and multipart preview, photos commands (timeline/nodes/browse/tree/picture/albums/album/folders/folder/settings/status/reindex) with the async reindex Wait and dry-run previews, theater commands (libraries/library/scan/scan-status/users/videos/search/collections/collection/recent/preferences/data-source) with the async scan Wait and dry-run previews, recycle commands (status/config/list/files/restore/empty/delete/enable/disable/plan) with the force guards and dry-run previews, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21, #13, #14, #15, #18, #20, #22, #23, #24, #25) |
+| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots + downloads + photos + theater + recycle), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #13, #14, #15, #17, #16, #19, #26, #21, #18, #20, #22, #23, #24, #25) |
 
 ## Running unit tests
 

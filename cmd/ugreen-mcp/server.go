@@ -161,6 +161,8 @@ func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 	addSnapshotTools(s, u)
 	addDownloadTools(s, u)
 	addPhotosTools(s, u)
+	addTheaterTools(s, u)
+	addRecycleTools(s, u)
 	return s
 }
 

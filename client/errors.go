@@ -23,8 +23,11 @@ import (
 // answers 9999 "Operation failed", a download token issued for the wrong
 // parameters answers 1301 "Access not allowed", and a file move/copy with
 // the same source and destination answers 1321 "File source and
-// destination cannot be the same". The task-failed code (5000) is the
-// mock's contract, provisional until captured (ADR-0001).
+// destination cannot be the same". The Theater app answers 1300 "No access
+// permission" and 1508 "Resource does not exist"; the Recycle Bin app
+// answers 1359 when a system-wide cleanup plan already exists. The
+// task-failed code (5000) is the mock's contract, provisional until captured
+// (ADR-0001).
 const (
 	CodeBadCredentials     = 1003
 	CodeTokenEmpty         = 1010
@@ -35,8 +38,11 @@ const (
 	CodePasswordDecrypt    = 1006
 	CodeBadPassword        = 1115
 	CodePasswordVerify     = 1101
+	CodeNoPermission       = 1300
 	CodeAccessNotAllowed   = 1301
 	CodeSamePath           = 1321
+	CodePlanExists         = 1359
+	CodeResourceMissing    = 1508
 	CodeOperationFailed    = 9999
 	CodeTaskFailed         = 5000
 	CodeAppWorkflowRunning = 7026
@@ -161,10 +167,16 @@ func CodeName(code int) string {
 		return "incorrect password"
 	case CodePasswordVerify:
 		return "password verification failed"
+	case CodeNoPermission:
+		return "no permission"
 	case CodeAccessNotAllowed:
 		return "access not allowed"
 	case CodeSamePath:
 		return "source and destination are the same"
+	case CodePlanExists:
+		return "cleanup plan already exists"
+	case CodeResourceMissing:
+		return "resource does not exist"
 	case CodeOperationFailed:
 		return "operation failed"
 	case CodeTaskFailed:

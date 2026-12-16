@@ -225,6 +225,9 @@ type Server struct {
 
 	photos photoState // Photos app state
 
+	theater theaterState // Theater app state
+	recycle recycleState // Recycle Bin state
+
 	syncbackupGeneral       map[string]any
 	syncbackupWarnings      []map[string]any
 	syncbackupLogLevel      int
@@ -429,6 +432,9 @@ func New(t *testing.T) *Server {
 		downloadErrors:    make(map[string]downloadErr),
 
 		photos: defaultPhotoState(),
+
+		theater: defaultTheaterState(),
+		recycle: defaultRecycleState(),
 
 		syncbackupGeneral:       defaultSyncBackupGeneral(),
 		syncbackupWarnings:      []map[string]any{},
@@ -778,6 +784,13 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.servePhoto(w, r, path)
 		return
 	}
+	if strings.HasPrefix(path, "video/") {
+		s.serveTheater(w, r, path)
+		return
+	}
+	if s.handleRecycle(w, r, path) {
+		return
+	}
 	// Connection creation is protocol-scoped: /v1/web/sync/<protocol>/connection/create.
 	if strings.HasPrefix(path, "web/sync/") && strings.HasSuffix(path, "/connection/create") {
 		s.handleSyncBackupConnectionCreate(w, r, path)
@@ -830,7 +843,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleVolumeUsage(w, r)
 		return
 	case "filemgr/getDirFileListV2":
-		s.handleFileList(w, r)
+		s.handleDirFileList(w, r)
 		return
 	case "filemgr/createFolder":
 		s.handleFileCreateFolder(w, r)

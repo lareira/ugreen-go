@@ -801,6 +801,81 @@ configuration answers `{server, tips}`.
 v1 task policy list (`/v1/web/sync/task/policy/list`); both are listed in
 the inventory for a later slice.
 
+## Theater
+
+The Theater app (module id `com.ugreen.videomgr`, route `/video`) manages the
+NAS's video libraries, collections, and metadata (issue #25). The wire
+contract was captured from UGOS Pro 1.17.0.0095 (Theater 1.17.0.0028) by
+reading the app's web bundle and probing the live NAS; the app is optional,
+and its endpoints answer 404 when it is not installed. All endpoints require
+auth headers. See [domains/theater.md](domains/theater.md) for the models and
+operations.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v1/video/media_lib/get_all` | Media libraries (`media_lib_set_arr`) |
+| GET | `/v1/video/media_lib/get` | One library and its permissions (`?media_lib_set_id=`) |
+| POST | `/v1/video/media_lib/create` | Create a library (`{media_lib_set}`) |
+| POST | `/v1/video/media_lib/modify` | Update a library (full replacement) |
+| POST | `/v2/video/media_lib/modify_name` | Rename (`{media_lib_set_id, media_name}`) |
+| POST | `/v1/video/media_lib/delete` | Delete (`?media_lib_set_id=`, no body) |
+| POST | `/v1/video/media_lib/sort` | Reorder (`{media_lib_set_id_arr}`) |
+| GET | `/v1/video/media_lib/scan` | Start a scan (`op_type`, `media_lib_set_id`, `media_lib_scan_type`) |
+| GET | `/v1/video/media_lib/scan/status` | Live scan state (`?only_brief=`) |
+| GET | `/v1/video/media_lib/dir_valid/check` | Validate a folder path |
+| GET | `/v1/video/media_lib/get_user_list` | Users that can get access |
+| GET | `/v1/video/media_lib/init_user_permission` | Initialise permission rows (`?uid_arr=`) |
+| GET/POST | `/v1/video/user_manage/get`, `/modify` | One user's permissions |
+| GET | `/v1/video/preferences/all` | Card, home-page, and menu preferences (`?app_name=web`) |
+| POST | `/v1/video/preferences/{menus,homepage,card}` | Update one preference block |
+| GET/POST | `/v1/video/data_source/...` | Metadata data source, host override, and TMDB secret |
+| GET | `/v1/video/skipper/status` | Intro-skipper analysis state |
+| GET | `/v1/video/all` | Library videos (paged) |
+| GET | `/v1/video/recently_played/get`, `/recently_update/get` | Recently played and updated |
+| POST | `/v1/video/recently_played/{mark,delete}` | Record or remove history |
+| GET | `/v1/video/collection/getCollectionList` | Collections of a library |
+| GET | `/v1/video/collection/getCollectionContent` | One collection's videos |
+| POST/DELETE | `/v1/video/collection/{createCollection,renameCollection,modifyCollection,deleteCollection,empty,addToCollection,bulkAddToCollection,removeFromCollection}` | Collection CRUD and membership |
+| GET | `/v1/video/search` | Search collections, movies, and TV |
+
+Libraries are written as `{media_lib_set: {...}, with_invalid_paths: true}` and
+answer `{media_lib_set_id, invalid_paths}`. `modify` is a full replacement.
+The scan is asynchronous and its empty answer is polled through
+`media_lib/scan/status` (`scan_status` 0/4 idle, 3 scanning, 5 optimizing);
+`client.NewTaskFunc` wraps it, and `Wait` blocks. A rename or edit while a
+scan runs answers 9999 "Scanning media library, please try again later". The
+web bundle also has video-detail, metadata-edit, actor, poster-wall, and
+playback routes; they are inventoried but not modelled by this slice.
+
+## Recycle Bin
+
+The Recycle Bin app (`com.ugreen.filetrash`) and the file manager calls it
+uses (issue #25). See [domains/recyclebin.md](domains/recyclebin.md) for the
+models and operations. All endpoints require auth headers.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v1/filemgr/getRecycleConf` | Desktop and folder switches |
+| POST | `/v1/filemgr/setRecycleConf` | One switch per call (`desktop_recycle` or `dir_recycle`) |
+| GET | `/v2/filemgr/getRecycleList` | Share and user bins (`recycle_shares`, `recycle_users`) |
+| POST | `/v1/filemgr/switchRecycle` | `{path, status, allow_only_admin_recycle?}` |
+| POST | `/v2/filemgr/getDirFileListV2` | List a bin with `is_access_recycle: true` |
+| POST | `/v1/filemgr/restoreRecycle` | Restore `{paths}` |
+| POST | `/v1/filemgr/emptyRecycleBin` | Empty `{paths}` or a root (`{paths: [], root_type}`) |
+| POST | `/v2/filemgr/delPaths` | Permanent delete with `{paths, forever: true}` |
+| GET | `/v1/filemgr/taskPlanList` | Cleanup plans |
+| GET | `/v1/filemgr/shares` | Plan targets (`?is_dynamic=false&is_timer=false`) |
+| POST | `/v1/filemgr/addPlan`, `/editScheduledTask` | Create or replace a plan |
+| DELETE | `/v1/filemgr/rmPlan?id=` | Delete a plan |
+
+A bin is a `#recycle` folder; `root_type` 2/3/4 selects the personal, share,
+or user root. The bin list, empty, and permanent delete are destructive or
+administrative: the SDK requires `force` for empty/permanent delete and
+refuses a path without a `#recycle` component. `getRecycleList` is a **v2**
+path (v1 answers an empty object). Plans are type 1 (retention by days) or
+type 2 (timed every N days/months); while an all-bins plan exists, UGOS
+answers **1359** for another plan.
+
 ## Version contract
 
 The SDK is tested against a specific UGOS build and warns — never fails —
@@ -851,8 +926,11 @@ and this table — see `tools/capture/README.md`.
 | 1007 | Username already exists (captured from UGOS Pro 1.17.0.0095 — user creation and the name validator; `client.CodeUsernameExists`) |
 | 1115 | Incorrect password (captured from UGOS Pro 1.17.0.0095 — password-protected operations like volume deletion) |
 | 1101 | Password verification failed (captured from the real NAS — the X-CurPass-Token on iSCSI LUN deletion is missing or invalid; `client.CodePasswordVerify`) |
+| 1300 | No access permission (captured from UGOS Pro 1.17.0.0095 — the Theater collection content without access; `client.CodeNoPermission`) |
 | 1301 | Access not allowed (captured from UGOS Pro 1.17.0.0095 — a download token issued for the wrong parameters) |
 | 1321 | File source and destination cannot be the same (captured from UGOS Pro 1.17.0.0095 — a file move/copy with the same src and dst) |
+| 1359 | Cleanup plan already exists (captured from the Recycle Bin reconstruction — an all-bins plan blocks another plan; `client.CodePlanExists`) |
+| 1508 | Resource does not exist (captured from UGOS Pro 1.17.0.0095 — an unknown Theater library or collection; `client.CodeResourceMissing`) |
 | 9999 | Operation failed (captured from UGOS Pro 1.17.0.0095 — an operation already in progress, e.g. a volume already being deleted) |
 | 404 | Not found — the real NAS answers unknown routes with a **bare HTTP 404 and an empty body** (no envelope), captured from UGOS Pro 1.17.0.0095 |
 | 5000 | Task failed (provisional — mock contract, not yet captured) |
@@ -984,8 +1062,8 @@ before submission. The users domain replicates two captured validators: `POST
 | Snapshots | `snapshots` | S8 | `/v1/snapshot/snapshot` (GET/POST/PUT/DELETE), `/v1/snapshot/snapshot/clone`, `/v1/snapshot/folder/home`, `/v1/snapshot/folder/share` |
 | Downloads | `downloads` | S8 | `/v1/downloadCenter/download/getPath`, `/v1/downloadCenter/download/globalSpeed`, `/v1/downloadCenter/download/getListV3`, `/v1/downloadCenter/complete/getListV2`, `/v1/downloadCenter/download/add`, `/v1/downloadCenter/download/deleteTask` |
 | Photos | `photos` | S9 | `/v5/photo/setting/general`, `/v5/photo/setting/app`, `/v5/photo/setting/folder` (GET/POST reindex/add/del/default), `/v5/photo/setting/folder/status`, `/v5/photo/album/list`, `/v5/photo/album/info`, `/v5/photo/album/create`, `/v5/photo/album/rename`, `/v5/photo/album/delete`, `/v5/photo/album/picture/list`, `/v5/photo/album/item/add`, `/v5/photo/picture/timeline/list`, `/v5/photo/picture/timeline/node`, `/v5/photo/picture/folder/list`, `/v5/photo/picture/folder/tree`, `/v5/photo/picture/info` |
-| Theater | `theater` | S10 | _pending_ |
-| Recycle Bin | `recyclebin` | S10 | _pending_ |
+| Theater | `theater` | S10 | `/v1/video/media_lib/*` (GET/POST), `/v2/video/media_lib/modify_name`, `/v1/video/{preferences,data_source,skipper,all,recently_played,recently_update,collection,search}/*` |
+| Recycle Bin | `recyclebin` | S10 | `/v1/filemgr/{getRecycleConf,setRecycleConf,switchRecycle,restoreRecycle,emptyRecycleBin,taskPlanList,shares,addPlan,editScheduledTask,rmPlan}`, `/v2/filemgr/{getRecycleList,getDirFileListV2,delPaths}` |
 | Sync & Backup | `syncbackup` | S11 | `/v1/web/sync/general/get`, `/v1/web/sync/warn/list`, `/v1/web/sync/connection/list`, `/v2/web/syncbackup/task/list`, `/v2/web/syncbackup/task/create`, `/v2/web/syncbackup/task/update`, `/v1/web/sync/<protocol>/connection/create`, `/v1/web/sync/task/detail`, `/v2/web/syncbackup/task/action/start`, `/v2/web/syncbackup/task/action/stop`, `/v2/web/syncbackup/task/delete`, `/v1/web/sync/taskname/check`, `/v2/web/syncbackup/task/path/check`, `/v2/web/syncbackup/depend/storage/pool`, `/v1/web/sync/log/task/summary`, `/v1/web/sync/log/task/list`, `/v1/web/sync/log/transfer/search`, `/v1/web/sync/log/operation/search`, `/v1/web/sync/syncthing/device/sn`, `/v1/sync/syncthing/apiKey`, `/v1/web/sync/syncthing/connection/config` |
 
 ## Capture
