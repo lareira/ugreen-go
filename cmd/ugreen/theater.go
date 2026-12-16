@@ -632,7 +632,8 @@ func newTheaterCollectionCreateCmd(a *app) *cobra.Command {
 			return a.printResult(theaterCollectionWriteResult{ID: col.ID, Name: col.Name, Action: "created"})
 		},
 	}
-	cmd.Flags().IntVar(&library, "library", 0, "media library id")
+	cmd.Flags().IntVar(&library, "library", 0, "media library id (required)")
+	_ = cmd.MarkFlagRequired("library")
 	return cmd
 }
 
@@ -663,7 +664,8 @@ func newTheaterCollectionRenameCmd(a *app) *cobra.Command {
 			return a.printResult(theaterCollectionWriteResult{ID: id, Name: strings.TrimSpace(args[1]), Action: "renamed"})
 		},
 	}
-	cmd.Flags().IntVar(&library, "library", 0, "media library id")
+	cmd.Flags().IntVar(&library, "library", 0, "media library id (required)")
+	_ = cmd.MarkFlagRequired("library")
 	return cmd
 }
 
@@ -694,7 +696,8 @@ func newTheaterCollectionDeleteCmd(a *app) *cobra.Command {
 			return a.printResult(theaterCollectionWriteResult{ID: id, Action: "deleted"})
 		},
 	}
-	cmd.Flags().IntVar(&library, "library", 0, "media library id")
+	cmd.Flags().IntVar(&library, "library", 0, "media library id (required)")
+	_ = cmd.MarkFlagRequired("library")
 	return cmd
 }
 

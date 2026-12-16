@@ -82,10 +82,16 @@ func newRecycleConfigCmd(a *app) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var desktopPtr, folderPtr *bool
 			if cmd.Flags().Changed("desktop") {
+				if desktop != 0 && desktop != 1 {
+					return fmt.Errorf("--desktop must be 0 or 1, got %d", desktop)
+				}
 				v := desktop != 0
 				desktopPtr = &v
 			}
 			if cmd.Flags().Changed("folder") {
+				if folder != 0 && folder != 1 {
+					return fmt.Errorf("--folder must be 0 or 1, got %d", folder)
+				}
 				v := folder != 0
 				folderPtr = &v
 			}
@@ -530,21 +536,13 @@ the bins every --every days (--unit 4) or months (--unit 5) starting at
 				return fmt.Errorf("unknown plan kind %q (use retention or timed)", kind)
 			}
 			if a.dryRun {
-				body := map[string]any{
-					"task_name": name, "cleaning_type": int(spec.Kind),
-					"interval_unit": unit, "dynamic_task_time": timeOfDay,
-					"is_select_all": all, "share_ids": shares, "user_ids": users,
+				body, err := recyclebin.PlanBody(spec, time.Now().Unix(), id)
+				if err != nil {
+					return err
 				}
 				endpoint := "/v1/filemgr/addPlan"
 				if edit {
 					endpoint = "/v1/filemgr/editScheduledTask"
-					body["id"] = id
-				}
-				if spec.Kind == recyclebin.KindRetention {
-					body["interval"] = days
-				} else {
-					body["interval"] = every
-					body["first_run_time"] = firstRun
 				}
 				return a.previewRequest(http.MethodPost, endpoint, body)
 			}

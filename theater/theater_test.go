@@ -346,6 +346,22 @@ func TestCollections(t *testing.T) {
 	}
 }
 
+func TestCollectionValidation(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	var verr *validate.Error
+	if _, err := theater.CreateCollection(context.Background(), c, 0, "X"); !errors.As(err, &verr) {
+		t.Errorf("CreateCollection(library 0) = %v, want a validation error", err)
+	}
+	if err := theater.RenameCollection(context.Background(), c, 1, 0, "X"); !errors.As(err, &verr) {
+		t.Errorf("RenameCollection(library 0) = %v, want a validation error", err)
+	}
+	if err := theater.DeleteCollection(context.Background(), c, 1, 0); !errors.As(err, &verr) {
+		t.Errorf("DeleteCollection(library 0) = %v, want a validation error", err)
+	}
+}
+
 func TestSearch(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)

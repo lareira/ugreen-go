@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 
@@ -122,10 +123,21 @@ func ParsePlace(name string) (Place, error) {
 	}
 }
 
-// InRecycle reports whether a path is a bin or inside one: one of its
-// components must be exactly #recycle.
-func InRecycle(path string) bool {
-	for _, part := range strings.Split(path, "/") {
+// InRecycle reports whether a path is a bin or inside one: it must be an
+// absolute, clean path and one of its components must be exactly #recycle.
+// A traversal such as /volume1/media/#recycle/../live.txt cleans to a live
+// path, so it is rejected: the destructive calls would otherwise delete a
+// live file.
+func InRecycle(p string) bool {
+	p = strings.TrimSpace(p)
+	if p == "" || !strings.HasPrefix(p, "/") {
+		return false
+	}
+	clean := path.Clean(p)
+	if clean != p && clean != strings.TrimSuffix(p, "/") {
+		return false
+	}
+	for _, part := range strings.Split(clean, "/") {
 		if part == "#recycle" {
 			return true
 		}
@@ -502,6 +514,13 @@ func planBody(spec PlanSpec, now int64, id int) (map[string]any, error) {
 	return body, nil
 }
 
+// PlanBody builds the request body a plan create or edit sends, applying the
+// same validation as AddPlan and EditPlan. CLI and MCP dry-runs use it so the
+// preview and the live request cannot drift.
+func PlanBody(spec PlanSpec, now int64, id int) (map[string]any, error) {
+	return planBody(spec, now, id)
+}
+
 // intsOrEmpty returns the ids, or an empty list when the plan covers all.
 func intsOrEmpty(all bool, ids []int) []int {
 	if all {
@@ -513,6 +532,10 @@ func intsOrEmpty(all bool, ids []int) []int {
 // AddPlan creates a plan and returns it. While a plan for every bin exists,
 // UGOS refuses another plan (1359), so AddPlan checks for that first.
 func AddPlan(ctx context.Context, c *client.Client, spec PlanSpec, now int64) (*Plan, error) {
+	body, err := planBody(spec, now, 0)
+	if err != nil {
+		return nil, err
+	}
 	existing, err := Plans(ctx, c)
 	if err != nil {
 		return nil, err
@@ -525,10 +548,6 @@ func AddPlan(ctx context.Context, c *client.Client, spec PlanSpec, now int64) (*
 	before := make(map[int]struct{}, len(existing))
 	for _, plan := range existing {
 		before[plan.ID] = struct{}{}
-	}
-	body, err := planBody(spec, now, 0)
-	if err != nil {
-		return nil, err
 	}
 	if err := c.Post(ctx, "/v1/filemgr/addPlan", body, nil); err != nil {
 		return nil, err
@@ -551,6 +570,10 @@ func EditPlan(ctx context.Context, c *client.Client, id int, spec PlanSpec, now 
 	if id <= 0 {
 		return nil, &validate.Error{Fields: []validate.FieldError{{Field: "id", Msg: "must be a positive integer"}}}
 	}
+	body, err := planBody(spec, now, id)
+	if err != nil {
+		return nil, err
+	}
 	existing, err := Plans(ctx, c)
 	if err != nil {
 		return nil, err
@@ -564,10 +587,6 @@ func EditPlan(ctx context.Context, c *client.Client, id int, spec PlanSpec, now 
 	}
 	if !found {
 		return nil, fmt.Errorf("recyclebin: there is no plan %d", id)
-	}
-	body, err := planBody(spec, now, id)
-	if err != nil {
-		return nil, err
 	}
 	if err := c.Post(ctx, "/v1/filemgr/editScheduledTask", body, nil); err != nil {
 		return nil, err

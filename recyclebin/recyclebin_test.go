@@ -161,10 +161,20 @@ func TestInRecycle(t *testing.T) {
 			t.Errorf("InRecycle(%q) = false, want true", path)
 		}
 	}
-	for _, path := range []string{"/volume1/docs/a.txt", "/volume1/docs/#recycled/a", "/volume1/#recycle-notes/a"} {
+	for _, path := range []string{
+		"/volume1/docs/a.txt", "/volume1/docs/#recycled/a", "/volume1/#recycle-notes/a",
+		"relative/#recycle/a", "",
+		"/volume1/docs/#recycle/../live.txt",
+		"/volume1/docs/#recycle/../../live.txt",
+		"/volume1/docs/#recycle/./live.txt",
+		"/volume1/docs//#recycle/a",
+	} {
 		if recyclebin.InRecycle(path) {
 			t.Errorf("InRecycle(%q) = true, want false", path)
 		}
+	}
+	if !recyclebin.InRecycle("/volume1/docs/#recycle/") {
+		t.Error("InRecycle(clean bin folder with a trailing slash) = false, want true")
 	}
 }
 

@@ -256,7 +256,7 @@ func (u *ugreenServer) theaterCollections(ctx context.Context, _ *mcp.CallToolRe
 }
 
 type theaterCollectionCreateArgs struct {
-	LibraryID int    `json:"library_id,omitempty" jsonschema:"Media library id"`
+	LibraryID int    `json:"library_id" jsonschema:"Media library id (required)"`
 	Name      string `json:"name" jsonschema:"Collection name"`
 }
 
@@ -269,12 +269,12 @@ func (u *ugreenServer) theaterCollectionCreate(ctx context.Context, _ *mcp.CallT
 }
 
 type theaterCollectionDeleteArgs struct {
-	LibraryID    int `json:"library_id,omitempty" jsonschema:"Media library id"`
+	LibraryID    int `json:"library_id" jsonschema:"Media library id (required)"`
 	CollectionID int `json:"collection_id" jsonschema:"Collection id"`
 }
 
 type theaterCollectionRenameArgs struct {
-	LibraryID    int    `json:"library_id,omitempty" jsonschema:"Media library id"`
+	LibraryID    int    `json:"library_id" jsonschema:"Media library id (required)"`
 	CollectionID int    `json:"collection_id" jsonschema:"Collection id"`
 	Name         string `json:"name" jsonschema:"New name"`
 }

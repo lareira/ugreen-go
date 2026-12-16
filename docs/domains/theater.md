@@ -108,8 +108,11 @@ busy state; `Wait` blocks on it. The CLI and MCP tools call `Wait`.
   later") or an edit while a scan is running.
 - `create` and `modify` take the whole library under `media_lib_set` plus
   `with_invalid_paths: true`; the response is
-  `{media_lib_set_id, invalid_paths}`. `modify` is a full replacement, so the
-  CLI/MCP read the current library before changing fields.
+  `{media_lib_set_id, invalid_paths}`. `modify` is a full replacement, so a
+  read-modify-write caller reads the current library and overlays only the
+  changed fields. The CLI/MCP expose create, rename, delete, sort, and scan;
+  they do not expose `modify` (nor the permission, preference, data-source,
+  collection-membership, or history setters).
 - A create may start a scan immediately; the SDK's `CreateLibrary` returns
   after the write, and `ScanStatuses` / `Scan` report the scan state.
 - The app filters some routes by `client-version` like the App Center; keep

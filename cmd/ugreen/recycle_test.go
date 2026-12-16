@@ -41,6 +41,16 @@ func TestRecycleStatusAndConfig(t *testing.T) {
 	}
 }
 
+func TestRecycleConfigRejectsNonBooleanSwitch(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{"recycle", "config", "--folder", "5"}, recycleArgs(s)...)...)
+	if code == 0 || !strings.Contains(stderr, "must be 0 or 1") {
+		t.Fatalf("recycle config --folder 5 = code %d, stderr %q; want the value guard", code, stderr)
+	}
+}
+
 func TestRecycleListAndFiles(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)

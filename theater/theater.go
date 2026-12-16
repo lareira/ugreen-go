@@ -946,6 +946,9 @@ func CollectionContent(ctx context.Context, c *client.Client, collectionID, libr
 	if err := idError("collection_id", collectionID); err != nil {
 		return nil, err
 	}
+	if err := idError("media_lib_set_id", libraryID); err != nil {
+		return nil, err
+	}
 	p, s, err := pageArgs(pageNo, size, 200)
 	if err != nil {
 		return nil, err
@@ -967,8 +970,8 @@ func CollectionContent(ctx context.Context, c *client.Client, collectionID, libr
 
 // CreateCollection creates a collection in a library.
 func CreateCollection(ctx context.Context, c *client.Client, libraryID int, name string) (*Collection, error) {
-	if libraryID < 0 {
-		return nil, &validate.Error{Fields: []validate.FieldError{{Field: "media_lib_set_id", Msg: "must not be negative"}}}
+	if err := idError("media_lib_set_id", libraryID); err != nil {
+		return nil, err
 	}
 	name = strings.TrimSpace(name)
 	var v validate.Validator
@@ -987,6 +990,9 @@ func CreateCollection(ctx context.Context, c *client.Client, libraryID int, name
 // RenameCollection renames a collection.
 func RenameCollection(ctx context.Context, c *client.Client, collectionID, libraryID int, name string) error {
 	if err := idError("collection_id", collectionID); err != nil {
+		return err
+	}
+	if err := idError("media_lib_set_id", libraryID); err != nil {
 		return err
 	}
 	name = strings.TrimSpace(name)
@@ -1010,6 +1016,9 @@ func DeleteCollection(ctx context.Context, c *client.Client, collectionID, libra
 	if err := idError("collection_id", collectionID); err != nil {
 		return err
 	}
+	if err := idError("media_lib_set_id", libraryID); err != nil {
+		return err
+	}
 	body := map[string]any{"collection_id": collectionID, "media_lib_set_id": libraryID}
 	return c.DeleteWithBody(ctx, "/v1/video/collection/deleteCollection", body, nil)
 }
@@ -1021,6 +1030,9 @@ func EmptyCollections(ctx context.Context, c *client.Client) error {
 
 // AddToCollection adds one video category to a collection.
 func AddToCollection(ctx context.Context, c *client.Client, libraryID, collectionID, categoryID int) error {
+	if err := idError("media_lib_set_id", libraryID); err != nil {
+		return err
+	}
 	if err := idError("collection_id", collectionID); err != nil {
 		return err
 	}
@@ -1033,6 +1045,9 @@ func AddToCollection(ctx context.Context, c *client.Client, libraryID, collectio
 
 // AddCategoriesToCollection adds several video categories to a collection.
 func AddCategoriesToCollection(ctx context.Context, c *client.Client, libraryID, collectionID int, categoryIDs []int) error {
+	if err := idError("media_lib_set_id", libraryID); err != nil {
+		return err
+	}
 	if err := idError("collection_id", collectionID); err != nil {
 		return err
 	}
@@ -1045,6 +1060,9 @@ func AddCategoriesToCollection(ctx context.Context, c *client.Client, libraryID,
 
 // RemoveFromCollection removes one video category from a collection.
 func RemoveFromCollection(ctx context.Context, c *client.Client, libraryID, collectionID, categoryID int) error {
+	if err := idError("media_lib_set_id", libraryID); err != nil {
+		return err
+	}
 	if err := idError("collection_id", collectionID); err != nil {
 		return err
 	}
