@@ -1,6 +1,6 @@
 # Testing
 
-> **Status: auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots + downloads landed.** The mock UGOS server in
+> **Status: auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots + downloads + photos + theater + recyclebin landed.** The mock UGOS server in
 > `internal/mockugos` is in place and exercised end-to-end by
 > `client/mock_test.go`. The client package's transport — base URL, standard
 > headers, envelope parsing, TLS options, pagination — landed with issue #4
@@ -102,7 +102,18 @@
 > is covered by `photos/photos_test.go`, `cmd/ugreen/photos_test.go`, and
 > `cmd/ugreen-mcp/photos_test.go`; the read-only build-tagged integration
 > tests live in `photos/integration_test.go`, with the reindex test gated by
-> `UGREEN_TEST_PHOTOS=1`.
+> `UGREEN_TEST_PHOTOS=1`. The Theater domain — media-library CRUD, the scan
+> task, users and permissions, preferences and data sources, videos,
+> collections, and the recently played/updated lists — landed with issue #25
+> and is covered by `theater/theater_test.go`, `cmd/ugreen/theater_test.go`,
+> and `cmd/ugreen-mcp/theater_test.go`; the read-only build-tagged integration
+> tests live in `theater/integration_test.go`, with the library lifecycle test
+> gated by `UGREEN_TEST_THEATER=1` and a folder in `UGREEN_THEATER_FOLDER`.
+> The Recycle Bin domain — the settings switches, bins, listings, restore,
+> empty/permanent delete, and cleanup plans — landed with issue #25 and is
+> covered by `recyclebin/recyclebin_test.go`, `cmd/ugreen/recycle_test.go`,
+> and `cmd/ugreen-mcp/recycle_test.go`; the read-only build-tagged integration
+> tests live in `recyclebin/integration_test.go`.
 
 ## Single test seam
 

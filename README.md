@@ -50,9 +50,12 @@ from Go, a terminal, or an AI assistant.
 > issue #23. The photos domain — the library timeline and folder browser,
 > album CRUD, the indexed folder range and general settings, and the
 > thumbnail-regeneration RPC (folder reindex) as an async task blocked on
-> with `Wait` — landed with issue #24. Remaining domain slices (theater,
-> recycle bin) and their MCP tools land with delivery slices S10 (see
-> [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
+> with `Wait` — landed with issue #24. The Theater domain — media-library
+> CRUD, the scan task, users and permissions, preferences and metadata
+> sources, videos, collections, and the recently played/updated lists —
+> landed with issue #25. The Recycle Bin domain — the settings switches,
+> share and user bins, listings, restore, empty/permanent delete, and the
+> cleanup plans — also landed with issue #25.
 
 ## Tested versions
 
@@ -60,6 +63,7 @@ from Go, a terminal, or an AI assistant.
 | --- | --- | --- |
 | UGOS Pro | 1.17.0.0095 | Verified on a DXP4800 Plus (SN EC752JJ36253CF6C); `system.SupportedVersion` |
 | ugreen-go SDK | 0.1.0 | `client.Version`; tested against UGOS 1.17.0.0095 |
+| Theater app | 1.17.0.0028 | `theater.SupportedVersion`; optional |
 | Go | 1.27+ | Module floor; see `go.mod` |
 
 Other UGOS builds may work but are unverified; `system.CheckVersion`
@@ -239,8 +243,10 @@ is password-protected and defaults `--password` to the login password
 (issue #17). Update commands are read-modify-write: only the named fields
 change, and list fields support `--set-<field>` / `--add-<field>` /
 `--rm-<field>` (with `match=` selectors for object lists; issue #10).
-Remaining domain commands (theater, recycle bin) land with their delivery
-slices.
+Theater commands cover the media libraries and their scan
+(`ugreen theater libraries`, `library create`, `library scan`, ...) and the
+Recycle Bin commands cover the bins and cleanup plans (`ugreen recycle
+status`, `list`, `files`, `restore`, `empty --force`, `plan list`, ...).
 
 ### MCP server
 
@@ -332,8 +338,17 @@ Sync & Backup, snapshots, and downloads domains:
 - `ugreen_photos_settings` / `ugreen_photos_status` — general settings and folder-range readiness
 - `ugreen_photos_reindex` / `ugreen_photos_reindex_cancel` — regenerate thumbnails and wait for the scan, or cancel it
 
-Remaining domain tools (theater, recycle bin) land with their delivery
-slices.
+- `ugreen_theater_libraries` / `ugreen_theater_library` — media libraries and one library
+- `ugreen_theater_library_create` / `ugreen_theater_library_rename` / `ugreen_theater_library_delete` / `ugreen_theater_library_sort` — library CRUD and ordering
+- `ugreen_theater_scan` / `ugreen_theater_scan_status` — scan a library and wait, or read the scan state
+- `ugreen_theater_users` / `ugreen_theater_videos` / `ugreen_theater_search` / `ugreen_theater_collections` — users, videos, search, and collections
+- `ugreen_theater_collection_create` / `ugreen_theater_collection_rename` / `ugreen_theater_collection_delete` — collection CRUD
+- `ugreen_theater_recent_played` / `ugreen_theater_recent_updated` — recent lists
+- `ugreen_theater_preferences` / `ugreen_theater_data_source` — preferences and metadata sources
+- `ugreen_recycle_status` / `ugreen_recycle_config` — the recycle bin switches
+- `ugreen_recycle_bins` / `ugreen_recycle_files` — bins and their files
+- `ugreen_recycle_restore` / `ugreen_recycle_empty` / `ugreen_recycle_delete` / `ugreen_recycle_switch` — restore and destructive actions
+- `ugreen_recycle_plans` / `ugreen_recycle_plan_choices` / `ugreen_recycle_plan_add` / `ugreen_recycle_plan_edit` / `ugreen_recycle_plan_remove` — cleanup plans
 
 ```sh
 docker run -d --name ugreen-mcp -p 8080:8080 \
