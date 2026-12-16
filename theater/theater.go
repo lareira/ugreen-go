@@ -193,6 +193,9 @@ type LibraryCreateRequest struct {
 	FilterSwitch         bool
 	FilterSize           int
 	TVVisible            bool
+	CustomCover          string
+	ScanNotUseAI         bool
+	TVRuleID             int
 	Permissions          []LibraryPermission
 }
 
@@ -460,6 +463,9 @@ func libraryBody(req LibraryCreateRequest) map[string]any {
 		"filter_switch":               req.FilterSwitch,
 		"filter_size":                 req.FilterSize,
 		"tv_visible":                  req.TVVisible,
+		"custom_cover":                req.CustomCover,
+		"scan_not_use_ai":             req.ScanNotUseAI,
+		"tv_rule_id":                  req.TVRuleID,
 	}
 	if req.ID > 0 {
 		set["media_lib_set_id"] = req.ID
@@ -527,8 +533,9 @@ func ModifyLibrary(ctx context.Context, c *client.Client, req LibraryCreateReque
 	return &out, nil
 }
 
-// RenameLibrary changes only a library's name.
-func RenameLibrary(ctx context.Context, c *client.Client, id int, name string) (*LibraryWriteResult, error) {
+// RenameLibraryBody validates the rename and builds its body. CLI and MCP
+// dry-runs use it so the preview and the live request cannot drift.
+func RenameLibraryBody(id int, name string) (map[string]any, error) {
 	if err := idError("media_lib_set_id", id); err != nil {
 		return nil, err
 	}
@@ -538,7 +545,15 @@ func RenameLibrary(ctx context.Context, c *client.Client, id int, name string) (
 	if err := v.Err(); err != nil {
 		return nil, err
 	}
-	body := map[string]any{"media_lib_set_id": id, "media_name": name}
+	return map[string]any{"media_lib_set_id": id, "media_name": name}, nil
+}
+
+// RenameLibrary changes only a library's name.
+func RenameLibrary(ctx context.Context, c *client.Client, id int, name string) (*LibraryWriteResult, error) {
+	body, err := RenameLibraryBody(id, name)
+	if err != nil {
+		return nil, err
+	}
 	var out LibraryWriteResult
 	if err := c.Post(ctx, "/v2/video/media_lib/modify_name", body, &out); err != nil {
 		return nil, err

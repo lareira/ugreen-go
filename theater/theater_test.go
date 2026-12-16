@@ -128,6 +128,27 @@ func TestLibraryCRUD(t *testing.T) {
 	}
 }
 
+func TestLibraryBodyPreservesFields(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	if _, err := theater.ModifyLibrary(context.Background(), c, theater.LibraryCreateRequest{
+		ID: 1, Name: "Movies", Language: "en-US", Folders: []string{"/volume1/media/movies"},
+		CustomCover: "/cover.jpg", ScanNotUseAI: true, TVRuleID: 7,
+	}); err != nil {
+		t.Fatalf("ModifyLibrary: %v", err)
+	}
+	body := s.LastTheaterBody("media_lib_modify")
+	for _, want := range []string{`"custom_cover":"/cover.jpg"`, `"scan_not_use_ai":true`, `"tv_rule_id":7`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("modify body = %s, missing %s", body, want)
+		}
+	}
+	if _, err := theater.RenameLibraryBody(1, "  "); err == nil {
+		t.Error("RenameLibraryBody with an empty name = nil, want a validation error")
+	}
+}
+
 func TestLibraryValidation(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)

@@ -51,6 +51,27 @@ func TestRecycleConfigRejectsNonBooleanSwitch(t *testing.T) {
 	}
 }
 
+func TestRecycleConfigDryRunPreviewsPerSwitch(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	stdout, stderr, code := runCLI(t, dir, append([]string{"--dry-run", "-o", "json", "recycle", "config", "--desktop", "1", "--folder", "0"}, recycleArgs(s)...)...)
+	if code != 0 {
+		t.Fatalf("recycle config --dry-run exit code = %d, stderr = %q", code, stderr)
+	}
+	var got []struct {
+		Method string         `json:"method"`
+		Path   string         `json:"path"`
+		Body   map[string]any `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v (%q)", err, stdout)
+	}
+	if len(got) != 2 || got[0].Body["desktop_recycle"] != true || got[1].Body["dir_recycle"] != false {
+		t.Errorf("previews = %+v, want one request per switch", got)
+	}
+}
+
 func TestRecycleListAndFiles(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)

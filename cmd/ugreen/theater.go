@@ -219,9 +219,11 @@ func newTheaterLibraryRenameCmd(a *app) *cobra.Command {
 				return err
 			}
 			if a.dryRun {
-				return a.previewRequest(http.MethodPost, "/v2/video/media_lib/modify_name", map[string]any{
-					"media_lib_set_id": id, "media_name": strings.TrimSpace(args[1]),
-				})
+				body, err := theater.RenameLibraryBody(id, args[1])
+				if err != nil {
+					return err
+				}
+				return a.previewRequest(http.MethodPost, "/v2/video/media_lib/modify_name", body)
 			}
 			c, _, err := a.clientWithSession()
 			if err != nil {
@@ -272,6 +274,9 @@ func newTheaterLibraryScanCmd(a *app) *cobra.Command {
 it to finish. --id selects one library (0 scans every library); --type is
 add (default), additional, or override.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if id < 0 {
+				return fmt.Errorf("--id must not be negative, got %d", id)
+			}
 			scanType, err := parseScanType(kind)
 			if err != nil {
 				return err

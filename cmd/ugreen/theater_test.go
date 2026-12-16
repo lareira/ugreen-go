@@ -198,6 +198,16 @@ func TestTheaterCollectionsAndRecent(t *testing.T) {
 	}
 }
 
+func TestTheaterScanDryRunRejectsNegativeID(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{"--dry-run", "theater", "library", "scan", "--id", "-1"}, theaterArgs(s)...)...)
+	if code == 0 || !strings.Contains(stderr, "must not be negative") {
+		t.Fatalf("scan --id -1 = code %d, stderr %q; want the id guard", code, stderr)
+	}
+}
+
 func TestTheaterReadOnlyDryRunRejected(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)

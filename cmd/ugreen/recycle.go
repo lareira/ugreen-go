@@ -99,14 +99,20 @@ func newRecycleConfigCmd(a *app) *cobra.Command {
 				return errors.New("name --desktop or --folder to change")
 			}
 			if a.dryRun {
-				body := map[string]any{}
+				requests := make([]requestPreview, 0, 2)
 				if desktopPtr != nil {
-					body["desktop_recycle"] = *desktopPtr
+					requests = append(requests, requestPreview{
+						Method: http.MethodPost, Path: "/v1/filemgr/setRecycleConf",
+						Body: map[string]any{"desktop_recycle": *desktopPtr},
+					})
 				}
 				if folderPtr != nil {
-					body["dir_recycle"] = *folderPtr
+					requests = append(requests, requestPreview{
+						Method: http.MethodPost, Path: "/v1/filemgr/setRecycleConf",
+						Body: map[string]any{"dir_recycle": *folderPtr},
+					})
 				}
-				return a.previewRequest(http.MethodPost, "/v1/filemgr/setRecycleConf", body)
+				return a.previewRequests(requests)
 			}
 			c, _, err := a.clientWithSession()
 			if err != nil {
@@ -311,7 +317,10 @@ func newRecycleEmptyCmd(a *app) *cobra.Command {
 			if len(args) > 0 {
 				err = recyclebin.Empty(cmd.Context(), c, args, true)
 			} else {
-				p, _ := recyclebin.ParsePlace(place)
+				p, parseErr := recyclebin.ParsePlace(place)
+				if parseErr != nil {
+					return parseErr
+				}
 				err = recyclebin.EmptyPlace(cmd.Context(), c, p, true)
 			}
 			if err != nil {
@@ -370,20 +379,16 @@ func newRecycleSwitchCmd(a *app, on bool) *cobra.Command {
 		Long:  fmt.Sprintf(`Switches a share's or user's recycle bin %s (POST /v1/filemgr/switchRecycle).`, action),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c, _, err := a.clientWithSession()
-			if err != nil {
-				return err
-			}
 			if a.dryRun {
-				bin, err := recyclebin.Find(cmd.Context(), c, args[0])
-				if err != nil {
-					return err
-				}
-				body := map[string]any{"path": bin.Path, "status": on}
+				body := map[string]any{"path": args[0], "status": on}
 				if cmd.Flags().Changed("admin-only") {
 					body["allow_only_admin_recycle"] = adminOnly
 				}
 				return a.previewRequest(http.MethodPost, "/v1/filemgr/switchRecycle", body)
+			}
+			c, _, err := a.clientWithSession()
+			if err != nil {
+				return err
 			}
 			var admin *bool
 			if cmd.Flags().Changed("admin-only") {

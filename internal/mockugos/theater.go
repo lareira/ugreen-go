@@ -289,11 +289,11 @@ func (s *Server) serveTheater(w http.ResponseWriter, r *http.Request, path strin
 		s.mu.Unlock()
 		s.writeOK(w, sk)
 	case "all":
-		s.handleTheaterVideos(w, r, s.theater.videos)
+		s.handleTheaterVideos(w, r, s.theaterVideoSnapshot(func(st *theaterState) []map[string]any { return st.videos }))
 	case "recently_played/get":
-		s.handleTheaterVideos(w, r, s.theater.recentlyPlayed)
+		s.handleTheaterVideos(w, r, s.theaterVideoSnapshot(func(st *theaterState) []map[string]any { return st.recentlyPlayed }))
 	case "recently_update/get":
-		s.handleTheaterVideos(w, r, s.theater.recentlyUpdated)
+		s.handleTheaterVideos(w, r, s.theaterVideoSnapshot(func(st *theaterState) []map[string]any { return st.recentlyUpdated }))
 	case "recently_played/delete":
 		s.mu.Lock()
 		s.theater.recentlyPlayed = []map[string]any{}
@@ -304,7 +304,7 @@ func (s *Server) serveTheater(w http.ResponseWriter, r *http.Request, path strin
 	case "collection/getCollectionList":
 		s.handleTheaterCollectionList(w, r)
 	case "collection/getCollectionContent":
-		s.handleTheaterVideos(w, r, s.theater.videos)
+		s.handleTheaterVideos(w, r, s.theaterVideoSnapshot(func(st *theaterState) []map[string]any { return st.videos }))
 	case "collection/createCollection":
 		s.handleTheaterCollectionCreate(w, r)
 	case "collection/renameCollection":
@@ -558,6 +558,14 @@ func (s *Server) handleTheaterTMDB(w http.ResponseWriter, r *http.Request) {
 	s.theater.tmdb = map[string]any{"tmdb_set": map[string]any{"api_secret_key": req.Set.Key}}
 	s.mu.Unlock()
 	s.writeOK(w, map[string]any{})
+}
+
+// theaterVideoSnapshot copies one video list under the lock, so the handler
+// does not read the state while a write mutates it.
+func (s *Server) theaterVideoSnapshot(pick func(*theaterState) []map[string]any) []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]map[string]any(nil), pick(&s.theater)...)
 }
 
 func (s *Server) handleTheaterVideos(w http.ResponseWriter, r *http.Request, videos []map[string]any) {

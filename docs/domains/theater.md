@@ -68,7 +68,8 @@ this slice.
   `metadata_scraper_struct_arr`, the `read_local_info_first` /
   `nfo_info_save_to_local` / `auto_add_to_collection` /
   `pic_res_save_to_media_dir` switches, `filter_switch`/`filter_size`,
-  `tv_visible`, `scan_status`, `scanned_files`/`success_files`/`total_files`,
+  `tv_visible`, `custom_cover`, `scan_not_use_ai`, `tv_rule_id`,
+  `scan_status`, `scanned_files`/`success_files`/`total_files`,
   `media_lib_content_num`, `progress`, `order_sn`, `uid`, `can_manage`,
   `can_view`, and the user list.
 - **Scan status** — `0` and `4` idle/finished, `3` scanning, `5`
