@@ -75,5 +75,7 @@ can be overridden with UGREEN_CONFIG_DIR.`,
 	root.AddCommand(newSnapshotCmd(a))
 	root.AddCommand(newDownloadsCmd(a))
 	root.AddCommand(newPhotosCmd(a))
+	root.AddCommand(newTheaterCmd(a))
+	root.AddCommand(newRecycleCmd(a))
 	return root
 }
