@@ -327,6 +327,31 @@ func TestRemove(t *testing.T) {
 	}
 }
 
+func TestRemoveUsesRunningFlag(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	// The default finished task is id 2. Removing it with running=false must
+	// touch the finished listing, not the running one.
+	if err := downloads.Remove(context.Background(), c, 2, false, false); err != nil {
+		t.Fatalf("Remove(completed): %v", err)
+	}
+	running, err := downloads.List(context.Background(), c)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	completed, err := downloads.Completed(context.Background(), c)
+	if err != nil {
+		t.Fatalf("Completed: %v", err)
+	}
+	if len(running) != 1 || running[0].ID != 1 {
+		t.Errorf("running = %+v, want the untouched running task", running)
+	}
+	if len(completed) != 0 {
+		t.Errorf("completed = %+v, want the finished task removed", completed)
+	}
+}
+
 func TestRemoveRequiresID(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)

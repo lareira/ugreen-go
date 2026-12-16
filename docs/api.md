@@ -11,7 +11,7 @@ with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth + system + users + groups + shared folders + volumes + files + apps + Sync & Backup + Logs + Snapshots landed (S1/S2/S3/S6/S7/S8/S11).** The auth endpoints below were
+> **Status: auth + system + users + groups + shared folders + volumes + files + apps + Sync & Backup + Logs + Snapshots + Downloads landed (S1/S2/S3/S6/S7/S8/S11).** The auth endpoints below were
 > captured from the web UI; `/v1/verify/check`, `/v1/verify/login`,
 > `/v1/verify/heartbeat`, `/v1/verify/is_login`, and `/v1/verify/logout` are
 > additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
@@ -60,7 +60,13 @@ timestamp. Pagination via `page` / `page_size` query parameters.
 > listings — follow the `metaneutrons/ugos-cli` reconstruction (a HAR
 > capture plus the app's bundles, verified against a live NAS on
 > 2026-08-19) and are implemented with the `snapshots` package (issue
-> #22); the env-gated integration tests are the live verification step.
+> #22); the env-gated integration tests are the live verification step. The
+> download-center endpoints — the target directory, global speed, running/
+> finished listings, multipart add, and query-string delete — follow the
+> `metaneutrons/ugos-cli` reconstruction (read side verified there against a
+> live NAS) and are implemented with the `downloads` package (issue #23);
+> the write endpoints are not yet live-verified by this repo, and the
+> env-gated integration tests are the live verification step.
 > The rest of the inventory is
 > populated as endpoints are captured and verified; each entry is added
 > together with its delivery slice and its per-domain doc in
@@ -606,7 +612,12 @@ Download-center management (issue #23), the download app
 [`metaneutrons/ugos-cli`](https://github.com/metaneutrons/ugos-cli); the
 read side was verified there against a live NAS, and this repo's env-gated
 integration tests are the live verification step. All endpoints require auth
-headers and answer plain requests over HTTPS.
+headers. The read endpoints answer plain requests over HTTPS. The
+reconstruction's client routes the listings and `deleteTask` through its
+encrypted transport, but its encryption notes explain that UGOS only wraps
+requests when the connection is not HTTPS; this SDK speaks HTTPS and sends
+plain requests. The write endpoints (`add` and `deleteTask`) are not yet
+live-verified by this repo.
 
 | Method | Path | Notes |
 | --- | --- | --- |

@@ -8,10 +8,15 @@ installed, its endpoints answer 404.
 The reconstruction follows the [`metaneutrons/ugos-cli`][ugos-cli]
 download-center notes: the read side was verified there against a live NAS,
 and this repo's env-gated integration tests are the live verification step.
-Unlike the file manager, the download center answers plain requests over
-HTTPS; no request encryption is involved.
+The reconstruction's Rust client routes the listings and `deleteTask`
+through its encrypted-transport helper and labels the write side less
+verified; its [encryption notes][ugos-encryption] explain that UGOS only
+wraps requests when the connection is **not** HTTPS. This SDK speaks HTTPS
+and sends plain requests, as the web UI does there. The write endpoints
+(`add` and `deleteTask`) are not yet live-verified by this repo.
 
 [ugos-cli]: https://github.com/metaneutrons/ugos-cli/blob/main/docs/api-downloadcenter.md
+[ugos-encryption]: https://github.com/metaneutrons/ugos-cli/blob/main/docs/api-encryption.md
 
 ## Endpoints
 
@@ -64,7 +69,9 @@ total is reached.
   and returns a `*client.TaskFailedError` when it failed.
 - `downloads.Remove(ctx, c, id, deleteFile, running)` — delete a task by its
   numeric `id`. `deleteFile` also removes the fetched file; `running` marks
-  the task as in flight (`is_download: true`) rather than finished.
+  the task as in flight (`is_download: true`) rather than finished. This
+  write endpoint follows the reconstruction and is not yet live-verified by
+  this repo's tests.
 
 ## Notes
 

@@ -427,7 +427,6 @@ func (s *Server) handleDownloadRemove(w http.ResponseWriter, r *http.Request) {
 		s.Error(w, client.CodeValidation, "ids is required")
 		return
 	}
-	s.mu.Lock()
 	remove := func(tasks []map[string]any) []map[string]any {
 		kept := tasks[:0]
 		for _, t := range tasks {
@@ -437,8 +436,15 @@ func (s *Server) handleDownloadRemove(w http.ResponseWriter, r *http.Request) {
 		}
 		return kept
 	}
-	s.downloadRunning = remove(s.downloadRunning)
-	s.downloadCompleted = remove(s.downloadCompleted)
+	s.mu.Lock()
+	// is_download selects the listing the task lives in: true while it is in
+	// flight, false once it has finished. Wrong flags leave the task in place,
+	// so tests catch a mismatched running/finished choice.
+	if query.Get("is_download") == "true" {
+		s.downloadRunning = remove(s.downloadRunning)
+	} else {
+		s.downloadCompleted = remove(s.downloadCompleted)
+	}
 	s.mu.Unlock()
 	s.Success(w, map[string]any{"result": ""})
 }

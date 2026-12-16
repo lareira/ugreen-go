@@ -302,7 +302,9 @@ func urlTaskIDs(ctx context.Context, c *client.Client, downloadURL string) (map[
 // asynchronous: Add returns a task handle polled through both download
 // listings; callers block on completion with Wait. A non-zero task error is
 // reported by Wait as a *client.TaskFailedError. SaveDir is the target
-// directory; an empty value uses the download center's configured path.
+// directory; an empty value uses the download center's configured path. The
+// add response's shape is not pinned by a capture, and this write endpoint is
+// not yet live-verified by this repo's tests.
 func Add(ctx context.Context, c *client.Client, downloadURL, saveDir string, opts ...client.TaskOption) (*client.Task, error) {
 	downloadURL = strings.TrimSpace(downloadURL)
 	saveDir = strings.TrimSpace(saveDir)
