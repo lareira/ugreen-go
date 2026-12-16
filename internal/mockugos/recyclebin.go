@@ -147,9 +147,10 @@ func (s *Server) handleRecycle(w http.ResponseWriter, r *http.Request, name stri
 		s.recycle.lastBody[key] = string(body)
 		r.Body = newBody(body)
 	}
+	errValue, fail := s.recycle.errors[key]
 	s.mu.Unlock()
-	if e, ok := s.recycle.errors[key]; ok {
-		s.Error(w, e.code, e.msg)
+	if fail {
+		s.Error(w, errValue.code, errValue.msg)
 		return true
 	}
 	sw(s, w, r)
@@ -371,9 +372,28 @@ func (s *Server) handleRecycleDirList(w http.ResponseWriter, raw []byte) {
 		})
 		return
 	}
-	// A root lists the bins themselves.
+	// A root lists the bins themselves. root_type 2 is the signed-in
+	// account's own bin, 3 the shares, 4 every user bin.
+	selected := s.recycle.bins
+	if body.RootType == 2 {
+		selected = nil
+		for _, b := range s.recycle.bins {
+			if b["name"] == "agent" {
+				selected = []map[string]any{b}
+				break
+			}
+		}
+		if selected == nil {
+			for _, b := range s.recycle.bins {
+				if b["user_id"].(int) != 0 {
+					selected = []map[string]any{b}
+					break
+				}
+			}
+		}
+	}
 	bins := []map[string]any{}
-	for _, b := range s.recycle.bins {
+	for _, b := range selected {
 		if body.RootType == 3 && b["share_id"].(int) == 0 {
 			continue
 		}

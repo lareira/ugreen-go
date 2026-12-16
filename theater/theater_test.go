@@ -360,6 +360,15 @@ func TestCollectionValidation(t *testing.T) {
 	if err := theater.DeleteCollection(context.Background(), c, 1, 0); !errors.As(err, &verr) {
 		t.Errorf("DeleteCollection(library 0) = %v, want a validation error", err)
 	}
+	if err := theater.AddCategoriesToCollection(context.Background(), c, 1, 1, []int{0}); !errors.As(err, &verr) {
+		t.Errorf("AddCategoriesToCollection with id 0 = %v, want a validation error", err)
+	}
+	if err := theater.DeleteRecentlyPlayed(context.Background(), c, 1, []int{0}); !errors.As(err, &verr) {
+		t.Errorf("DeleteRecentlyPlayed with id 0 = %v, want a validation error", err)
+	}
+	if err := theater.ModifyUserPermissions(context.Background(), c, 1008, []theater.UserPermission{{LibraryID: 0}}); !errors.As(err, &verr) {
+		t.Errorf("ModifyUserPermissions with library 0 = %v, want a validation error", err)
+	}
 }
 
 func TestSearch(t *testing.T) {

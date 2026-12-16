@@ -485,14 +485,25 @@ func validateLibrary(req LibraryCreateRequest) error {
 	return v.Err()
 }
 
-// CreateLibrary creates a media library and returns its id and any refused
-// paths.
-func CreateLibrary(ctx context.Context, c *client.Client, req LibraryCreateRequest) (*LibraryWriteResult, error) {
+// LibraryBody builds and validates the body a library create or modify sends.
+// CLI and MCP dry-runs use it so the preview and the live request cannot
+// drift.
+func LibraryBody(req LibraryCreateRequest) (map[string]any, error) {
 	if err := validateLibrary(req); err != nil {
 		return nil, err
 	}
+	return libraryBody(req), nil
+}
+
+// CreateLibrary creates a media library and returns its id and any refused
+// paths.
+func CreateLibrary(ctx context.Context, c *client.Client, req LibraryCreateRequest) (*LibraryWriteResult, error) {
+	body, err := LibraryBody(req)
+	if err != nil {
+		return nil, err
+	}
 	var out LibraryWriteResult
-	if err := c.Post(ctx, "/v1/video/media_lib/create", libraryBody(req), &out); err != nil {
+	if err := c.Post(ctx, "/v1/video/media_lib/create", body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -505,11 +516,12 @@ func ModifyLibrary(ctx context.Context, c *client.Client, req LibraryCreateReque
 	if err := idError("media_lib_set_id", req.ID); err != nil {
 		return nil, err
 	}
-	if err := validateLibrary(req); err != nil {
+	body, err := LibraryBody(req)
+	if err != nil {
 		return nil, err
 	}
 	var out LibraryWriteResult
-	if err := c.Post(ctx, "/v1/video/media_lib/modify", libraryBody(req), &out); err != nil {
+	if err := c.Post(ctx, "/v1/video/media_lib/modify", body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -634,6 +646,7 @@ func Scan(ctx context.Context, c *client.Client, req ScanRequest, opts ...client
 		st := client.TaskStatus{ID: id, Status: client.TaskRunning}
 		busy := false
 		changed := false
+		scanned, total := 0, 0
 		for _, e := range entries {
 			if req.LibraryID > 0 && e.ID != req.LibraryID {
 				continue
@@ -641,12 +654,14 @@ func Scan(ctx context.Context, c *client.Client, req ScanRequest, opts ...client
 			if e.Status.Busy() {
 				busy = true
 			}
-			if e.TotalFiles > 0 {
-				st.Progress = e.ScannedFiles * 100 / e.TotalFiles
-			}
+			scanned += e.ScannedFiles
+			total += e.TotalFiles
 			if baselineErr == nil && !sameScan(baseline, e) {
 				changed = true
 			}
+		}
+		if total > 0 {
+			st.Progress = scanned * 100 / total
 		}
 		mu.Lock()
 		defer mu.Unlock()
@@ -737,6 +752,9 @@ func ModifyUserPermissions(ctx context.Context, c *client.Client, uid int, perms
 	if perms != nil {
 		rows := make([]map[string]any, 0, len(perms))
 		for _, p := range perms {
+			if err := idError("user_media_lib_permission_arr.media_lib_set_id", p.LibraryID); err != nil {
+				return err
+			}
 			rows = append(rows, map[string]any{
 				"media_lib_set_id": p.LibraryID,
 				"can_view":         p.CanView,
@@ -968,8 +986,9 @@ func CollectionContent(ctx context.Context, c *client.Client, collectionID, libr
 	return &out, nil
 }
 
-// CreateCollection creates a collection in a library.
-func CreateCollection(ctx context.Context, c *client.Client, libraryID int, name string) (*Collection, error) {
+// CreateCollectionBody builds and validates the body a collection create
+// sends.
+func CreateCollectionBody(libraryID int, name string) (map[string]any, error) {
 	if err := idError("media_lib_set_id", libraryID); err != nil {
 		return nil, err
 	}
@@ -979,7 +998,15 @@ func CreateCollection(ctx context.Context, c *client.Client, libraryID int, name
 	if err := v.Err(); err != nil {
 		return nil, err
 	}
-	body := map[string]any{"name": name, "media_lib_set_id": libraryID}
+	return map[string]any{"name": name, "media_lib_set_id": libraryID}, nil
+}
+
+// CreateCollection creates a collection in a library.
+func CreateCollection(ctx context.Context, c *client.Client, libraryID int, name string) (*Collection, error) {
+	body, err := CreateCollectionBody(libraryID, name)
+	if err != nil {
+		return nil, err
+	}
 	var out Collection
 	if err := c.Post(ctx, "/v1/video/collection/createCollection", body, &out); err != nil {
 		return nil, err
@@ -987,21 +1014,30 @@ func CreateCollection(ctx context.Context, c *client.Client, libraryID int, name
 	return &out, nil
 }
 
-// RenameCollection renames a collection.
-func RenameCollection(ctx context.Context, c *client.Client, collectionID, libraryID int, name string) error {
+// RenameCollectionBody builds and validates the body a collection rename
+// sends.
+func RenameCollectionBody(collectionID, libraryID int, name string) (map[string]any, error) {
 	if err := idError("collection_id", collectionID); err != nil {
-		return err
+		return nil, err
 	}
 	if err := idError("media_lib_set_id", libraryID); err != nil {
-		return err
+		return nil, err
 	}
 	name = strings.TrimSpace(name)
 	var v validate.Validator
 	v.Required("name", name)
 	if err := v.Err(); err != nil {
+		return nil, err
+	}
+	return map[string]any{"collection_id": collectionID, "media_lib_set_id": libraryID, "name": name}, nil
+}
+
+// RenameCollection renames a collection.
+func RenameCollection(ctx context.Context, c *client.Client, collectionID, libraryID int, name string) error {
+	body, err := RenameCollectionBody(collectionID, libraryID, name)
+	if err != nil {
 		return err
 	}
-	body := map[string]any{"collection_id": collectionID, "media_lib_set_id": libraryID, "name": name}
 	return c.Post(ctx, "/v1/video/collection/renameCollection", body, nil)
 }
 
@@ -1011,15 +1047,24 @@ func ModifyCollection(ctx context.Context, c *client.Client, body map[string]any
 	return c.Post(ctx, "/v1/video/collection/modifyCollection", body, nil)
 }
 
-// DeleteCollection deletes a collection. Its videos stay in the library.
-func DeleteCollection(ctx context.Context, c *client.Client, collectionID, libraryID int) error {
+// DeleteCollectionBody builds and validates the body a collection delete
+// sends.
+func DeleteCollectionBody(collectionID, libraryID int) (map[string]any, error) {
 	if err := idError("collection_id", collectionID); err != nil {
-		return err
+		return nil, err
 	}
 	if err := idError("media_lib_set_id", libraryID); err != nil {
+		return nil, err
+	}
+	return map[string]any{"collection_id": collectionID, "media_lib_set_id": libraryID}, nil
+}
+
+// DeleteCollection deletes a collection. Its videos stay in the library.
+func DeleteCollection(ctx context.Context, c *client.Client, collectionID, libraryID int) error {
+	body, err := DeleteCollectionBody(collectionID, libraryID)
+	if err != nil {
 		return err
 	}
-	body := map[string]any{"collection_id": collectionID, "media_lib_set_id": libraryID}
 	return c.DeleteWithBody(ctx, "/v1/video/collection/deleteCollection", body, nil)
 }
 
@@ -1053,6 +1098,11 @@ func AddCategoriesToCollection(ctx context.Context, c *client.Client, libraryID,
 	}
 	if len(categoryIDs) == 0 {
 		return &validate.Error{Fields: []validate.FieldError{{Field: "category_ids", Msg: "must contain at least one id"}}}
+	}
+	for _, id := range categoryIDs {
+		if err := idError("category_ids", id); err != nil {
+			return err
+		}
 	}
 	body := map[string]any{"media_lib_set_id": libraryID, "collection_id": collectionID, "category_ids": categoryIDs}
 	return c.Post(ctx, "/v1/video/collection/bulkAddToCollection", body, nil)
@@ -1109,6 +1159,11 @@ func MarkPlayed(ctx context.Context, c *client.Client, body map[string]any) erro
 func DeleteRecentlyPlayed(ctx context.Context, c *client.Client, delType int, ids []int) error {
 	if len(ids) == 0 {
 		return &validate.Error{Fields: []validate.FieldError{{Field: "recently_played_id_arr", Msg: "must contain at least one id"}}}
+	}
+	for _, id := range ids {
+		if err := idError("recently_played_id_arr", id); err != nil {
+			return err
+		}
 	}
 	body := map[string]any{"del_type": delType, "recently_played_id_arr": ids}
 	return c.Post(ctx, "/v1/video/recently_played/delete", body, nil)

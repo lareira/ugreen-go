@@ -310,54 +310,89 @@ func checkBins(paths []string) error {
 	return nil
 }
 
+// RestoreBody validates the paths and builds the restore body. CLI and MCP
+// dry-runs use it so the preview and the live request cannot drift.
+func RestoreBody(paths []string) (map[string]any, error) {
+	if err := checkBins(paths); err != nil {
+		return nil, err
+	}
+	return map[string]any{"paths": cleanStrings(paths)}, nil
+}
+
 // Restore puts files back where they were deleted from. UGOS takes no
 // destination and no rule for a name that is taken.
 func Restore(ctx context.Context, c *client.Client, paths []string) error {
-	if err := checkBins(paths); err != nil {
+	body, err := RestoreBody(paths)
+	if err != nil {
 		return err
 	}
-	return c.Post(ctx, "/v1/filemgr/restoreRecycle", map[string]any{"paths": cleanStrings(paths)}, nil)
+	return c.Post(ctx, "/v1/filemgr/restoreRecycle", body, nil)
+}
+
+// EmptyBody validates the paths and builds the empty body for named bins.
+func EmptyBody(paths []string) (map[string]any, error) {
+	if err := checkBins(paths); err != nil {
+		return nil, err
+	}
+	return map[string]any{"paths": cleanStrings(paths)}, nil
 }
 
 // Empty empties the named #recycle folders. Use EmptyPlace to empty a whole
 // root. The files are deleted for good, so force must be true.
 func Empty(ctx context.Context, c *client.Client, paths []string, force bool) error {
-	cleaned := cleanStrings(paths)
-	if err := checkBins(cleaned); err != nil {
+	body, err := EmptyBody(paths)
+	if err != nil {
 		return err
 	}
 	if !force {
 		return &validate.Error{Fields: []validate.FieldError{{Field: "force", Msg: "emptying a recycle bin deletes its files for good"}}}
 	}
-	return c.Post(ctx, "/v1/filemgr/emptyRecycleBin", map[string]any{"paths": cleaned}, nil)
+	return c.Post(ctx, "/v1/filemgr/emptyRecycleBin", body, nil)
 }
 
 // EmptyPlace empties a whole root. The files are deleted for good, so force
 // must be true.
 func EmptyPlace(ctx context.Context, c *client.Client, place Place, force bool) error {
-	switch place {
-	case PlacePersonal, PlaceCommon, PlaceUsers:
-	default:
-		return &validate.Error{Fields: []validate.FieldError{{Field: "place", Msg: "must be 2 (personal), 3 (common), or 4 (users)"}}}
+	body, err := EmptyPlaceBody(place)
+	if err != nil {
+		return err
 	}
 	if !force {
 		return &validate.Error{Fields: []validate.FieldError{{Field: "force", Msg: "emptying a recycle bin deletes its files for good"}}}
 	}
-	body := map[string]any{"paths": []string{}, "root_type": int(place)}
 	return c.Post(ctx, "/v1/filemgr/emptyRecycleBin", body, nil)
+}
+
+// EmptyPlaceBody validates a root and builds the whole-root empty body.
+func EmptyPlaceBody(place Place) (map[string]any, error) {
+	switch place {
+	case PlacePersonal, PlaceCommon, PlaceUsers:
+	default:
+		return nil, &validate.Error{Fields: []validate.FieldError{{Field: "place", Msg: "must be 2 (personal), 3 (common), or 4 (users)"}}}
+	}
+	return map[string]any{"paths": []string{}, "root_type": int(place)}, nil
+}
+
+// DeleteForeverBody validates the paths and builds the permanent-delete
+// body.
+func DeleteForeverBody(paths []string) (map[string]any, error) {
+	if err := checkBins(paths); err != nil {
+		return nil, err
+	}
+	return map[string]any{"paths": cleanStrings(paths), "forever": true}, nil
 }
 
 // DeleteForever deletes files in a bin permanently. The paths must be inside
 // a bin and force must be true: the same call on a live path deletes live
 // files.
 func DeleteForever(ctx context.Context, c *client.Client, paths []string, force bool) error {
-	if err := checkBins(paths); err != nil {
+	body, err := DeleteForeverBody(paths)
+	if err != nil {
 		return err
 	}
 	if !force {
 		return &validate.Error{Fields: []validate.FieldError{{Field: "force", Msg: "deleting from a recycle bin cannot be undone"}}}
 	}
-	body := map[string]any{"paths": cleanStrings(paths), "forever": true}
 	return c.Post(ctx, "/v2/filemgr/delPaths", body, nil)
 }
 
@@ -472,6 +507,16 @@ func planBody(spec PlanSpec, now int64, id int) (map[string]any, error) {
 	}
 	if !spec.All && len(spec.Shares) == 0 && len(spec.Users) == 0 {
 		return nil, &validate.Error{Fields: []validate.FieldError{{Field: "targets", Msg: "a plan covers every bin or names shares or users"}}}
+	}
+	for _, id := range spec.Shares {
+		if id <= 0 {
+			return nil, &validate.Error{Fields: []validate.FieldError{{Field: "share_ids", Msg: "must contain positive ids"}}}
+		}
+	}
+	for _, id := range spec.Users {
+		if id <= 0 {
+			return nil, &validate.Error{Fields: []validate.FieldError{{Field: "user_ids", Msg: "must contain positive ids"}}}
+		}
 	}
 	cleaningType := int(spec.Kind)
 	var interval, unit int

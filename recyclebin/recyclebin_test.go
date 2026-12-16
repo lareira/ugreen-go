@@ -138,6 +138,13 @@ func TestListAndListAt(t *testing.T) {
 	if len(bins) != 1 || bins[0].Name != "media" {
 		t.Fatalf("bin list = %+v", bins)
 	}
+	personal, err := recyclebin.List(context.Background(), c, recyclebin.PlacePersonal)
+	if err != nil {
+		t.Fatalf("List(personal): %v", err)
+	}
+	if len(personal) != 1 || personal[0].Name != "agent" {
+		t.Errorf("personal bin list = %+v, want the agent bin", personal)
+	}
 	files, err := recyclebin.ListAt(context.Background(), c, "/volume1/media/#recycle")
 	if err != nil {
 		t.Fatalf("ListAt: %v", err)
@@ -213,6 +220,30 @@ func TestRestoreEmptyDelete(t *testing.T) {
 	}
 }
 
+func TestBodyBuildersValidate(t *testing.T) {
+	var verr *validate.Error
+	if _, err := recyclebin.RestoreBody([]string{"/volume1/media/live.txt"}); !errors.As(err, &verr) {
+		t.Errorf("RestoreBody on a live path = %v, want a validation error", err)
+	}
+	if _, err := recyclebin.EmptyBody(nil); !errors.As(err, &verr) {
+		t.Errorf("EmptyBody with no paths = %v, want a validation error", err)
+	}
+	if _, err := recyclebin.DeleteForeverBody([]string{"/volume1/media/#recycle/../live.txt"}); !errors.As(err, &verr) {
+		t.Errorf("DeleteForeverBody with traversal = %v, want a validation error", err)
+	}
+	body, err := recyclebin.RestoreBody([]string{" /volume1/media/#recycle/old.txt "})
+	if err != nil {
+		t.Fatalf("RestoreBody: %v", err)
+	}
+	paths, _ := body["paths"].([]string)
+	if len(paths) != 1 || paths[0] != "/volume1/media/#recycle/old.txt" {
+		t.Errorf("RestoreBody paths = %v, want the trimmed path", body["paths"])
+	}
+	if _, err := recyclebin.EmptyPlaceBody(recyclebin.Place(9)); !errors.As(err, &verr) {
+		t.Errorf("EmptyPlaceBody(9) = %v, want a validation error", err)
+	}
+}
+
 func TestPlans(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
@@ -274,6 +305,8 @@ func TestPlanValidation(t *testing.T) {
 		{Kind: recyclebin.KindRetention, Days: 0, Time: "12:00:00", All: true},
 		{Kind: recyclebin.KindTimed, Time: "12:00:00", All: true, FirstRun: 900, Every: 2, Unit: 4},
 		{Kind: recyclebin.KindTimed, Time: "12:00:00", All: true, FirstRun: 2000, Every: 2, Unit: 3},
+		{Kind: recyclebin.KindRetention, Days: 7, Time: "12:00:00", Shares: []int{0}},
+		{Kind: recyclebin.KindRetention, Days: 7, Time: "12:00:00", Users: []int{-1}},
 	} {
 		if _, err := recyclebin.AddPlan(context.Background(), c, spec, now); err == nil {
 			t.Errorf("AddPlan(%+v) = nil, want a validation error", spec)

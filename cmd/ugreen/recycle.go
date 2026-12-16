@@ -254,7 +254,11 @@ func newRecycleRestoreCmd(a *app) *cobra.Command {
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if a.dryRun {
-				return a.previewRequest(http.MethodPost, "/v1/filemgr/restoreRecycle", map[string]any{"paths": args})
+				body, err := recyclebin.RestoreBody(args)
+				if err != nil {
+					return err
+				}
+				return a.previewRequest(http.MethodPost, "/v1/filemgr/restoreRecycle", body)
 			}
 			c, _, err := a.clientWithSession()
 			if err != nil {
@@ -281,17 +285,23 @@ func newRecycleEmptyCmd(a *app) *cobra.Command {
 			if !force {
 				return errors.New("emptying a recycle bin deletes its files for good; pass --force")
 			}
-			var body map[string]any
-			if len(args) > 0 {
-				body = map[string]any{"paths": args}
-			} else {
-				p, err := recyclebin.ParsePlace(place)
+			if a.dryRun {
+				var (
+					body map[string]any
+					err  error
+				)
+				if len(args) > 0 {
+					body, err = recyclebin.EmptyBody(args)
+				} else {
+					p, parseErr := recyclebin.ParsePlace(place)
+					if parseErr != nil {
+						return parseErr
+					}
+					body, err = recyclebin.EmptyPlaceBody(p)
+				}
 				if err != nil {
 					return err
 				}
-				body = map[string]any{"paths": []string{}, "root_type": int(p)}
-			}
-			if a.dryRun {
 				return a.previewRequest(http.MethodPost, "/v1/filemgr/emptyRecycleBin", body)
 			}
 			c, _, err := a.clientWithSession()
@@ -328,9 +338,11 @@ func newRecycleDeleteCmd(a *app) *cobra.Command {
 				return errors.New("deleting from a recycle bin cannot be undone; pass --force")
 			}
 			if a.dryRun {
-				return a.previewRequest(http.MethodPost, "/v2/filemgr/delPaths", map[string]any{
-					"paths": args, "forever": true,
-				})
+				body, err := recyclebin.DeleteForeverBody(args)
+				if err != nil {
+					return err
+				}
+				return a.previewRequest(http.MethodPost, "/v2/filemgr/delPaths", body)
 			}
 			c, _, err := a.clientWithSession()
 			if err != nil {

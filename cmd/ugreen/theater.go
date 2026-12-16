@@ -181,12 +181,11 @@ required; --tv shows the library's TV tab.`,
 				MetadataScrapers: []theater.MetadataScraper{{ID: 1, Enabled: true}},
 			}
 			if a.dryRun {
-				return a.previewRequest(http.MethodPost, "/v1/video/media_lib/create", map[string]any{
-					"media_lib_set": map[string]any{
-						"media_name": name, "language": language, "media_lib_folder_arr": folders,
-						"tv_visible": tv,
-					},
-				})
+				body, err := theater.LibraryBody(req)
+				if err != nil {
+					return err
+				}
+				return a.previewRequest(http.MethodPost, "/v1/video/media_lib/create", body)
 			}
 			c, _, err := a.clientWithSession()
 			if err != nil {
@@ -617,9 +616,11 @@ func newTheaterCollectionCreateCmd(a *app) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if a.dryRun {
-				return a.previewRequest(http.MethodPost, "/v1/video/collection/createCollection", map[string]any{
-					"name": strings.TrimSpace(args[0]), "media_lib_set_id": library,
-				})
+				body, err := theater.CreateCollectionBody(library, args[0])
+				if err != nil {
+					return err
+				}
+				return a.previewRequest(http.MethodPost, "/v1/video/collection/createCollection", body)
 			}
 			c, _, err := a.clientWithSession()
 			if err != nil {
@@ -650,9 +651,11 @@ func newTheaterCollectionRenameCmd(a *app) *cobra.Command {
 				return err
 			}
 			if a.dryRun {
-				return a.previewRequest(http.MethodPost, "/v1/video/collection/renameCollection", map[string]any{
-					"collection_id": id, "media_lib_set_id": library, "name": strings.TrimSpace(args[1]),
-				})
+				body, err := theater.RenameCollectionBody(id, library, args[1])
+				if err != nil {
+					return err
+				}
+				return a.previewRequest(http.MethodPost, "/v1/video/collection/renameCollection", body)
 			}
 			c, _, err := a.clientWithSession()
 			if err != nil {
@@ -682,9 +685,11 @@ func newTheaterCollectionDeleteCmd(a *app) *cobra.Command {
 				return err
 			}
 			if a.dryRun {
-				return a.previewRequest(http.MethodDelete, "/v1/video/collection/deleteCollection", map[string]any{
-					"collection_id": id, "media_lib_set_id": library,
-				})
+				body, err := theater.DeleteCollectionBody(id, library)
+				if err != nil {
+					return err
+				}
+				return a.previewRequest(http.MethodDelete, "/v1/video/collection/deleteCollection", body)
 			}
 			c, _, err := a.clientWithSession()
 			if err != nil {
