@@ -629,7 +629,9 @@ and finished shapes differ: running tasks carry `downloaded_size`,
 `is_zip_mode`. Both carry `id`, `task_id`, `download_file_name`,
 `download_url`, `save_dir`, `total_size`, `uname`, and `link_type`. A
 non-zero `error_code` is a failure (9 appears for a URL the NAS cannot
-reach); a finished task has a non-zero `download_completed_time`.
+reach); a finished task has a non-zero `download_completed_time`. `ext` and
+`index` are reported on running tasks but intentionally unmodeled: their
+wire types were not verified, so the SDK ignores them.
 
 `download/add` takes the multipart fields `is_batch` (`"false"`), `save_dir`,
 and `download_url`. `download/deleteTask` carries `ids` (the **numeric `id`**

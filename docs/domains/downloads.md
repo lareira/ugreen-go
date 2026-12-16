@@ -39,7 +39,9 @@ HTTPS; no request encryption is involved.
   finished one adds `download_completed_time`, `uploaded_size`,
   `seeding_status`, and `is_zip_mode`. A non-zero `error_code` is a failure
   (9 appears for a URL the NAS cannot reach); a finished task has a non-zero
-  `download_completed_time`.
+  `download_completed_time`. UGOS also reports `ext` and `index` on running
+  tasks; their wire types were not verified, so the SDK leaves them
+  intentionally unmodeled and ignores them.
 
 Both listings wrap the array with `{result, total}`. `result` is **null
 rather than `[]`** when a page holds no tasks, so the SDK treats a null

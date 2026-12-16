@@ -174,11 +174,14 @@ configured path is used. With --dry-run the request is previewed without
 sending it (the target directory is still resolved when --dir is omitted).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			downloadURL := strings.TrimSpace(args[0])
+			if downloadURL == "" {
+				return errors.New("url is required")
+			}
 			c, _, err := a.clientWithSession()
 			if err != nil {
 				return err
 			}
-			downloadURL := strings.TrimSpace(args[0])
 			dir := strings.TrimSpace(saveDir)
 			if dir == "" {
 				target, err := downloads.Target(cmd.Context(), c)

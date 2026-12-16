@@ -215,6 +215,9 @@ type Server struct {
 	downloadLastQuery map[string]url.Values  // last query per endpoint, for tests
 	downloadErrors    map[string]downloadErr // per-endpoint failure knobs, for tests
 	downloadOmitTotal bool                   // omit the listings' total field, for tests
+	downloadOmitAddID bool                   // omit the add response id/task_id, for tests
+	downloadHideAdded bool                   // keep a newly added task out of the listings, for tests
+	downloadHidden    []map[string]any       // tasks added but not yet listed, for tests
 
 	syncbackupGeneral       map[string]any
 	syncbackupWarnings      []map[string]any
@@ -409,6 +412,7 @@ func New(t *testing.T) *Server {
 		snapshotErrors:    make(map[string]snapshotErr),
 
 		downloadRunning:   defaultRunningDownloads(),
+		downloadHidden:    []map[string]any{},
 		downloadCompleted: defaultCompletedDownloads(),
 		downloadPath:      defaultDownloadPath(),
 		downloadSpeed:     defaultDownloadSpeed(),

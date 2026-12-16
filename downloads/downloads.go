@@ -188,9 +188,10 @@ func list(ctx context.Context, c *client.Client, path string) ([]Task, error) {
 // carry an id or task_id; when it carries neither, the task is found by its
 // URL. The fields are matched in that order.
 type taskRef struct {
-	id     int
-	taskID string
-	url    string
+	id      int
+	taskID  string
+	url     string
+	exclude map[int]struct{} // ids that carried the URL before Add queued the task
 }
 
 // handleID is the id reported by the task handle.
@@ -222,7 +223,8 @@ func findTask(tasks []Task, ref taskRef) *Task {
 		case ref.taskID != "":
 			match = t.TaskID == ref.taskID
 		case ref.url != "":
-			match = t.DownloadURL == ref.url
+			_, seen := ref.exclude[t.ID]
+			match = t.DownloadURL == ref.url && !seen
 		}
 		if match && (best == nil || t.ID > best.ID) {
 			best = t
@@ -277,6 +279,24 @@ func multipartForm(fields url.Values) ([]byte, string, error) {
 	return buf.Bytes(), mw.FormDataContentType(), nil
 }
 
+// urlTaskIDs returns the ids of the tasks already carrying the URL, across
+// both listings. Add snapshots them before queueing so the URL fallback (used
+// when the add response does not identify the task) cannot match an older
+// task with the same URL.
+func urlTaskIDs(ctx context.Context, c *client.Client, downloadURL string) (map[int]struct{}, error) {
+	tasks, err := All(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[int]struct{})
+	for _, t := range tasks {
+		if t.DownloadURL == downloadURL {
+			ids[t.ID] = struct{}{}
+		}
+	}
+	return ids, nil
+}
+
 // Add queues a URL for the NAS to fetch (POST
 // /v1/downloadCenter/download/add, multipart/form-data). The operation is
 // asynchronous: Add returns a task handle polled through both download
@@ -302,6 +322,13 @@ func Add(ctx context.Context, c *client.Client, downloadURL, saveDir string, opt
 	if err := v.Err(); err != nil {
 		return nil, err
 	}
+	// Snapshot the tasks that already carry this URL before queueing: the add
+	// response may carry no id, and the URL fallback must not bind Wait to an
+	// older task while the new one is still appearing.
+	existing, err := urlTaskIDs(ctx, c, downloadURL)
+	if err != nil {
+		return nil, err
+	}
 	form := url.Values{
 		"is_batch":     {"false"},
 		"save_dir":     {saveDir},
@@ -324,7 +351,7 @@ func Add(ctx context.Context, c *client.Client, downloadURL, saveDir string, opt
 		TaskID string `json:"task_id"`
 	}
 	_ = json.Unmarshal(raw, &created)
-	ref := taskRef{id: created.ID, taskID: created.TaskID, url: downloadURL}
+	ref := taskRef{id: created.ID, taskID: created.TaskID, url: downloadURL, exclude: existing}
 	return client.NewTaskFunc(c, ref.handleID(), func(ctx context.Context) (client.TaskStatus, error) {
 		return taskStatus(ctx, c, ref)
 	}, opts...), nil

@@ -145,6 +145,25 @@ func TestDownloadsStatusDryRunRejected(t *testing.T) {
 	}
 }
 
+func TestDownloadsAddRequiresURL(t *testing.T) {
+	s := newMock(t)
+	dir := loginCLI(t, s)
+
+	_, stderr, code := runCLI(t, dir, append([]string{"downloads", "add", "   "}, downloadsArgs(s)...)...)
+	if code == 0 {
+		t.Fatal("downloads add blank URL exit code = 0, want failure")
+	}
+	if !strings.Contains(stderr, "url is required") {
+		t.Errorf("stderr = %q, want the URL validation", stderr)
+	}
+	if got := s.DownloadRequestCount("path"); got != 0 {
+		t.Errorf("target requests = %d, want 0 before validation", got)
+	}
+	if got := s.DownloadRequestCount("add"); got != 0 {
+		t.Errorf("add requests = %d, want 0 before validation", got)
+	}
+}
+
 func TestDownloadsAdd(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)

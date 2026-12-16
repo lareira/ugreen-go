@@ -242,6 +242,37 @@ func TestAddUsesConfiguredSaveDir(t *testing.T) {
 	}
 }
 
+func TestAddURLFallbackExcludesOlderTask(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	s.ClearDownloads()
+	s.SetDownloadAddOmitsID(true)
+	s.SetDownloadHideAdded(true)
+	const sameURL = "https://example.org/same.iso"
+	s.SeedCompletedDownload(sameURL)
+
+	task, err := downloads.Add(context.Background(), c, sameURL, "/volume1/download",
+		client.WithPollInterval(time.Millisecond))
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	// The older task with this URL is already done. The new task is not in the
+	// listings yet, so Status must report running rather than that older task.
+	status, err := task.Status(context.Background())
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if status.Status != client.TaskRunning {
+		t.Fatalf("Status = %q, want running rather than the older task's state", status.Status)
+	}
+
+	s.ShowHiddenDownloads()
+	s.CompleteDownload(s.LastDownloadID())
+	if _, err := task.Wait(context.Background()); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+}
+
 func TestAddRequiresURL(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)

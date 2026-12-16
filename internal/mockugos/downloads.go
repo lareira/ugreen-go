@@ -193,6 +193,48 @@ func (s *Server) ClearDownloads() {
 	defer s.mu.Unlock()
 	s.downloadRunning = []map[string]any{}
 	s.downloadCompleted = []map[string]any{}
+	s.downloadHidden = []map[string]any{}
+}
+
+// SetDownloadAddOmitsID makes the add endpoint answer with null instead of an
+// id/task_id, forcing the client to find the queued task by its URL.
+func (s *Server) SetDownloadAddOmitsID(omit bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.downloadOmitAddID = omit
+}
+
+// SetDownloadHideAdded makes the add endpoint create the task but leave it out
+// of both listings until ShowHiddenDownloads, simulating a task that has not
+// appeared yet.
+func (s *Server) SetDownloadHideAdded(hide bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.downloadHideAdded = hide
+}
+
+// ShowHiddenDownloads moves the tasks hidden by SetDownloadHideAdded into the
+// running listing.
+func (s *Server) ShowHiddenDownloads() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.downloadRunning = append(s.downloadRunning, s.downloadHidden...)
+	s.downloadHidden = []map[string]any{}
+}
+
+// SeedCompletedDownload adds a finished task with the given URL and returns its
+// id, for tests of the URL fallback.
+func (s *Server) SeedCompletedDownload(downloadURL string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.downloadSeq++
+	id := s.downloadSeq
+	t := downloadEntry(id, fmt.Sprintf("task-%d", id), downloadURL, "/volume1/download")
+	t["downloaded_size"] = t["total_size"]
+	t["plan"] = 100.0
+	t["download_completed_time"] = time.Now().Unix()
+	s.downloadCompleted = append(s.downloadCompleted, t)
+	return id
 }
 
 // SeedRunningDownloads appends n minimal running tasks, for paging tests.
@@ -287,7 +329,10 @@ func (s *Server) handleDownloadList(w http.ResponseWriter, r *http.Request, endp
 	all := tasks()
 	total := len(all)
 	start, end := pageBounds(page, limit, total)
-	pageTasks := append([]map[string]any(nil), all[start:end]...)
+	pageTasks := make([]map[string]any, 0, end-start)
+	for _, task := range all[start:end] {
+		pageTasks = append(pageTasks, cloneMap(task))
+	}
 	omitTotal := s.downloadOmitTotal
 	s.mu.Unlock()
 	var result any
@@ -339,8 +384,18 @@ func (s *Server) handleDownloadAdd(w http.ResponseWriter, r *http.Request) {
 	s.downloadSeq++
 	id := s.downloadSeq
 	taskID := fmt.Sprintf("task-%d", id)
-	s.downloadRunning = append(s.downloadRunning, downloadEntry(id, taskID, downloadURL, saveDir))
+	entry := downloadEntry(id, taskID, downloadURL, saveDir)
+	if s.downloadHideAdded {
+		s.downloadHidden = append(s.downloadHidden, entry)
+	} else {
+		s.downloadRunning = append(s.downloadRunning, entry)
+	}
+	omitID := s.downloadOmitAddID
 	s.mu.Unlock()
+	if omitID {
+		s.Success(w, nil)
+		return
+	}
 	s.Success(w, map[string]any{"id": id, "task_id": taskID})
 }
 
