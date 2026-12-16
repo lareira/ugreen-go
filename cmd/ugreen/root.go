@@ -74,5 +74,6 @@ can be overridden with UGREEN_CONFIG_DIR.`,
 	root.AddCommand(newNetworkCmd(a))
 	root.AddCommand(newSnapshotCmd(a))
 	root.AddCommand(newDownloadsCmd(a))
+	root.AddCommand(newPhotosCmd(a))
 	return root
 }

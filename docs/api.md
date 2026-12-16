@@ -1,17 +1,17 @@
 # UGOS Pro API — Endpoint Inventory
 
 Base URL: `https://<host>:9443/ugreen/` (version-less). Every endpoint
-path carries its API version prefix — `/v1/...` or `/v2/...` — so the
-version of an endpoint is readable where it is declared, and the wire
-path keeps a 1:1 match with the real NAS (captured traffic always
-carries `/ugreen/v1/` or `/ugreen/v2/`).
+path carries its API version prefix — `/v1/...`, `/v2/...`, or the Photos
+app's `/v5/...` — so the version of an endpoint is readable where it is
+declared, and the wire path keeps a 1:1 match with the real NAS (captured
+traffic carries `/ugreen/v1/`, `/ugreen/v2/`, and `/ugreen/v5/`).
 
 Response envelope: `{"code": 200, "msg": "success", "data": {...}, "time": ...}`,
 with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth + system + users + groups + shared folders + volumes + files + apps + Sync & Backup + Logs + Snapshots + Downloads landed (S1/S2/S3/S6/S7/S8/S11).** The auth endpoints below were
+> **Status: auth + system + users + groups + shared folders + volumes + files + apps + Sync & Backup + Logs + Snapshots + Downloads + Photos landed (S1/S2/S3/S6/S7/S8/S9/S11).** The auth endpoints below were
 > captured from the web UI; `/v1/verify/check`, `/v1/verify/login`,
 > `/v1/verify/heartbeat`, `/v1/verify/is_login`, and `/v1/verify/logout` are
 > additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
@@ -653,6 +653,49 @@ parses an optional `id`/`task_id` and otherwise finds the queued task in the
 listings by its URL. `checkLinks` (a multipart `download_url` whose
 `{status: 0}` means the link is usable) is documented but not exposed yet.
 
+## Photos
+
+The Photos app (module id `com.ugreen.photo`; the SPA's internal id is
+`com.ugreen.albummgr`). Its endpoints live under the **v5** prefix
+(`/ugreen/v5/photo/...`). The wire contract was captured from UGOS Pro 1.17.0.0095
+(Photos 2.3.0.0235) by driving the Photos web app in the capture session and
+verified live against the same NAS (issue #24). The app is optional; when it is
+not installed its endpoints answer 404. See
+[domains/photos.md](domains/photos.md) for the models and full notes.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v5/photo/setting/general` | General settings (0/1 switches) |
+| GET | `/v5/photo/setting/app` | App service state (`?id=`) |
+| GET | `/v5/photo/setting/folder` | Indexed folder range + reindex state (`?storage_type=1\|2\|3`) |
+| GET | `/v5/photo/setting/folder/status` | Both libraries' folder-range readiness |
+| POST | `/v5/photo/setting/folder/reindex` | **Thumbnail regeneration**, `{storage_type, reindex}` — async, empty data |
+| POST | `/v5/photo/setting/folder/add` | Add folder paths (`{storage_type, folder_paths}`) |
+| POST | `/v5/photo/setting/folder/del` | Remove folder paths |
+| POST | `/v5/photo/setting/folder/default` | Set the default folder (`{folder_path}`) |
+| POST | `/v5/photo/album/list` | Albums: `{offset, limit, storage_type}` → `{result, total}` |
+| GET | `/v5/photo/album/info` | One album (`album_uuid`, `get_type`, `get_provider_list`) |
+| POST | `/v5/photo/album/create` | Create a normal album (`album_type: 1`, `album_name`) → `{album_uuid}` |
+| POST | `/v5/photo/album/rename` | Rename (`album_uuid`, `album_name`) |
+| POST | `/v5/photo/album/delete` | Delete (`album_uuids`) |
+| POST | `/v5/photo/album/picture/list` | One album's pictures |
+| POST | `/v5/photo/album/item/add` | Add pictures to albums (`picture_ids`, `album_uuids`, `folder_ids`) |
+| POST | `/v5/photo/picture/timeline/list` | Library timeline page |
+| POST | `/v5/photo/picture/timeline/node` | Timeline markers (`level` 0 day / 1 month / 2 year) |
+| POST | `/v5/photo/picture/folder/list` | One folder's subfolders and pictures |
+| POST | `/v5/photo/picture/folder/tree` | Folder tree (`{offset, limit, storage_type, path?}`) |
+| GET | `/v5/photo/picture/info` | One picture (`?id=`) |
+| GET | `/v6/photo/setting/migration` | Migration status (documented, not routed by this slice) |
+
+The timeline request carries the full filter body the web UI sends —
+`sort_by` (0 capture time, 1 upload time), `sort_order` (0 desc, 1 asc),
+`type_option`, `range_option`, `advanced_option`, and `total: 1` — because
+omitting the option objects answers **1005** "Parameter error". The reindex
+RPC answers an empty data body and scans asynchronously; the SDK's task
+handle polls `GET /v5/photo/setting/folder?storage_type=` and reads
+`reindex_status`/`reindex_progress`, with `reindex_status` 0 none, 1 waiting,
+2 scanning, 3 completed, 4 waiting-to-delete, 5 deleting.
+
 ## Sync & Backup
 
 Sync & Backup app management (issue #26), discovered from the app's web
@@ -892,6 +935,14 @@ NAS reports the app installed while the workflow is still finishing
 (**7026** "App installation in progress"), so the workflow state is
 authoritative.
 
+The Photos thumbnail-regeneration RPC (issue #24) follows the same pattern
+with `client.NewTaskFunc`: `POST /v5/photo/setting/folder/reindex` answers an
+empty data body, and the task polls `GET /v5/photo/setting/folder?storage_type=`,
+where `reindex_status` (0 none, 1 waiting, 2 scanning, 3 completed, 4
+waiting-to-delete, 5 deleting), `reindex_progress`, and each folder's
+`scan_status` describe the scan. The task is successful when neither the
+library nor any folder is in a busy state.
+
 ## SDK-side validation
 
 The SDK validates requests before they are sent (issue #8), so SDK users
@@ -932,7 +983,7 @@ before submission. The users domain replicates two captured validators: `POST
 | Logs | `logs` | S8 | `/v1/log/query`, `/v1/log/usersandmodules`, `/v1/log/export` |
 | Snapshots | `snapshots` | S8 | `/v1/snapshot/snapshot` (GET/POST/PUT/DELETE), `/v1/snapshot/snapshot/clone`, `/v1/snapshot/folder/home`, `/v1/snapshot/folder/share` |
 | Downloads | `downloads` | S8 | `/v1/downloadCenter/download/getPath`, `/v1/downloadCenter/download/globalSpeed`, `/v1/downloadCenter/download/getListV3`, `/v1/downloadCenter/complete/getListV2`, `/v1/downloadCenter/download/add`, `/v1/downloadCenter/download/deleteTask` |
-| Photos | `photos` | S9 | _pending_ |
+| Photos | `photos` | S9 | `/v5/photo/setting/general`, `/v5/photo/setting/app`, `/v5/photo/setting/folder` (GET/POST reindex/add/del/default), `/v5/photo/setting/folder/status`, `/v5/photo/album/list`, `/v5/photo/album/info`, `/v5/photo/album/create`, `/v5/photo/album/rename`, `/v5/photo/album/delete`, `/v5/photo/album/picture/list`, `/v5/photo/album/item/add`, `/v5/photo/picture/timeline/list`, `/v5/photo/picture/timeline/node`, `/v5/photo/picture/folder/list`, `/v5/photo/picture/folder/tree`, `/v5/photo/picture/info` |
 | Theater | `theater` | S10 | _pending_ |
 | Recycle Bin | `recyclebin` | S10 | _pending_ |
 | Sync & Backup | `syncbackup` | S11 | `/v1/web/sync/general/get`, `/v1/web/sync/warn/list`, `/v1/web/sync/connection/list`, `/v2/web/syncbackup/task/list`, `/v2/web/syncbackup/task/create`, `/v2/web/syncbackup/task/update`, `/v1/web/sync/<protocol>/connection/create`, `/v1/web/sync/task/detail`, `/v2/web/syncbackup/task/action/start`, `/v2/web/syncbackup/task/action/stop`, `/v2/web/syncbackup/task/delete`, `/v1/web/sync/taskname/check`, `/v2/web/syncbackup/task/path/check`, `/v2/web/syncbackup/depend/storage/pool`, `/v1/web/sync/log/task/summary`, `/v1/web/sync/log/task/list`, `/v1/web/sync/log/transfer/search`, `/v1/web/sync/log/operation/search`, `/v1/web/sync/syncthing/device/sn`, `/v1/sync/syncthing/apiKey`, `/v1/web/sync/syncthing/connection/config` |
