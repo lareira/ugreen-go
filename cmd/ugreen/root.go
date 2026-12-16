@@ -73,5 +73,6 @@ can be overridden with UGREEN_CONFIG_DIR.`,
 	root.AddCommand(newISCSICmd(a))
 	root.AddCommand(newNetworkCmd(a))
 	root.AddCommand(newSnapshotCmd(a))
+	root.AddCommand(newDownloadsCmd(a))
 	return root
 }
