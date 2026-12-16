@@ -194,9 +194,41 @@ func (s *Server) SetPhotoError(name string, code int, msg string) {
 	s.photos.errors[name] = photoErr{code: code, msg: msg}
 }
 
+// photoMethod is one Photos endpoint's required HTTP method.
+var photoMethod = map[string]string{
+	"setting/general":        http.MethodGet,
+	"setting/app":            http.MethodGet,
+	"setting/folder":         http.MethodGet,
+	"setting/folder/status":  http.MethodGet,
+	"setting/folder/reindex": http.MethodPost,
+	"setting/folder/add":     http.MethodPost,
+	"setting/folder/del":     http.MethodPost,
+	"setting/folder/default": http.MethodPost,
+	"album/list":             http.MethodPost,
+	"album/info":             http.MethodGet,
+	"album/create":           http.MethodPost,
+	"album/rename":           http.MethodPost,
+	"album/delete":           http.MethodPost,
+	"album/picture/list":     http.MethodPost,
+	"album/item/add":         http.MethodPost,
+	"picture/timeline/list":  http.MethodPost,
+	"picture/timeline/node":  http.MethodPost,
+	"picture/folder/list":    http.MethodPost,
+	"picture/folder/tree":    http.MethodPost,
+	"picture/info":           http.MethodGet,
+}
+
 // servePhoto routes one Photos request. path is relative to /ugreen/v5/.
 func (s *Server) servePhoto(w http.ResponseWriter, r *http.Request, path string) {
+	if !strings.HasPrefix(path, "photo/") {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
 	path = strings.TrimPrefix(path, "photo/")
+	if want, ok := photoMethod[path]; ok && r.Method != want {
+		s.Error(w, codeMethodNotAllowed, "method not allowed")
+		return
+	}
 	s.mu.Lock()
 	s.photos.lastQuery[path] = r.URL.Query()
 	h, ok := s.publicRoutes[path]

@@ -534,3 +534,35 @@ func TestCancelReindex(t *testing.T) {
 		t.Errorf("cancel body = %s, want reindex false", body)
 	}
 }
+
+func TestTimelineSortValidation(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	if _, err := photos.Timeline(context.Background(), c, photos.TimelineOptions{
+		Storage: photos.StoragePersonal, SortBy: 9,
+	}); err == nil {
+		t.Error("Timeline sort_by 9: want validation error")
+	}
+	if _, err := photos.Timeline(context.Background(), c, photos.TimelineOptions{
+		Storage: photos.StoragePersonal, SortOrder: 9,
+	}); err == nil {
+		t.Error("Timeline sort_order 9: want validation error")
+	}
+	if got := s.PhotoRequestCount("timeline"); got != 0 {
+		t.Errorf("timeline requests = %d, want 0 before validation", got)
+	}
+}
+
+func TestMockRejectsWrongPhotoPathsAndMethods(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+
+	var ugosErr *client.Error
+	if err := c.Post(context.Background(), "/v5/album/list", map[string]any{}, nil); !errors.As(err, &ugosErr) || ugosErr.Code != client.CodeNotFound {
+		t.Errorf("missing /photo/ segment = %v, want UGOS 404", err)
+	}
+	if err := c.Get(context.Background(), "/v5/photo/album/list", nil, nil); !errors.As(err, &ugosErr) || ugosErr.Code != 405 {
+		t.Errorf("GET album/list = %v, want UGOS 405", err)
+	}
+}

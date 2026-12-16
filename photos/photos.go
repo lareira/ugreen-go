@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/lareira/ugreen-go/client"
 	"github.com/lareira/ugreen-go/validate"
@@ -534,6 +535,16 @@ func Timeline(ctx context.Context, c *client.Client, opts TimelineOptions) (*Pic
 	if err := validateStorage(opts.Storage); err != nil {
 		return nil, err
 	}
+	if opts.SortBy != SortCaptureTime && opts.SortBy != SortUploadTime {
+		return nil, &validate.Error{Fields: []validate.FieldError{
+			{Field: "sort_by", Msg: "must be 0 (capture time) or 1 (upload time)"},
+		}}
+	}
+	if opts.SortOrder != SortDescending && opts.SortOrder != SortAscending {
+		return nil, &validate.Error{Fields: []validate.FieldError{
+			{Field: "sort_order", Msg: "must be 0 (descending) or 1 (ascending)"},
+		}}
+	}
 	offset, limit, err := page(opts.Offset, opts.Limit, TimelineLimit)
 	if err != nil {
 		return nil, err
@@ -751,15 +762,20 @@ func Reindex(ctx context.Context, c *client.Client, storage StorageType, opts ..
 	if err := validateStorage(storage); err != nil {
 		return nil, err
 	}
+	// Snapshot the current scan state first: a terminal status left over from
+	// an earlier scan must not be mistaken for this one completing. When the
+	// baseline read fails, the settle window below still applies.
+	baseline, baselineErr := Folders(ctx, c, storage)
 	body := map[string]any{"storage_type": int(storage), "reindex": true}
 	if err := c.Post(ctx, "/v5/photo/setting/folder/reindex", body, nil); err != nil {
 		return nil, err
 	}
 	id := fmt.Sprintf("photos-reindex-%d", int(storage))
-	// The scan's registration can trail the RPC by one poll, so require two
-	// consecutive terminal reads before reporting success. A scan that starts
-	// in between resets the count.
-	terminalReads := 0
+	var (
+		mu            sync.Mutex
+		terminalReads int
+		started       bool
+	)
 	return client.NewTaskFunc(c, id, func(ctx context.Context) (client.TaskStatus, error) {
 		settings, err := Folders(ctx, c, storage)
 		if err != nil {
@@ -775,20 +791,37 @@ func Reindex(ctx context.Context, c *client.Client, storage StorageType, opts ..
 				}
 			}
 		}
+		mu.Lock()
+		defer mu.Unlock()
 		if busy {
+			started = true
 			terminalReads = 0
 			return st, nil
 		}
+		changed := baselineErr == nil &&
+			(settings.ReindexStatus != baseline.ReindexStatus ||
+				settings.ReindexProgress != baseline.ReindexProgress)
+		if started || changed {
+			return successStatus(st)
+		}
+		// The scan's registration can trail the RPC, so a terminal read that
+		// matches the pre-RPC baseline waits for a short settle window. This is
+		// also the no-op case (nothing to scan), where the status never moves.
 		terminalReads++
-		if terminalReads < 2 {
+		if terminalReads < 3 {
 			return st, nil
 		}
-		st.Status = client.TaskSuccess
-		if st.Progress < 100 {
-			st.Progress = 100
-		}
-		return st, nil
+		return successStatus(st)
 	}, opts...), nil
+}
+
+// successStatus marks a reindex task complete with full progress.
+func successStatus(st client.TaskStatus) (client.TaskStatus, error) {
+	st.Status = client.TaskSuccess
+	if st.Progress < 100 {
+		st.Progress = 100
+	}
+	return st, nil
 }
 
 // CancelReindex asks the NAS to cancel an in-flight reindex.
