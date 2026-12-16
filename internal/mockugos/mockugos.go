@@ -64,7 +64,7 @@ import (
 
 // basePath is the version-less API prefix of the real NAS:
 // https://<host>:9443/ugreen/. Every endpoint path carries its version
-// prefix (/v1/... or /v2/...), matching the client's base URL contract.
+// prefix (/v1/..., /v2/..., or the Photos app's /v5/...), matching the client's base URL contract.
 const basePath = "/ugreen/"
 
 // v2BasePath is the v2 API prefix of the real NAS:
@@ -72,6 +72,10 @@ const basePath = "/ugreen/"
 // move/copy, delete, rename, download) live under v2; the upload and the
 // validator endpoints stay under v1.
 const v2BasePath = "/ugreen/v2/"
+
+// v5BasePath is the Photos app's API prefix, https://<host>:9443/ugreen/v5/.
+// The Photos library, album, folder, and settings endpoints live under it.
+const v5BasePath = "/ugreen/v5/"
 
 // The mock's own code for wrong methods. The UGOS protocol error codes
 // (1003, 1010, 1024, 404) are the client package's exported constants
@@ -218,6 +222,8 @@ type Server struct {
 	downloadOmitAddID bool                   // omit the add response id/task_id, for tests
 	downloadHideAdded bool                   // keep a newly added task out of the listings, for tests
 	downloadHidden    []map[string]any       // tasks added but not yet listed, for tests
+
+	photos photoState // Photos app state
 
 	syncbackupGeneral       map[string]any
 	syncbackupWarnings      []map[string]any
@@ -421,6 +427,8 @@ func New(t *testing.T) *Server {
 		downloadLastForm:  make(map[string]url.Values),
 		downloadLastQuery: make(map[string]url.Values),
 		downloadErrors:    make(map[string]downloadErr),
+
+		photos: defaultPhotoState(),
 
 		syncbackupGeneral:       defaultSyncBackupGeneral(),
 		syncbackupWarnings:      []map[string]any{},
@@ -698,9 +706,9 @@ func (s *Server) elapsed() float64 {
 }
 
 // serveHTTP routes requests. Paths must carry the version-less /ugreen/
-// prefix plus an API version prefix (/v1/... or /v2/...), as the real
-// NAS requires: captured traffic always carries /ugreen/v1/ or
-// /ugreen/v2/, and there are no version-less API requests on the wire.
+// prefix plus an API version prefix (/v1/..., /v2/..., or the Photos app's
+// /v5/...), as the real NAS requires: captured traffic always carries one of
+// those prefixes, and there are no version-less API requests on the wire.
 // Unknown paths answer with a bare HTTP 404 and an empty body, mirroring
 // the real NAS (captured from UGOS Pro 1.17.0.0095): the envelope is not
 // used for routing failures.
@@ -713,11 +721,15 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	// without a version prefix is not a real API request, so it 404s like
 	// the real NAS.
 	path := r.URL.Path
+	isV5 := false
 	switch {
 	case strings.HasPrefix(path, basePath+"v1/"):
 		path = strings.TrimPrefix(path, basePath+"v1/")
 	case strings.HasPrefix(path, v2BasePath):
 		path = strings.TrimPrefix(path, v2BasePath)
+	case strings.HasPrefix(path, v5BasePath):
+		path = strings.TrimPrefix(path, v5BasePath)
+		isV5 = true
 	default:
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -760,6 +772,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, ok := s.requireAuth(w, r); !ok {
+		return
+	}
+	if isV5 {
+		s.servePhoto(w, r, path)
 		return
 	}
 	// Connection creation is protocol-scoped: /v1/web/sync/<protocol>/connection/create.

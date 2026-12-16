@@ -2,8 +2,8 @@ package client_test
 
 // DoRaw, GetRaw, and version-prefix routing tests (issue #16): the
 // raw-body request path (file upload), the token-authenticated raw GET
-// (file download), and the strict /v1/ + /v2/ version-prefix routing of
-// the client's version-less base URL.
+// (file download), and the strict /v1/, /v2/, and /v5/ version-prefix routing
+// of the client's version-less base URL.
 
 import (
 	"context"
@@ -54,6 +54,26 @@ func TestV1PrefixRouting(t *testing.T) {
 	}
 	if out.Path != "/ugreen/v1/v1probe" {
 		t.Errorf("path = %q, want /ugreen/v1/v1probe", out.Path)
+	}
+}
+
+func TestV5Routing(t *testing.T) {
+	s := mockugos.New(t)
+	s.HandlePublic("v5probe", func(w http.ResponseWriter, r *http.Request) {
+		s.Success(w, map[string]string{"path": r.URL.Path})
+	})
+	c := newTestClient(t, s)
+
+	// The Photos app's API is versioned v5; the client accepts it alongside
+	// v1 and v2 and keeps the prefix on the wire.
+	var out struct {
+		Path string `json:"path"`
+	}
+	if err := c.Get(context.Background(), "/v5/v5probe", nil, &out); err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if out.Path != "/ugreen/v5/v5probe" {
+		t.Errorf("path = %q, want /ugreen/v5/v5probe", out.Path)
 	}
 }
 

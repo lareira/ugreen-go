@@ -47,8 +47,11 @@ from Go, a terminal, or an AI assistant.
 > and home directories — landed with issue #22. The downloads domain — the
 > target directory and rates, running/finished task listings, queueing a URL
 > as an async task blocked on with `Wait`, and task removal — landed with
-> issue #23. Remaining domain slices (photos, …) and their MCP tools land
-> with delivery slices S2+ (see
+> issue #23. The photos domain — the library timeline and folder browser,
+> album CRUD, the indexed folder range and general settings, and the
+> thumbnail-regeneration RPC (folder reindex) as an async task blocked on
+> with `Wait` — landed with issue #24. Remaining domain slices (theater,
+> recycle bin) and their MCP tools land with delivery slices S10 (see
 > [docs/adr/0001](docs/adr/0001-reverse-engineering-methodology.md)).
 
 ## Tested versions
@@ -196,6 +199,24 @@ ugreen downloads list                   # running then finished tasks
 ugreen downloads add https://example.com/big.iso --dir /volume1/download
 ugreen downloads remove 12 --delete-file --running
 
+# Photos operations (issue #24).
+ugreen photos timeline                  # library timeline (--storage personal|shared|all)
+ugreen photos nodes                     # timeline day markers
+ugreen photos browse [path]             # a folder's subfolders and pictures
+ugreen photos tree [path]               # the photo folder tree
+ugreen photos picture 42                # one picture
+ugreen photos albums                    # album list
+ugreen photos album create Trip         # create a normal album
+ugreen photos album get album-1         # one album
+ugreen photos album pictures album-1    # one album's pictures
+ugreen photos album add album-1 42 43   # add pictures to an album
+ugreen photos folder add /volume1/photos --storage shared
+ugreen photos folder default /home/agent/Photos
+ugreen photos folders                   # indexed folder range and scan state
+ugreen photos settings                  # app state and general settings
+ugreen photos reindex                   # regenerate thumbnails; waits for the scan
+ugreen photos reindex --cancel          # cancel an in-flight scan
+
 # Network configuration (issue #20).
 ugreen network interface list             # name, label, type, link, IPv4
 ugreen network interface get LAN1         # by name or label
@@ -218,7 +239,7 @@ is password-protected and defaults `--password` to the login password
 (issue #17). Update commands are read-modify-write: only the named fields
 change, and list fields support `--set-<field>` / `--add-<field>` /
 `--rm-<field>` (with `match=` selectors for object lists; issue #10).
-Remaining domain commands (`ugreen photos …`, …) land with their delivery
+Remaining domain commands (theater, recycle bin) land with their delivery
 slices.
 
 ### MCP server
@@ -302,8 +323,16 @@ Sync & Backup, snapshots, and downloads domains:
 - `ugreen_downloads_status` — target directory, free space, rates, and counts
 - `ugreen_downloads_add` — queue a URL and wait for the download task
 - `ugreen_downloads_remove` — remove a download task by numeric id
+- `ugreen_photos_timeline` / `ugreen_photos_timeline_nodes` — the photo timeline and its day markers
+- `ugreen_photos_browse` / `ugreen_photos_tree` / `ugreen_photos_picture` — the folder browser, folder tree, and one picture
+- `ugreen_photos_albums` / `ugreen_photos_album_get` — list albums and read one
+- `ugreen_photos_album_create` / `ugreen_photos_album_rename` / `ugreen_photos_album_delete` — album CRUD
+- `ugreen_photos_album_pictures` / `ugreen_photos_album_add` — one album's pictures and adding pictures
+- `ugreen_photos_folders` / `ugreen_photos_folder_add` / `ugreen_photos_folder_remove` / `ugreen_photos_folder_default` — the indexed folder range
+- `ugreen_photos_settings` / `ugreen_photos_status` — general settings and folder-range readiness
+- `ugreen_photos_reindex` / `ugreen_photos_reindex_cancel` — regenerate thumbnails and wait for the scan, or cancel it
 
-Remaining domain tools (`ugreen_photos_*`, …) land with their delivery
+Remaining domain tools (theater, recycle bin) land with their delivery
 slices.
 
 ```sh
