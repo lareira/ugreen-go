@@ -474,15 +474,14 @@ func planBody(spec PlanSpec, now int64, id int) (map[string]any, error) {
 		return nil, &validate.Error{Fields: []validate.FieldError{{Field: "targets", Msg: "a plan covers every bin or names shares or users"}}}
 	}
 	cleaningType := int(spec.Kind)
-	interval := spec.Days
-	unit := 4
-	first := now + int64(spec.Days)*86400
+	var interval, unit int
+	var first int64
 	switch spec.Kind {
 	case KindRetention:
 		if spec.Days < 1 || spec.Days > 365 {
 			return nil, &validate.Error{Fields: []validate.FieldError{{Field: "days", Msg: "must be 1 to 365"}}}
 		}
-		first = now + int64(spec.Days)*86400
+		interval, unit, first = spec.Days, 4, now+int64(spec.Days)*86400
 	case KindTimed:
 		if spec.FirstRun <= now {
 			return nil, &validate.Error{Fields: []validate.FieldError{{Field: "first_run", Msg: "must be in the future"}}}

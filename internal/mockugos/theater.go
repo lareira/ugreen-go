@@ -145,17 +145,6 @@ func defaultTheaterState() theaterState {
 // countTheater records one endpoint hit. The caller holds s.mu.
 func (s *Server) countTheater(name string) { s.theater.counts[name]++ }
 
-// theaterFailure answers the endpoint's failure knob when set. The caller
-// holds s.mu.
-func (s *Server) theaterFailure(w http.ResponseWriter, name string) bool {
-	e, ok := s.theater.errors[name]
-	if !ok {
-		return false
-	}
-	s.Error(w, e.code, e.msg)
-	return true
-}
-
 // TheaterRequestCount returns the number of requests the mock served for one
 // Theater endpoint key (e.g. "media_lib/create").
 func (s *Server) TheaterRequestCount(name string) int {
