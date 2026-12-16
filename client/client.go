@@ -88,7 +88,7 @@ type options struct {
 
 // WithBaseURL sets the base URL verbatim (scheme, host, port, and path).
 // The base must be version-less (https://<host>:9443/ugreen/): every
-// endpoint path carries its own API version prefix (/v1/... or /v2/...),
+// endpoint path carries its own API version prefix (/v1/..., /v2/..., or the Photos app's /v5/...),
 // so a base that already embeds a version would double it. New builds
 // https://<host>:9443/ugreen/ by default; this option is for tests and
 // proxies.
@@ -162,7 +162,7 @@ func WithReauthTimeout(d time.Duration) Option {
 // New returns a client for the given host, e.g. "192.168.20.20" or
 // "https://nas.local:9443". The base URL is https://<host>:9443/ugreen/,
 // version-less: every endpoint path carries its own API version prefix
-// (/v1/... or /v2/...), so the version of an endpoint is readable where
+// (/v1/..., /v2/..., or the Photos app's /v5/...), so the version of an endpoint is readable where
 // it is declared. Host is conditionally required: only when WithBaseURL
 // is not given, an empty host fails with a *validate.Error before
 // anything is built (field-dependency validation, issue #8).
@@ -534,17 +534,17 @@ func (c *Client) newRequest(ctx context.Context, method, path string, body io.Re
 
 // resolveURL builds the request URL for a path relative to the version-less
 // base URL. Every endpoint path must carry its API version prefix, matching
-// the endpoint notation of docs/api.md: /v1/... and /v2/... are joined to
-// the base as-is, so the wire path keeps a 1:1 match with the real NAS
-// (captured traffic always carries /ugreen/v1/ or /ugreen/v2/). A path
-// without a prefix, or with any other prefix, fails with an error before
-// any request is built — the version is a property of each endpoint, so a
-// forgotten or typo'd prefix is caught immediately instead of 404ing
-// against the NAS.
+// the endpoint notation of docs/api.md: /v1/..., /v2/..., and /v5/... are
+// joined to the base as-is, so the wire path keeps a 1:1 match with the
+// real NAS (captured traffic carries /ugreen/v1/, /ugreen/v2/, and the
+// Photos app's /ugreen/v5/). A path without a prefix, or with any other
+// prefix, fails with an error before any request is built — the version is
+// a property of each endpoint, so a forgotten or typo'd prefix is caught
+// immediately instead of 404ing against the NAS.
 func (c *Client) resolveURL(path string, query url.Values) (*url.URL, error) {
 	p := strings.TrimPrefix(path, "/")
-	if !strings.HasPrefix(p, "v1/") && !strings.HasPrefix(p, "v2/") {
-		return nil, fmt.Errorf("client: path %q: missing API version prefix (v1/ or v2/)", path)
+	if !hasAPIVersionPrefix(p) {
+		return nil, fmt.Errorf("client: path %q: missing API version prefix (v1/, v2/, or v5/)", path)
 	}
 	u, err := url.Parse(c.baseURL + p)
 	if err != nil {
@@ -554,6 +554,18 @@ func (c *Client) resolveURL(path string, query url.Values) (*url.URL, error) {
 		u.RawQuery = query.Encode()
 	}
 	return u, nil
+}
+
+// hasAPIVersionPrefix reports whether p starts with one of the API version
+// prefixes the NAS serves: v1 (auth, system, storage), v2 (file manager and
+// syncbackup), and v5 (the Photos app).
+func hasAPIVersionPrefix(p string) bool {
+	for _, v := range []string{"v1/", "v2/", "v5/"} {
+		if strings.HasPrefix(p, v) {
+			return true
+		}
+	}
+	return false
 }
 
 // doResponse decodes the response of a request: non-200 statuses are

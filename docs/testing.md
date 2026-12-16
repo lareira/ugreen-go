@@ -96,7 +96,13 @@
 > the query-string remove — landed with issue #23 and is covered by
 > `downloads/downloads_test.go`, `cmd/ugreen/downloads_test.go`, and
 > `cmd/ugreen-mcp/downloads_test.go`; the build-tagged integration tests live
-> in `downloads/integration_test.go`.
+> in `downloads/integration_test.go`. The photos domain — settings, folder
+> range, folder browser/tree, timeline, album CRUD, and the
+> thumbnail-regeneration RPC with its task Wait — landed with issue #24 and
+> is covered by `photos/photos_test.go`, `cmd/ugreen/photos_test.go`, and
+> `cmd/ugreen-mcp/photos_test.go`; the read-only build-tagged integration
+> tests live in `photos/integration_test.go`, with the reindex test gated by
+> `UGREEN_TEST_PHOTOS=1`.
 
 ## Single test seam
 
@@ -222,6 +228,19 @@ built-in test endpoints are:
 | GET | `/v1/downloadCenter/download/getPath` | download target directory and free space (auth required) |
 | GET | `/v1/downloadCenter/download/globalSpeed` | download rates and task counts (auth required) |
 | GET | `/v1/downloadCenter/download/getListV3` | running downloads, paginated (auth required) |
+| GET | `/v5/photo/setting/general` | Photos general settings (auth required) |
+| GET | `/v5/photo/setting/app` | Photos app state (auth required) |
+| GET | `/v5/photo/setting/folder` | photo folder range + reindex state (auth required) |
+| GET | `/v5/photo/setting/folder/status` | folder-range readiness (auth required) |
+| POST | `/v5/photo/setting/folder/reindex` | thumbnail regeneration, async (auth required) |
+| POST | `/v5/photo/setting/folder/add` / `del` / `default` | folder-range writes (auth required) |
+| POST | `/v5/photo/album/list` | photo albums, paginated (auth required) |
+| GET | `/v5/photo/album/info` | one album (auth required) |
+| POST | `/v5/photo/album/create` / `rename` / `delete` | album CRUD (auth required) |
+| POST | `/v5/photo/album/picture/list` / `item/add` | album pictures (auth required) |
+| POST | `/v5/photo/picture/timeline/list` / `node` | photo timeline (auth required) |
+| POST | `/v5/photo/picture/folder/list` / `tree` | photo folder browser (auth required) |
+| GET | `/v5/photo/picture/info` | one picture (auth required) |
 | GET | `/v1/downloadCenter/complete/getListV2` | finished downloads, paginated (auth required) |
 | POST | `/v1/downloadCenter/download/add` | queue a download, multipart form (auth required) |
 | DELETE | `/v1/downloadCenter/download/deleteTask` | remove a download task (auth required) |
@@ -313,9 +332,10 @@ against the mock.
 | `network` | interface list (selectors), get by name/label, read-modify-write update with per-kind Ethernet/bond/bridge/Wi-Fi/Thunderbolt bodies, general settings read-modify-write (proxy preserved), default gateway reorder, IPv6 nominee, validation before requests, error paths (issue #20) |
 | `snapshots` | snapshot folders (all pages), folder-name resolution (shares before homes), snapshot list (all pages, mandatory paging), create/edit/clone bodies, body-carrying delete (locked snapshots included), validation before requests, error paths (issue #22) |
 | `downloads` | target directory, global speed, running/finished listings (all pages, null result), multipart add with the task Wait over both listings, failure surfacing, query-string remove, validation before requests, error paths (issue #23) |
+| `photos` | general settings and app state, folder range and folder-range readiness, folder add/remove/default, folder tree and browser, timeline and timeline markers, picture info, album list/get/create/rename/delete/pictures, add-to-albums, the reindex RPC's task Wait over folder settings, validation before requests, error paths (issue #24) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, user commands (list/get/create/update/delete) with read-modify-write update and incremental group edits, group commands (list/get/create/update/delete) with read-modify-write update and incremental member edits, share commands (list/get/create/update/delete/permissions/set-permissions) with read-modify-write settings and user/group access rules, iSCSI commands (lun/target/group/settings) with read-modify-write updates, network commands (interface/general/gateway/ipv6) with read-modify-write updates and incremental DNS edits, snapshot commands (folders/list/create/edit/delete/clone) with read-modify-write edit and body-carrying delete, downloads commands (list/status/add/remove) with the async Wait and multipart preview, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21, #13, #14, #15, #18, #20, #22, #23) |
-| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots + downloads), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #13, #14, #15, #17, #16, #19, #26, #21, #18, #20, #22, #23) |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, user commands (list/get/create/update/delete) with read-modify-write update and incremental group edits, group commands (list/get/create/update/delete) with read-modify-write update and incremental member edits, share commands (list/get/create/update/delete/permissions/set-permissions) with read-modify-write settings and user/group access rules, iSCSI commands (lun/target/group/settings) with read-modify-write updates, network commands (interface/general/gateway/ipv6) with read-modify-write updates and incremental DNS edits, snapshot commands (folders/list/create/edit/delete/clone) with read-modify-write edit and body-carrying delete, downloads commands (list/status/add/remove) with the async Wait and multipart preview, photos commands (timeline/nodes/browse/tree/picture/albums/album/folders/folder/settings/status/reindex) with the async reindex Wait and dry-run previews, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21, #13, #14, #15, #18, #20, #22, #23, #24) |
+| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots + downloads + photos), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #13, #14, #15, #17, #16, #19, #26, #21, #18, #20, #22, #23, #24) |
 
 ## Running unit tests
 
@@ -502,6 +522,14 @@ UGREEN_PASSWORD=... \
 UGREEN_TEST_DOWNLOADS=1 \
 go test -tags=integration ./downloads/ -run TestDownloadsIntegration
 ```
+
+The photos domain's integration tests (`photos/integration_test.go`,
+issue #24) are read-only by default: they fetch the general settings, app
+state, folder-range readiness, both folder ranges, the album listing, a
+timeline page, and one picture's info. The thumbnail-regeneration test is
+gated behind `UGREEN_TEST_PHOTOS=1` because it scans the NAS's real photo
+folders; it starts the reindex RPC, blocks on the task's Wait, and cancels
+any still-running scan on cleanup.
 
 ### Integration hygiene
 
