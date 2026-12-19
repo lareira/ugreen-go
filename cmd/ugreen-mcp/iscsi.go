@@ -3,8 +3,7 @@ package main
 // iSCSI MCP tools (issue #18): the SAN Manager's LUNs, targets, initiator
 // groups, and global settings. The tools mirror the CLI; update tools are
 // read-modify-write, overlaying only the provided fields. LUN deletion and
-// target-with-LUN deletion use the configured NAS password, sealed by the
-// client.
+// target-with-LUN deletion seal the login password.
 
 import (
 	"context"
@@ -31,7 +30,7 @@ func addISCSITools(s *mcp.Server, u *ugreenServer) {
 	}, u.iscsiLUNUpdate)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_iscsi_lun_delete",
-		Description: "Delete a LUN. Password-protected with the configured NAS password.",
+		Description: "Delete a LUN. Password-protected; the SDK seals the configured login password.",
 	}, u.iscsiLUNDelete)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_iscsi_target_list",
@@ -47,7 +46,7 @@ func addISCSITools(s *mcp.Server, u *ugreenServer) {
 	}, u.iscsiTargetUpdate)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_iscsi_target_delete",
-		Description: "Delete a target. With with_luns the mapped LUNs are deleted too; that path is password-protected with the configured NAS password.",
+		Description: "Delete a target. With with_luns the mapped LUNs are deleted too; that path is password-protected, and the SDK seals the configured login password.",
 	}, u.iscsiTargetDelete)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_iscsi_target_enable",

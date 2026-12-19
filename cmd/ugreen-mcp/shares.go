@@ -38,7 +38,7 @@ func addShareTools(s *mcp.Server, u *ugreenServer) {
 	}, u.sharesUpdate)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_shares_delete",
-		Description: "Delete a shared folder and its contents by id or absolute path. Password-protected; the password defaults to the configured login password.",
+		Description: "Delete a shared folder and its contents by id or absolute path. Password-protected; the SDK seals the configured login password.",
 	}, u.sharesDelete)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_shares_permissions",

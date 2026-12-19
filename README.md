@@ -161,7 +161,7 @@ ugreen user list                          # uid, username, role, groups, email
 ugreen user get 1000                     # one account
 ugreen user create --username bob --initial-password 'Hunter2!' --role users
 ugreen user update 1000 --description 'admin' --add-group family
-ugreen user delete 1001                   # password-protected (defaults to login password)
+ugreen user delete 1001                   # password-protected (seals the login password)
 
 # User group management (issue #14).
 ugreen group list                          # gid, name, members, description
