@@ -88,7 +88,8 @@ func TestUserTools(t *testing.T) {
 		t.Errorf("edit groups = %v, want the two current groups", raw["groups"])
 	}
 
-	// ugreen_user_delete: uses the configured password by default.
+	// ugreen_user_delete: takes no password; the SDK seals the configured
+	// login password.
 	deleted := callToolJSONArgs(t, cs, "ugreen_user_delete", map[string]any{"uid": 1001})
 	if deleted["deleted"] != true {
 		t.Errorf("user_delete = %v, want deleted:true", deleted)

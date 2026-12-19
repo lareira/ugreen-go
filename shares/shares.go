@@ -558,20 +558,20 @@ func Update(ctx context.Context, c *client.Client, id int, req UpdateRequest) er
 }
 
 // Delete deletes a shared folder and everything in it (DELETE
-// /v2/filemgr/delSharedFolder). The operation is password-protected:
-// password is RSA-sealed with a fresh key from POST /v1/verify/check and
-// sent in the X-CurPass-Token header. A wrong password answers 1115
+// /v2/filemgr/delSharedFolder). The operation is password-protected: the
+// login password is RSA-sealed with a fresh key from POST /v1/verify/check
+// and sent in the X-CurPass-Token header. A wrong password answers 1115
 // (client.CodeBadPassword). Path is the share's absolute path
-// (Share.Path / Info.Path). An empty path or password returns a
-// *validate.Error before any request is sent.
-func Delete(ctx context.Context, c *client.Client, path, password string) error {
+// (Share.Path / Info.Path). An empty path returns a *validate.Error before
+// any request is sent; no stored login credentials returns
+// client.ErrNoCredentials.
+func Delete(ctx context.Context, c *client.Client, path string) error {
 	var v validate.Validator
 	v.Required("path", path)
-	v.Required("password", password)
 	if err := v.Err(); err != nil {
 		return err
 	}
-	sealed, err := c.SealPassword(ctx, password)
+	sealed, err := c.SealCurrentPassword(ctx)
 	if err != nil {
 		return err
 	}

@@ -139,7 +139,9 @@ group at read and write whatever is asked.
 path and the current user's password RSA-sealed with a fresh key from `POST
 /v1/verify/check` in `X-CurPass-Token`, as the web UI does. A wrong password
 answers **1115** (`client.CodeBadPassword`). The share and everything in it
-is deleted; the SDK requires the path and password before sending.
+is deleted; `shares.Delete(ctx, c, path)` seals the login password
+(`client.SealCurrentPassword`) automatically, so the SDK requires only the
+path before sending.
 
 ## CLI
 
@@ -151,7 +153,7 @@ ugreen share create --name media --volume /volume1 --quota 500 --unit 1 \
 ugreen share update 7 --quota 1024 --hide-network   # read-modify-write
 ugreen share permissions 7                          # id or absolute path
 ugreen share set-permissions 7 --group family=rw --user alice=none
-ugreen share delete 7                               # defaults --current-password to the login password
+ugreen share delete 7                               # seals the login password
 ugreen share delete /volume1/media
 ```
 
@@ -170,7 +172,8 @@ so it needs credentials and network; without user rules it sends nothing.
 `ugreen_shares_update` takes only `id` as required and overlays the provided
 fields on the current settings (read-modify-write). The delete and
 permissions tools take a share `id` or an absolute `path`;
-`ugreen_shares_delete` defaults `password` to the configured login password.
+`ugreen_shares_delete` takes no password argument: the SDK seals the
+configured login password.
 
 ## Notes
 

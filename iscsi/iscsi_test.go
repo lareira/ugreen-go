@@ -283,7 +283,7 @@ func TestDeleteLUN(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
 
-	if err := iscsi.DeleteLUN(context.Background(), c, 1, testPassword); err != nil {
+	if err := iscsi.DeleteLUN(context.Background(), c, 1); err != nil {
 		t.Fatalf("DeleteLUN: %v", err)
 	}
 	body := s.LastISCSIBody("lun/delete")
@@ -305,14 +305,25 @@ func TestDeleteLUNValidation(t *testing.T) {
 	c := loggedInClient(t, s)
 	before := s.RequestCount()
 
-	if err := iscsi.DeleteLUN(context.Background(), c, 0, testPassword); err == nil {
+	if err := iscsi.DeleteLUN(context.Background(), c, 0); err == nil {
 		t.Error("DeleteLUN(0): nil error, want validation error")
-	}
-	if err := iscsi.DeleteLUN(context.Background(), c, 1, ""); err == nil {
-		t.Error("DeleteLUN without password: nil error, want validation error")
 	}
 	if got := s.RequestCount(); got != before {
 		t.Errorf("requests = %d, want %d (validation before any request)", got, before)
+	}
+}
+
+func TestDeleteLUNNoCredentials(t *testing.T) {
+	s := mockugos.New(t)
+	c := newTestClient(t, s)
+	before := s.RequestCount()
+
+	err := iscsi.DeleteLUN(context.Background(), c, 1)
+	if !errors.Is(err, client.ErrNoCredentials) {
+		t.Fatalf("DeleteLUN error = %v, want client.ErrNoCredentials", err)
+	}
+	if got := s.RequestCount(); got != before {
+		t.Errorf("requests = %d, want %d (no request sent)", got, before)
 	}
 }
 
@@ -320,7 +331,12 @@ func TestDeleteLUNWrongPassword(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
 
-	err := iscsi.DeleteLUN(context.Background(), c, 1, "wrong-password")
+	// Simulate a stale cached credential: the CLI restores the session with
+	// the password from auth.json, which may no longer match the NAS.
+	if err := c.RestoreSession(c.Session(), testUser, "wrong-password"); err != nil {
+		t.Fatalf("RestoreSession: %v", err)
+	}
+	err := iscsi.DeleteLUN(context.Background(), c, 1)
 	if err == nil {
 		t.Fatal("DeleteLUN with wrong password: nil error, want 1101")
 	}
@@ -603,7 +619,12 @@ func TestDeleteTargetWithLUNsWrongPassword(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
 
-	err := iscsi.DeleteTargetWithLUNs(context.Background(), c, 1, "wrong-password")
+	// Simulate a stale cached credential: the CLI restores the session with
+	// the password from auth.json, which may no longer match the NAS.
+	if err := c.RestoreSession(c.Session(), testUser, "wrong-password"); err != nil {
+		t.Fatalf("RestoreSession: %v", err)
+	}
+	err := iscsi.DeleteTargetWithLUNs(context.Background(), c, 1)
 	if err == nil {
 		t.Fatal("DeleteTargetWithLUNs with wrong password: nil error, want 1101")
 	}
@@ -623,7 +644,7 @@ func TestDeleteTargetWithLUNs(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
 
-	if err := iscsi.DeleteTargetWithLUNs(context.Background(), c, 1, testPassword); err != nil {
+	if err := iscsi.DeleteTargetWithLUNs(context.Background(), c, 1); err != nil {
 		t.Fatalf("DeleteTargetWithLUNs: %v", err)
 	}
 	if got := s.ISCSITargetCount(); got != 0 {

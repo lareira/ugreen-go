@@ -176,7 +176,9 @@ fields being changed (read-modify-write) so unexposed fields are preserved.
 `DELETE /v1/user/delete` takes a JSON array of uids (`[1001]`) and the
 current user's password RSA-sealed into `X-CurPass-Token` (the web UI
 sends only that header for user deletion — unlike volume deletion, no
-`X-Cloud-Token`). A wrong password answers 1115.
+`X-Cloud-Token`). A wrong password answers 1115. The SDK seals the login
+password automatically (`client.SealCurrentPassword`); callers do not
+pass it.
 
 The NAS masks email addresses on read. The list/detail response may also
 carry `email_encrypted`; the SDK does not decrypt it, and a
@@ -279,7 +281,8 @@ write.
 `DELETE /v2/filemgr/delSharedFolder?path=` takes the share's absolute path
 and the current user's password RSA-sealed with a fresh key from `POST
 /v1/verify/check` in `X-CurPass-Token`. A wrong password answers **1115**
-(`client.CodeBadPassword`). The share and everything in it is deleted.
+(`client.CodeBadPassword`). The share and everything in it is deleted. The
+SDK seals the login password automatically (`client.SealCurrentPassword`).
 
 ## Volumes
 
@@ -316,7 +319,8 @@ is sealed with a **fresh key from `POST /v1/verify/check`** — the web UI
 re-fetches it per operation, and a password sealed with the session key
 answers 1006 "Password decryption failed!". A wrong password answers
 **1115** "Incorrect password. Operation failed" (debug: "Authentication
-failure"). The delete is **asynchronous**: the request answers success
+failure"). The SDK seals the login password automatically
+(`client.SealCurrentPassword`). The delete is **asynchronous**: the request answers success
 and the volume disappears from the list shortly after; a second delete
 while one is in progress answers 9999 "Operation failed" (debug:
 "volume ... already deleting").
@@ -484,7 +488,8 @@ iSCSI management (issue #18), discovered from the SAN Manager's web bundle
 and verified against a real NAS. All endpoints live under **v1** and
 require auth headers. LUN and target-with-LUN deletion are
 password-protected with the current user's password sealed in
-`X-CurPass-Token`.
+`X-CurPass-Token`; the SDK seals the login password automatically
+(`client.SealCurrentPassword`).
 
 | Method | Path | Notes |
 | --- | --- | --- |

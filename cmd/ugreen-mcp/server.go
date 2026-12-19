@@ -89,7 +89,7 @@ func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 	}, u.volumesCreate)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_volumes_delete",
-		Description: "Delete a volume. Password-protected: the current user's password is RSA-sealed and sent in the X-CurPass-Token and X-Cloud-Token headers, as the web UI does. A wrong password fails with error 1115.",
+		Description: "Delete a volume. Password-protected: the SDK seals the login password and sends it in the X-CurPass-Token and X-Cloud-Token headers, as the web UI does. A wrong password fails with error 1115.",
 	}, u.volumesDelete)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_volumes_usage",
@@ -303,18 +303,13 @@ func (u *ugreenServer) volumesCreate(ctx context.Context, _ *mcp.CallToolRequest
 
 // volumesDeleteArgs are the arguments of ugreen_volumes_delete.
 type volumesDeleteArgs struct {
-	Device   string `json:"device" jsonschema:"Volume device path, e.g. /dev/mapper/..."`
-	Password string `json:"password,omitempty" jsonschema:"NAS password for the operation (defaults to the configured login password)"`
+	Device string `json:"device" jsonschema:"Volume device path, e.g. /dev/mapper/..."`
 }
 
-// volumesDelete deletes a volume, sealing the password into the
+// volumesDelete deletes a volume, sealing the login password into the
 // X-CurPass-Token and X-Cloud-Token headers.
 func (u *ugreenServer) volumesDelete(ctx context.Context, _ *mcp.CallToolRequest, args volumesDeleteArgs) (*mcp.CallToolResult, any, error) {
-	password := args.Password
-	if password == "" {
-		password = u.pass
-	}
-	if err := volumes.Delete(ctx, u.c, args.Device, password); err != nil {
+	if err := volumes.Delete(ctx, u.c, args.Device); err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
 	}
 	return jsonResult(map[string]any{"deleted": true, "device": args.Device}), nil, nil

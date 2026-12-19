@@ -159,15 +159,23 @@ func TestISCSITools(t *testing.T) {
 	if delt["deleted"] != true {
 		t.Errorf("target_delete = %v, want deleted:true", delt)
 	}
+	// Simulate a stale cached credential: the delete seals the stored
+	// password, which no longer matches the NAS.
+	if err := c.RestoreSession(c.Session(), testUser, "wrong-password"); err != nil {
+		t.Fatalf("RestoreSession: %v", err)
+	}
 	wrong, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
 		Name:      "ugreen_iscsi_lun_delete",
-		Arguments: map[string]any{"id": 2, "password": "wrong-password"},
+		Arguments: map[string]any{"id": 2},
 	})
 	if err != nil {
 		t.Fatalf("CallTool(lun_delete wrong password): %v", err)
 	}
 	if !wrong.IsError {
 		t.Error("lun_delete with wrong password: want tool error")
+	}
+	if err := c.RestoreSession(c.Session(), testUser, testPassword); err != nil {
+		t.Fatalf("RestoreSession: %v", err)
 	}
 	dell := callToolJSONArgs(t, cs, "ugreen_iscsi_lun_delete", map[string]any{"id": 2})
 	if dell["deleted"] != true {

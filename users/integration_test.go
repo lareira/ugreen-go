@@ -142,7 +142,6 @@ func TestUsersIntegration(t *testing.T) {
 	}
 	c := usersIntegrationClient(t)
 	ctx := context.Background()
-	password := os.Getenv("UGREEN_PASSWORD")
 
 	stamp := time.Now().UnixNano()
 	username := fmt.Sprintf("tfuser%d", stamp)
@@ -179,7 +178,7 @@ func TestUsersIntegration(t *testing.T) {
 			t.Logf("cleanup: %s was not created; nothing to delete", username)
 			return
 		}
-		if err := users.Delete(cctx, c, cleanupUID, password); err != nil {
+		if err := users.Delete(cctx, c, cleanupUID); err != nil {
 			t.Errorf("cleanup delete %s (uid %d): %v", username, cleanupUID, err)
 		}
 	})
@@ -277,7 +276,7 @@ func TestUsersIntegration(t *testing.T) {
 	}
 
 	// Delete and confirm it is gone.
-	if err := users.Delete(ctx, c, uid, password); err != nil {
+	if err := users.Delete(ctx, c, uid); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	deleted = true

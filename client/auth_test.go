@@ -402,3 +402,61 @@ func TestIsLoggedInError(t *testing.T) {
 		t.Errorf("Msg = %q, want internal error", ugosErr.Msg)
 	}
 }
+
+func TestSealCurrentPassword(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	sealed, err := c.SealCurrentPassword(context.Background())
+	if err != nil {
+		t.Fatalf("SealCurrentPassword: %v", err)
+	}
+	if sealed == "" {
+		t.Error("sealed password is empty")
+	}
+	if sealed == "hunter2" {
+		t.Error("sealed password equals the plaintext password")
+	}
+	if got := s.Decrypt(sealed); got != "hunter2" {
+		t.Errorf("Decrypt(sealed) = %q, want the stored login password", got)
+	}
+}
+
+func TestSealCurrentPasswordNoCredentials(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+
+	if _, err := c.SealCurrentPassword(context.Background()); !errors.Is(err, client.ErrNoCredentials) {
+		t.Fatalf("SealCurrentPassword without Login = %v, want client.ErrNoCredentials", err)
+	}
+
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if err := c.Logout(context.Background()); err != nil {
+		t.Fatalf("Logout: %v", err)
+	}
+	if _, err := c.SealCurrentPassword(context.Background()); !errors.Is(err, client.ErrNoCredentials) {
+		t.Fatalf("SealCurrentPassword after Logout = %v, want client.ErrNoCredentials", err)
+	}
+}
+
+func TestSealCurrentPasswordMissingUsername(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if err := c.RestoreSession(c.Session(), "", "hunter2"); err != nil {
+		t.Fatalf("RestoreSession: %v", err)
+	}
+	if _, err := c.SealCurrentPassword(context.Background()); !errors.Is(err, client.ErrNoCredentials) {
+		t.Fatalf("SealCurrentPassword without username = %v, want client.ErrNoCredentials", err)
+	}
+}

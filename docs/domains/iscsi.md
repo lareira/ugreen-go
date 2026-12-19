@@ -125,13 +125,11 @@ All endpoints require auth headers.
   list; the CLI edits it with `--group-access id[:mode[:name]]` or
   `--clear-group-access`, and the MCP tool takes a `group_access` array
   (an empty array clears it).
-- **Delete** — `iscsi.DeleteLUN(ctx, c, id, password)`. Password-protected:
-  the password is sealed with a fresh key from `POST /v1/verify/check`
+- **Delete** — `iscsi.DeleteLUN(ctx, c, id)`. Password-protected: the
+  login password is sealed with a fresh key from `POST /v1/verify/check`
   and sent in `X-CurPass-Token`. A failed verification answers **1101**
-  "Password verification failed!" (`client.CodePasswordVerify`). The CLI
-  uses the configured NAS password unless `--current-password` overrides
-  it. To remove a LUN and its target together, use
-  `DeleteTargetWithLUNs`.
+  "Password verification failed!" (`client.CodePasswordVerify`). To remove
+  a LUN and its target together, use `DeleteTargetWithLUNs`.
 
 ### Groups
 
@@ -162,8 +160,8 @@ All endpoints require auth headers.
   overlay the fields, then `iscsi.UpdateTarget(ctx, c, id, req)`. An empty
   custom CHAP password keeps the stored one.
 - **Delete** — `iscsi.DeleteTarget(ctx, c, id)`, or
-  `iscsi.DeleteTargetWithLUNs(ctx, c, id, password)` for a target that
-  still maps LUNs. The latter is password-protected like LUN deletion.
+  `iscsi.DeleteTargetWithLUNs(ctx, c, id)` for a target that still maps
+  LUNs. The latter is password-protected like LUN deletion.
 - **Enable/disable** — `iscsi.SetTargetEnabled(ctx, c, id, enabled)`.
 - **Helpers** — `TargetConnections` (initiator connections), `PredictTarget`
   (next name and IQN), `TargetExists`, and `TargetPageIndex`.
@@ -213,7 +211,7 @@ ugreen iscsi setting port-check 3261
 
 Mutating commands accept `--dry-run` and `-o json`; update commands read
 the current resource and overlay only the flags passed. LUN deletion and
-`target delete --with-luns` use the configured NAS password.
+`target delete --with-luns` seal the login password.
 
 ## MCP tools
 
@@ -235,9 +233,9 @@ required field and overlay the provided fields on the current resource
   and targets asynchronously; the SDK does not poll inside the operation.
   The integration tests poll the list; the web UI waits for a websocket
   refresh.
-- **LUN and target-with-LUN deletion are password-protected.** The password
-  is sealed with a fresh key from `POST /v1/verify/check`
-  (`client.SealPassword`), exactly as the web UI does, and sent in
+- **LUN and target-with-LUN deletion are password-protected.** The login
+  password is sealed with a fresh key from `POST /v1/verify/check`
+  (`client.SealCurrentPassword`), exactly as the web UI does, and sent in
   `X-CurPass-Token`. A bad token answers **1101** "Password verification
   failed!".
 - **CHAP passwords are sealed, not stored in clear.** On the Go request

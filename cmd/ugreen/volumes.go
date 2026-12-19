@@ -98,36 +98,31 @@ With --dry-run the request is previewed without sending it.`,
 }
 
 func newVolumesDeleteCmd(a *app) *cobra.Command {
-	var device, password string
+	var device string
 	cmd := &cobra.Command{
 		Use:   "delete",
 		Short: "Delete a volume",
 		Long: `Deletes a volume (POST /v1/storage/volume/delete). The operation
-is password-protected: the current user's password is RSA-sealed and
-sent in the X-CurPass-Token and X-Cloud-Token headers, as the web UI
-does. --password defaults to the login password; a wrong password
-fails with error 1115 (incorrect password). With --dry-run the request
-is previewed without sending it (the password headers are sealed on
-send).`,
+is password-protected: the login password is RSA-sealed and sent in the
+X-CurPass-Token and X-Cloud-Token headers, as the web UI does. A wrong
+password fails with error 1115 (incorrect password). With --dry-run the
+request is previewed without sending it (the password headers are sealed
+on send).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if a.dryRun {
 				return a.previewRequest(http.MethodPost, "/v1/storage/volume/delete", map[string]string{"name": device})
 			}
-			c, creds, err := a.clientWithSession()
+			c, _, err := a.clientWithSession()
 			if err != nil {
 				return err
 			}
-			if password == "" {
-				password = creds.Password
-			}
-			if err := volumes.Delete(cmd.Context(), c, device, password); err != nil {
+			if err := volumes.Delete(cmd.Context(), c, device); err != nil {
 				return err
 			}
 			return a.printResult(deleteResult{Kind: "volume", Device: device})
 		},
 	}
 	cmd.Flags().StringVar(&device, "device", "", "volume device path, e.g. /dev/mapper/... (required)")
-	cmd.Flags().StringVar(&password, "password", "", "NAS password for the operation (defaults to the login password)")
 	return cmd
 }
 

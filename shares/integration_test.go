@@ -74,7 +74,7 @@ func findShareByName(list []shares.Share, name string) *shares.Share {
 // cleanupShare deletes the share by its path. When path is empty, the share
 // is resolved by its unique name prefix first, so a create whose response
 // was lost is still cleaned up.
-func cleanupShare(t *testing.T, c *client.Client, path, prefix, password string) {
+func cleanupShare(t *testing.T, c *client.Client, path, prefix string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -95,7 +95,7 @@ func cleanupShare(t *testing.T, c *client.Client, path, prefix, password string)
 		t.Logf("cleanup: %s was not created; nothing to delete", prefix)
 		return
 	}
-	if err := shares.Delete(ctx, c, path, password); err != nil {
+	if err := shares.Delete(ctx, c, path); err != nil {
 		t.Errorf("cleanup delete share %s: %v", path, err)
 	}
 }
@@ -129,7 +129,6 @@ func TestSharesIntegration(t *testing.T) {
 	c := sharesIntegrationClient(t)
 	ctx := context.Background()
 	user := os.Getenv("UGREEN_USER")
-	password := os.Getenv("UGREEN_PASSWORD")
 
 	vols, err := volumes.List(ctx, c)
 	if err != nil {
@@ -169,7 +168,7 @@ func TestSharesIntegration(t *testing.T) {
 		if deleted {
 			return
 		}
-		cleanupShare(t, c, path, name, password)
+		cleanupShare(t, c, path, name)
 	})
 
 	req := shares.NewCreateRequest(volume, name)
@@ -257,7 +256,7 @@ func TestSharesIntegration(t *testing.T) {
 	}
 
 	// Delete and confirm it is gone.
-	if err := shares.Delete(ctx, c, created.Path, password); err != nil {
+	if err := shares.Delete(ctx, c, created.Path); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	deleted = true

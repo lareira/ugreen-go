@@ -327,9 +327,16 @@ func TestShareDeleteWrongPassword(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)
 
-	_, stderr, code := runCLI(t, dir, append([]string{
-		"share", "delete", "7", "--current-password", "wrong",
-	}, shareArgs(s)...)...)
+	// Simulate a stale password in auth.json while the cached session is
+	// still valid (e.g. the password changed on the NAS): the delete seals
+	// the stored password and the NAS answers 1115.
+	if err := saveAuthFile(dir, &authFile{
+		Host: s.URL(), Username: testUser, Password: "wrong", Insecure: true,
+	}); err != nil {
+		t.Fatalf("saveAuthFile: %v", err)
+	}
+
+	_, stderr, code := runCLI(t, dir, append([]string{"share", "delete", "7"}, shareArgs(s)...)...)
 	if code == 0 {
 		t.Fatal("share delete wrong password exit code = 0, want failure")
 	}
