@@ -221,6 +221,15 @@ func (c *Client) SealPassword(ctx context.Context, password string) (string, err
 	if username == "" {
 		return "", errors.New("client: seal password: no session, call Login first")
 	}
+	return c.sealPasswordWith(ctx, username, password)
+}
+
+// sealPasswordWith seals password for username with a fresh key from POST
+// /v1/verify/check. It takes the credential pair explicitly so callers that
+// snapshot both under authMu (SealCurrentPassword) do not re-read the
+// username under a second lock, where a concurrent Login or Logout could
+// pair the sealed password with another user.
+func (c *Client) sealPasswordWith(ctx context.Context, username, password string) (string, error) {
 	env, hdr, err := c.do(ctx, http.MethodPost, "/v1/verify/check", checkRequest{Username: username}, nil, false, nil)
 	if err != nil {
 		return "", err
@@ -255,7 +264,7 @@ func (c *Client) SealCurrentPassword(ctx context.Context) (string, error) {
 	if username == "" || password == "" {
 		return "", ErrNoCredentials
 	}
-	return c.SealPassword(ctx, password)
+	return c.sealPasswordWith(ctx, username, password)
 }
 
 // reauthFlight is one in-flight re-login attempt. Waiters read err after
