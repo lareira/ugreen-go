@@ -330,19 +330,17 @@ func (r shareDeleteResult) String() string {
 }
 
 func newShareDeleteCmd(a *app) *cobra.Command {
-	var password string
 	cmd := &cobra.Command{
 		Use:   "delete <id|path>",
 		Short: "Delete a shared folder and its contents",
 		Long: `Deletes a shared folder and everything in it (DELETE
 /v2/filemgr/delSharedFolder?path=...). The operation is password-protected:
-the current user's password is RSA-sealed and sent in X-CurPass-Token.
---current-password defaults to the login password. The argument is a share
-id or its absolute path. With --dry-run the request is previewed without
-sending it.`,
+the login password is RSA-sealed and sent in X-CurPass-Token. The argument
+is a share id or its absolute path. With --dry-run the request is previewed
+without sending it.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c, creds, err := a.clientWithSession()
+			c, _, err := a.clientWithSession()
 			if err != nil {
 				return err
 			}
@@ -354,17 +352,12 @@ sending it.`,
 				return a.previewRequest(http.MethodDelete,
 					"/v2/filemgr/delSharedFolder?path="+url.QueryEscape(path), nil)
 			}
-			pw := password
-			if pw == "" {
-				pw = creds.Password
-			}
-			if err := shares.Delete(cmd.Context(), c, path, pw); err != nil {
+			if err := shares.Delete(cmd.Context(), c, path); err != nil {
 				return err
 			}
 			return a.printResult(shareDeleteResult{Path: path})
 		},
 	}
-	cmd.Flags().StringVar(&password, "current-password", "", "current NAS password for the operation (defaults to the login password)")
 	return cmd
 }
 

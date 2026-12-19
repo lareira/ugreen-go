@@ -511,8 +511,8 @@ func TestVolumeTools(t *testing.T) {
 		t.Errorf("volumes_usage total = %v, want > 0", usage["total"])
 	}
 
-	// ugreen_volumes_delete: deletes the created volume with the
-	// configured password.
+	// ugreen_volumes_delete: deletes the created volume; the tool takes no
+	// password and the SDK seals the login password.
 	var deleted map[string]any
 	if err := json.Unmarshal([]byte(callToolArgs(t, cs, "ugreen_volumes_delete", map[string]any{
 		"device": "/dev/mapper/ug_A5AB5F_1765636904_pool1-volume2",
@@ -797,12 +797,16 @@ func TestVolumeDeleteWrongPassword(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 
+	// Simulate a stale cached credential: the delete seals the stored
+	// password, which no longer matches the NAS.
+	if err := c.RestoreSession(c.Session(), testUser, "wrong-password"); err != nil {
+		t.Fatalf("RestoreSession: %v", err)
+	}
 	cs := connectClient(t, newHandler(c, testUser, testPassword, ""))
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
 		Name: "ugreen_volumes_delete",
 		Arguments: map[string]any{
-			"device":   "/dev/mapper/ug_A5AB5F_1765636904_pool1-volume1",
-			"password": "wrong-password",
+			"device": "/dev/mapper/ug_A5AB5F_1765636904_pool1-volume1",
 		},
 	})
 	if err != nil {

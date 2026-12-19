@@ -194,17 +194,17 @@ func (c *Client) Session() *Session {
 	return &cp
 }
 
-// ErrNoCredentials is returned by Reauth when no credentials are stored:
-// Login was never called, or a successful Logout cleared them. Callers
-// that hold their own credentials (e.g. the MCP server's configured
-// credentials) fall back to a full Login in that case.
-var ErrNoCredentials = errors.New("client: re-auth: no credentials, call Login first")
+// ErrNoCredentials is returned by Reauth and SealCurrentPassword when no
+// credentials are stored: Login was never called, or a successful Logout
+// cleared them. Callers that hold their own credentials (e.g. the MCP
+// server's configured credentials) fall back to a full Login in that case.
+var ErrNoCredentials = errors.New("client: no credentials, call Login first")
 
 // SealPassword RSA-encrypts a password and base64-encodes it — the same
-// sealing the login handshake applies to the password. Operations that
-// require the current user's password (e.g. volume deletion, which sends
-// it in the X-CurPass-Token and X-Cloud-Token headers, as captured from
-// the web UI) use it.
+// sealing the login handshake applies to the password. Operations whose
+// password is resource data (a new user's password, iSCSI CHAP secrets)
+// use it. Operations that confirm the logged-in user's own password use
+// SealCurrentPassword instead.
 //
 // The password is sealed with a fresh key from POST /v1/verify/check, not
 // the session's public key: the web UI re-fetches the key per operation,
@@ -221,6 +221,15 @@ func (c *Client) SealPassword(ctx context.Context, password string) (string, err
 	if username == "" {
 		return "", errors.New("client: seal password: no session, call Login first")
 	}
+	return c.sealPasswordWith(ctx, username, password)
+}
+
+// sealPasswordWith seals password for username with a fresh key from POST
+// /v1/verify/check. It takes the credential pair explicitly so callers that
+// snapshot both under authMu (SealCurrentPassword) do not re-read the
+// username under a second lock, where a concurrent Login or Logout could
+// pair the sealed password with another user.
+func (c *Client) sealPasswordWith(ctx context.Context, username, password string) (string, error) {
 	env, hdr, err := c.do(ctx, http.MethodPost, "/v1/verify/check", checkRequest{Username: username}, nil, false, nil)
 	if err != nil {
 		return "", err
@@ -237,6 +246,25 @@ func (c *Client) SealPassword(ctx context.Context, password string) (string, err
 		return "", fmt.Errorf("client: seal password: parse public key: %w", err)
 	}
 	return rsaSeal(key, password)
+}
+
+// SealCurrentPassword seals the password retained by the last Login or
+// RestoreSession with a fresh key from POST /v1/verify/check. It is the
+// sealing behind password-protected operations that confirm the logged-in
+// user's own password (volume, share, user, and iSCSI deletions), which
+// send it in the X-CurPass-Token header, as captured from the web UI.
+//
+// It returns ErrNoCredentials when no credentials are stored, before any
+// request is sent: Login was never called, or a successful Logout cleared
+// them.
+func (c *Client) SealCurrentPassword(ctx context.Context) (string, error) {
+	c.authMu.Lock()
+	username, password := c.username, c.password
+	c.authMu.Unlock()
+	if username == "" || password == "" {
+		return "", ErrNoCredentials
+	}
+	return c.sealPasswordWith(ctx, username, password)
 }
 
 // reauthFlight is one in-flight re-login attempt. Waiters read err after
@@ -303,7 +331,7 @@ func (c *Client) relogin(ctx context.Context) error {
 	c.authMu.Lock()
 	username, password := c.username, c.password
 	c.authMu.Unlock()
-	if username == "" {
+	if username == "" || password == "" {
 		return ErrNoCredentials
 	}
 	_, err := c.Login(ctx, username, password)

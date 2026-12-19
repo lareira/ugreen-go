@@ -196,7 +196,7 @@ func TestDelete(t *testing.T) {
 		t.Fatal("volume2 not found")
 	}
 
-	if err := volumes.Delete(context.Background(), c, target.Device, testPassword); err != nil {
+	if err := volumes.Delete(context.Background(), c, target.Device); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	if got := s.VolumeDeleteCount(); got != 1 {
@@ -215,7 +215,12 @@ func TestDeleteWrongPassword(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	err = volumes.Delete(context.Background(), c, vols[0].Device, "wrong-password")
+	// Simulate a stale cached credential: the CLI restores the session with
+	// the password from auth.json, which may no longer match the NAS.
+	if err := c.RestoreSession(c.Session(), testUser, "wrong-password"); err != nil {
+		t.Fatalf("RestoreSession: %v", err)
+	}
+	err = volumes.Delete(context.Background(), c, vols[0].Device)
 	var badPass *client.Error
 	if !errors.As(err, &badPass) {
 		t.Fatalf("Delete error = %v, want *client.Error", err)
@@ -247,7 +252,7 @@ func TestDeleteStaleKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	err = volumes.Delete(context.Background(), c, vols[0].Device, testPassword)
+	err = volumes.Delete(context.Background(), c, vols[0].Device)
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("Delete error = %v, want *client.Error", err)
@@ -265,7 +270,7 @@ func TestDeleteValidates(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
 
-	err := volumes.Delete(context.Background(), c, "", "")
+	err := volumes.Delete(context.Background(), c, "")
 	var verr *validate.Error
 	if !errors.As(err, &verr) {
 		t.Fatalf("Delete error = %v, want *validate.Error", err)
@@ -279,9 +284,9 @@ func TestDeleteNoSession(t *testing.T) {
 	s := mockugos.New(t)
 	c := newTestClient(t, s)
 
-	err := volumes.Delete(context.Background(), c, "/dev/mapper/foo", testPassword)
-	if err == nil {
-		t.Fatal("Delete: nil error, want seal-password error")
+	err := volumes.Delete(context.Background(), c, "/dev/mapper/foo")
+	if !errors.Is(err, client.ErrNoCredentials) {
+		t.Fatalf("Delete error = %v, want client.ErrNoCredentials", err)
 	}
 	if got := s.VolumeDeleteCount(); got != 0 {
 		t.Errorf("delete count = %d, want 0 (no request sent)", got)

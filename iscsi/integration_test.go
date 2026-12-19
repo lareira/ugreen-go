@@ -98,7 +98,7 @@ func waitForTarget(t *testing.T, c *client.Client, name string) *iscsi.Target {
 // cleanupISCSI removes any resources whose names start with prefix. It
 // runs target cleanup first (which removes the mapped LUN), then any LUN
 // left behind, then the group.
-func cleanupISCSI(t *testing.T, c *client.Client, prefix, password string) {
+func cleanupISCSI(t *testing.T, c *client.Client, prefix string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -108,7 +108,7 @@ func cleanupISCSI(t *testing.T, c *client.Client, prefix, password string) {
 	} else {
 		for _, target := range targets {
 			if strings.HasPrefix(target.Name, prefix) {
-				if err := iscsi.DeleteTargetWithLUNs(ctx, c, target.ID, password); err != nil {
+				if err := iscsi.DeleteTargetWithLUNs(ctx, c, target.ID); err != nil {
 					t.Errorf("cleanup delete target %d: %v", target.ID, err)
 				}
 			}
@@ -119,7 +119,7 @@ func cleanupISCSI(t *testing.T, c *client.Client, prefix, password string) {
 	} else {
 		for _, lun := range luns {
 			if strings.HasPrefix(lun.Name, prefix) {
-				if err := iscsi.DeleteLUN(ctx, c, lun.ID, password); err != nil {
+				if err := iscsi.DeleteLUN(ctx, c, lun.ID); err != nil {
 					t.Errorf("cleanup delete LUN %d: %v", lun.ID, err)
 				}
 			}
@@ -172,7 +172,6 @@ func TestISCSIIntegration(t *testing.T) {
 	}
 	c := iscsiIntegrationClient(t)
 	ctx := context.Background()
-	password := os.Getenv("UGREEN_PASSWORD")
 
 	stamp := time.Now().UnixNano()
 	prefix := fmt.Sprintf("tfis%d", stamp)
@@ -182,7 +181,7 @@ func TestISCSIIntegration(t *testing.T) {
 	iqn := fmt.Sprintf("iqn.1994-05.com.redhat:%s", prefix)
 
 	// Cleanup is registered before creation.
-	t.Cleanup(func() { cleanupISCSI(t, c, prefix, password) })
+	t.Cleanup(func() { cleanupISCSI(t, c, prefix) })
 
 	// Pick a ready volume with free space for the LUN.
 	vols, err := volumes.List(ctx, c)
@@ -288,7 +287,7 @@ func TestISCSIIntegration(t *testing.T) {
 	}
 
 	// Delete the target and its LUN (password-protected), then the group.
-	if err := iscsi.DeleteTargetWithLUNs(ctx, c, target.ID, password); err != nil {
+	if err := iscsi.DeleteTargetWithLUNs(ctx, c, target.ID); err != nil {
 		t.Fatalf("DeleteTargetWithLUNs: %v", err)
 	}
 	if err := iscsi.DeleteGroup(ctx, c, group.ID); err != nil {

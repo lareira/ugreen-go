@@ -294,18 +294,15 @@ func DeleteTarget(ctx context.Context, c *client.Client, id int) error {
 
 // DeleteTargetWithLUNs deletes a target and the LUNs it maps (POST
 // /v1/iscsi/target/deleteWithLun). The operation is password-protected:
-// password is sealed with a fresh key and sent in X-CurPass-Token, as the
-// web UI does. A wrong password answers 1101 (client.CodePasswordVerify).
-func DeleteTargetWithLUNs(ctx context.Context, c *client.Client, id int, password string) error {
+// the login password is sealed with a fresh key and sent in
+// X-CurPass-Token, as the web UI does. A wrong password answers 1101
+// (client.CodePasswordVerify). No stored login credentials returns
+// client.ErrNoCredentials.
+func DeleteTargetWithLUNs(ctx context.Context, c *client.Client, id int) error {
 	if err := idError("id", id); err != nil {
 		return err
 	}
-	var v validate.Validator
-	v.Required("password", password)
-	if err := v.Err(); err != nil {
-		return err
-	}
-	sealed, err := c.SealPassword(ctx, password)
+	sealed, err := c.SealCurrentPassword(ctx)
 	if err != nil {
 		return err
 	}

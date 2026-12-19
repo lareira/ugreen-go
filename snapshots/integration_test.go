@@ -62,7 +62,7 @@ func snapshotsIntegrationClient(t *testing.T) *client.Client {
 // whose name has the prefix, covering both the snapshot target and its
 // clone. Snapshots are removed first so a failure while deleting a share
 // cannot leave a uniquely named snapshot behind.
-func cleanupSnapshotShares(t *testing.T, c *client.Client, sharePrefix, descPrefix, password string) {
+func cleanupSnapshotShares(t *testing.T, c *client.Client, sharePrefix, descPrefix string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
@@ -101,7 +101,7 @@ func cleanupSnapshotShares(t *testing.T, c *client.Client, sharePrefix, descPref
 		if !strings.HasPrefix(list[i].Name, sharePrefix) {
 			continue
 		}
-		if err := shares.Delete(ctx, c, list[i].Path, password); err != nil {
+		if err := shares.Delete(ctx, c, list[i].Path); err != nil {
 			t.Errorf("cleanup delete share %s: %v", list[i].Path, err)
 		}
 	}
@@ -138,7 +138,6 @@ func TestSnapshotsIntegration(t *testing.T) {
 	}
 	c := snapshotsIntegrationClient(t)
 	ctx := context.Background()
-	password := os.Getenv("UGREEN_PASSWORD")
 
 	vols, err := volumes.List(ctx, c)
 	if err != nil {
@@ -158,7 +157,7 @@ func TestSnapshotsIntegration(t *testing.T) {
 	desc := "tfsnap-" + strconv.FormatInt(stamp, 10) // the snapshot's unique description
 
 	t.Cleanup(func() {
-		cleanupSnapshotShares(t, c, name, desc, password)
+		cleanupSnapshotShares(t, c, name, desc)
 	})
 
 	share, err := shares.Create(ctx, c, shares.NewCreateRequest(volume, name))

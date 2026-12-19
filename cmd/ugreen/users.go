@@ -335,16 +335,14 @@ func (r userDeleteResult) String() string {
 }
 
 func newUserDeleteCmd(a *app) *cobra.Command {
-	var password string
 	cmd := &cobra.Command{
 		Use:   "delete <uid>",
 		Short: "Delete a local user",
 		Long: `Deletes a local user (DELETE /v1/user/delete). The operation is
-password-protected: the current user's password is RSA-sealed and sent in
-the X-CurPass-Token header, as the web UI does. --current-password
-defaults to the login password; a wrong password fails with error 1115 (incorrect
-password). With --dry-run the request is previewed without sending it
-(the password header is sealed on send).`,
+password-protected: the login password is RSA-sealed and sent in the
+X-CurPass-Token header, as the web UI does. A wrong password fails with
+error 1115 (incorrect password). With --dry-run the request is previewed
+without sending it (the password header is sealed on send).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			uid, err := parseUID(args[0])
@@ -354,21 +352,16 @@ password). With --dry-run the request is previewed without sending it
 			if a.dryRun {
 				return a.previewRequest(http.MethodDelete, "/v1/user/delete", []int{uid})
 			}
-			c, creds, err := a.clientWithSession()
+			c, _, err := a.clientWithSession()
 			if err != nil {
 				return err
 			}
-			pw := password
-			if pw == "" {
-				pw = creds.Password
-			}
-			if err := users.Delete(cmd.Context(), c, uid, pw); err != nil {
+			if err := users.Delete(cmd.Context(), c, uid); err != nil {
 				return err
 			}
 			return a.printResult(userDeleteResult{UID: uid})
 		},
 	}
-	cmd.Flags().StringVar(&password, "current-password", "", "current NAS password for the operation (defaults to the login password)")
 	return cmd
 }
 

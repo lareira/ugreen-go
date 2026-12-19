@@ -352,13 +352,12 @@ type iscsiLUNDeleteResult struct {
 func (r iscsiLUNDeleteResult) String() string { return fmt.Sprintf("deleted LUN %d", r.ID) }
 
 func newISCSILUNDeleteCmd(a *app) *cobra.Command {
-	var currentPassword string
 	cmd := &cobra.Command{
 		Use:   "delete <id>",
 		Short: "Delete a LUN (password-protected)",
 		Long: `Deletes a LUN (DELETE /v1/iscsi/lun). The operation is
-password-protected: the configured NAS password is sealed with a fresh key
-and sent in X-CurPass-Token. Use --current-password to override it.`,
+password-protected: the login password is sealed with a fresh key and
+sent in X-CurPass-Token.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := parseResourceID(args[0])
@@ -370,21 +369,16 @@ and sent in X-CurPass-Token. Use --current-password to override it.`,
 					"lun_ids": []int{id}, "exclude": false,
 				})
 			}
-			c, creds, err := a.clientWithSession()
+			c, _, err := a.clientWithSession()
 			if err != nil {
 				return err
 			}
-			password := creds.Password
-			if cmd.Flags().Changed("current-password") {
-				password = currentPassword
-			}
-			if err := iscsi.DeleteLUN(cmd.Context(), c, id, password); err != nil {
+			if err := iscsi.DeleteLUN(cmd.Context(), c, id); err != nil {
 				return err
 			}
 			return a.printResult(iscsiLUNDeleteResult{Deleted: true, ID: id})
 		},
 	}
-	cmd.Flags().StringVar(&currentPassword, "current-password", "", "current user's password (defaults to the configured NAS password)")
 	return cmd
 }
 
@@ -712,13 +706,12 @@ func (r iscsiTargetDeleteResult) String() string { return fmt.Sprintf("deleted t
 
 func newISCSITargetDeleteCmd(a *app) *cobra.Command {
 	var withLUNs bool
-	var currentPassword string
 	cmd := &cobra.Command{
 		Use:   "delete <id>",
 		Short: "Delete a target",
 		Long: `Deletes a target (DELETE /v1/iscsi/target). With --with-luns the
 mapped LUNs are deleted too (POST /v1/iscsi/target/deleteWithLun); that
-operation is password-protected and uses the configured NAS password.`,
+operation is password-protected and uses the login password.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := parseResourceID(args[0])
@@ -736,16 +729,12 @@ operation is password-protected and uses the configured NAS password.`,
 					"target_ids": []int{id}, "exclude": false,
 				})
 			}
-			c, creds, err := a.clientWithSession()
+			c, _, err := a.clientWithSession()
 			if err != nil {
 				return err
 			}
 			if withLUNs {
-				password := creds.Password
-				if cmd.Flags().Changed("current-password") {
-					password = currentPassword
-				}
-				err = iscsi.DeleteTargetWithLUNs(cmd.Context(), c, id, password)
+				err = iscsi.DeleteTargetWithLUNs(cmd.Context(), c, id)
 			} else {
 				err = iscsi.DeleteTarget(cmd.Context(), c, id)
 			}
@@ -756,7 +745,6 @@ operation is password-protected and uses the configured NAS password.`,
 		},
 	}
 	cmd.Flags().BoolVar(&withLUNs, "with-luns", false, "delete the mapped LUNs too")
-	cmd.Flags().StringVar(&currentPassword, "current-password", "", "current user's password (defaults to the configured NAS password)")
 	return cmd
 }
 

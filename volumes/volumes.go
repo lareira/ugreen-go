@@ -102,23 +102,24 @@ type deleteRequest struct {
 }
 
 // Delete deletes a volume (POST /v1/storage/volume/delete). The operation
-// is password-protected: password is RSA-sealed with a fresh key from
-// POST /v1/verify/check (client.SealPassword) and sent in the
+// is password-protected: the login password is RSA-sealed with a fresh key
+// from POST /v1/verify/check (client.SealCurrentPassword) and sent in the
 // X-CurPass-Token and X-Cloud-Token headers, as captured from the web UI.
 // A wrong password answers 1115 (client.CodeBadPassword); a password
 // sealed with the wrong key answers 1006 (client.CodePasswordDecrypt).
 // The delete is asynchronous: the request answers success and the volume
 // disappears from the list shortly after; a second delete while one is in
 // progress answers 9999 (client.CodeOperationFailed). Device is the
-// volume's device path (Volume.Device).
-func Delete(ctx context.Context, c *client.Client, device, password string) error {
+// volume's device path (Volume.Device). An empty device returns a
+// *validate.Error before any request is sent; no stored login credentials
+// returns client.ErrNoCredentials.
+func Delete(ctx context.Context, c *client.Client, device string) error {
 	var v validate.Validator
 	v.Required("device", device)
-	v.Required("password", password)
 	if err := v.Err(); err != nil {
 		return err
 	}
-	sealed, err := c.SealPassword(ctx, password)
+	sealed, err := c.SealCurrentPassword(ctx)
 	if err != nil {
 		return err
 	}

@@ -369,7 +369,7 @@ func TestDelete(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
 
-	if err := shares.Delete(context.Background(), c, "/volume1/media", testPassword); err != nil {
+	if err := shares.Delete(context.Background(), c, "/volume1/media"); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	if got := s.ShareCountFor("delete"); got != 1 {
@@ -390,7 +390,12 @@ func TestDeleteWrongPassword(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
 
-	err := shares.Delete(context.Background(), c, "/volume1/media", "wrong-password")
+	// Simulate a stale cached credential: the CLI restores the session with
+	// the password from auth.json, which may no longer match the NAS.
+	if err := c.RestoreSession(c.Session(), testUser, "wrong-password"); err != nil {
+		t.Fatalf("RestoreSession: %v", err)
+	}
+	err := shares.Delete(context.Background(), c, "/volume1/media")
 	if err == nil {
 		t.Fatal("Delete wrong password: nil error, want 1115")
 	}
@@ -408,14 +413,25 @@ func TestDeleteValidation(t *testing.T) {
 	c := loggedInClient(t, s)
 	before := s.RequestCount()
 
-	if err := shares.Delete(context.Background(), c, "", testPassword); err == nil {
+	if err := shares.Delete(context.Background(), c, ""); err == nil {
 		t.Error("Delete without path: nil error, want validation error")
-	}
-	if err := shares.Delete(context.Background(), c, "/volume1/media", ""); err == nil {
-		t.Error("Delete without password: nil error, want validation error")
 	}
 	if got := s.RequestCount(); got != before {
 		t.Errorf("requests = %d, want %d (validation before any request)", got, before)
+	}
+}
+
+func TestDeleteNoCredentials(t *testing.T) {
+	s := mockugos.New(t)
+	c := newTestClient(t, s)
+	before := s.RequestCount()
+
+	err := shares.Delete(context.Background(), c, "/volume1/media")
+	if !errors.Is(err, client.ErrNoCredentials) {
+		t.Fatalf("Delete error = %v, want client.ErrNoCredentials", err)
+	}
+	if got := s.RequestCount(); got != before {
+		t.Errorf("requests = %d, want %d (no request sent)", got, before)
 	}
 }
 
@@ -545,7 +561,7 @@ func TestServerErrors(t *testing.T) {
 			return shares.Update(ctx, c, 7, shares.UpdateRequest{Name: "media", Volume: "/volume1", Unit: shares.UnitGB})
 		}},
 		{"delete", "delete", func() error {
-			return shares.Delete(ctx, c, "/volume1/media", testPassword)
+			return shares.Delete(ctx, c, "/volume1/media")
 		}},
 		{"acl", "acl", func() error {
 			_, err := shares.GetACL(ctx, c, "/volume1/media")

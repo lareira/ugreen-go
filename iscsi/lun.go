@@ -227,20 +227,16 @@ type deleteLUNBody struct {
 }
 
 // DeleteLUN deletes a LUN (DELETE /v1/iscsi/lun). The operation is
-// password-protected: password is sealed with a fresh key from
+// password-protected: the login password is sealed with a fresh key from
 // POST /v1/verify/check and sent in X-CurPass-Token. A wrong password
 // answers 1101 (client.CodePasswordVerify). To remove a LUN and its target
-// together, use DeleteTargetWithLUNs.
-func DeleteLUN(ctx context.Context, c *client.Client, id int, password string) error {
+// together, use DeleteTargetWithLUNs. No stored login credentials returns
+// client.ErrNoCredentials.
+func DeleteLUN(ctx context.Context, c *client.Client, id int) error {
 	if err := idError("id", id); err != nil {
 		return err
 	}
-	var v validate.Validator
-	v.Required("password", password)
-	if err := v.Err(); err != nil {
-		return err
-	}
-	sealed, err := c.SealPassword(ctx, password)
+	sealed, err := c.SealCurrentPassword(ctx)
 	if err != nil {
 		return err
 	}

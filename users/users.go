@@ -381,22 +381,18 @@ func Update(ctx context.Context, c *client.Client, uid int, req UpdateRequest) e
 }
 
 // Delete deletes a user (DELETE /v1/user/delete). The operation is
-// password-protected: the current user's password is RSA-sealed with a
-// fresh key from POST /v1/verify/check and sent in the X-CurPass-Token
-// header, as captured from the web UI. A wrong password answers 1115
+// password-protected: the login password is RSA-sealed with a fresh key
+// from POST /v1/verify/check and sent in the X-CurPass-Token header, as
+// captured from the web UI. A wrong password answers 1115
 // (client.CodeBadPassword); a password sealed with the wrong key answers
-// 1006 (client.CodePasswordDecrypt). A uid <= 0 or an empty password
-// returns a *validate.Error before any request is sent.
-func Delete(ctx context.Context, c *client.Client, uid int, password string) error {
+// 1006 (client.CodePasswordDecrypt). A uid <= 0 returns a *validate.Error
+// before any request is sent; no stored login credentials returns
+// client.ErrNoCredentials.
+func Delete(ctx context.Context, c *client.Client, uid int) error {
 	if err := uidError(uid); err != nil {
 		return err
 	}
-	var v validate.Validator
-	v.Required("password", password)
-	if err := v.Err(); err != nil {
-		return err
-	}
-	sealed, err := c.SealPassword(ctx, password)
+	sealed, err := c.SealCurrentPassword(ctx)
 	if err != nil {
 		return err
 	}

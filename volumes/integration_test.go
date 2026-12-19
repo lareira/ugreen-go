@@ -128,7 +128,7 @@ func TestVolumeIntegration(t *testing.T) {
 			if before[v.Device] {
 				continue
 			}
-			err := volumes.Delete(context.Background(), c, v.Device, os.Getenv("UGREEN_PASSWORD"))
+			err := volumes.Delete(context.Background(), c, v.Device)
 			if err != nil {
 				var ugosErr *client.Error
 				if errors.As(err, &ugosErr) && ugosErr.Code == client.CodeOperationFailed {
@@ -227,7 +227,7 @@ func TestVolumeIntegration(t *testing.T) {
 	// Delete the volume with the correct password. The delete is
 	// asynchronous: the request answers success and the volume disappears
 	// from the list shortly after, so poll until it is gone.
-	if err := volumes.Delete(ctx, c, created.Device, os.Getenv("UGREEN_PASSWORD")); err != nil {
+	if err := volumes.Delete(ctx, c, created.Device); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	deadline = time.Now().Add(60 * time.Second)
@@ -262,7 +262,10 @@ func TestVolumeDeleteWrongPasswordIntegration(t *testing.T) {
 	c := volumeIntegrationClient(t)
 	ctx := context.Background()
 
-	err := volumes.Delete(ctx, c, "/dev/mapper/ug_does-not-exist", "definitely-wrong-password")
+	if err := c.RestoreSession(c.Session(), os.Getenv("UGREEN_USER"), "definitely-wrong-password"); err != nil {
+		t.Fatalf("RestoreSession: %v", err)
+	}
+	err := volumes.Delete(ctx, c, "/dev/mapper/ug_does-not-exist")
 	var ugosErr *client.Error
 	if !errors.As(err, &ugosErr) {
 		t.Fatalf("Delete error = %v, want *client.Error", err)

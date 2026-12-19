@@ -36,15 +36,19 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v6
-            - uses: anomalyco/opencode/github@latest
+            # Pin the last V1 CLI: the upstream action installs the latest
+            # release, and opencode 2.x dropped `opencode github run`, which
+            # the action still invokes. See the discussion on PR #81.
+            - name: Install opencode (pinned V1)
+              run: curl -fsSL https://opencode.ai/install | bash -s -- --version 1.18.34
+            - name: Run OpenCode review
               env:
                   OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-              with:
-                  model: opencode-go/deepseek-v4.1-flash
-                  agent: code-reviewer
-                  use_github_token: true
-                  prompt: |
+                  MODEL: opencode-go/deepseek-v4.1-flash
+                  AGENT: code-reviewer
+                  USE_GITHUB_TOKEN: "true"
+                  PROMPT: |
                       Review this pull request against the repo's conventions and the issue it references.
 
                       Spec axis: read the PR description for the issue reference (`closes #N` / `related to #N`); check the diff implements what the issue asks. Flag missing or partial requirements and scope creep.
@@ -52,3 +56,4 @@ jobs:
                       Standards axis: check against AGENTS.md, docs/agents/git.md (conventional-commit PR title, issue reference, closed scope list), and Go idioms (error handling, naming, no panics, context propagation). Skip anything CI already enforces (build, tests, golangci-lint).
 
                       Output: findings only, each tagged [critical]/[warning]/[info] with file:line and a one-line fix suggestion. End with a 3-line summary: verdict, top issue, count per severity. If nothing worth flagging, say so in one line. Advisory — do not block.
+              run: ~/.opencode/bin/opencode github run

@@ -132,8 +132,8 @@ func TestShareTools(t *testing.T) {
 		t.Errorf("acl set path = %v, want /volume1/media", raw["path"])
 	}
 
-	// ugreen_shares_delete: removes the share, defaulting the password to
-	// the configured login password.
+	// ugreen_shares_delete: removes the share. The tool takes no password;
+	// the SDK seals the configured login password.
 	deleted := callToolJSONArgs(t, cs, "ugreen_shares_delete", map[string]any{"id": 7})
 	if deleted["deleted"] != true || deleted["path"] != "/volume1/media" {
 		t.Errorf("shares_delete = %v, want /volume1/media deleted", deleted)
