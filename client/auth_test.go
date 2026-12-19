@@ -421,6 +421,9 @@ func TestSealCurrentPassword(t *testing.T) {
 	if sealed == "hunter2" {
 		t.Error("sealed password equals the plaintext password")
 	}
+	if got := s.Decrypt(sealed); got != "hunter2" {
+		t.Errorf("Decrypt(sealed) = %q, want the stored login password", got)
+	}
 }
 
 func TestSealCurrentPasswordNoCredentials(t *testing.T) {
