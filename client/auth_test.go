@@ -442,3 +442,18 @@ func TestSealCurrentPasswordNoCredentials(t *testing.T) {
 		t.Fatalf("SealCurrentPassword after Logout = %v, want client.ErrNoCredentials", err)
 	}
 }
+
+func TestSealCurrentPasswordMissingUsername(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser("admin", "hunter2")
+	c := newTestClient(t, s)
+	if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if err := c.RestoreSession(c.Session(), "", "hunter2"); err != nil {
+		t.Fatalf("RestoreSession: %v", err)
+	}
+	if _, err := c.SealCurrentPassword(context.Background()); !errors.Is(err, client.ErrNoCredentials) {
+		t.Fatalf("SealCurrentPassword without username = %v, want client.ErrNoCredentials", err)
+	}
+}

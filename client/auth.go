@@ -250,9 +250,9 @@ func (c *Client) SealPassword(ctx context.Context, password string) (string, err
 // them.
 func (c *Client) SealCurrentPassword(ctx context.Context) (string, error) {
 	c.authMu.Lock()
-	password := c.password
+	username, password := c.username, c.password
 	c.authMu.Unlock()
-	if password == "" {
+	if username == "" || password == "" {
 		return "", ErrNoCredentials
 	}
 	return c.SealPassword(ctx, password)
