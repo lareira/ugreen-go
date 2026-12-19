@@ -148,8 +148,8 @@ memberships support `--group` / `--set-group` (replace) and `--add-group`
 `ugreen_user_update`, `ugreen_user_delete`. `ugreen_user_update` takes
 only `uid` as required and overlays the provided fields on the current
 user (read-modify-write); pointer fields let a caller clear an email or
-description explicitly. `ugreen_user_delete` defaults `password` to the
-configured login password.
+description explicitly. `ugreen_user_delete` takes no password argument:
+the SDK seals the configured login password.
 
 ## Notes
 

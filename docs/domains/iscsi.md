@@ -211,7 +211,7 @@ ugreen iscsi setting port-check 3261
 
 Mutating commands accept `--dry-run` and `-o json`; update commands read
 the current resource and overlay only the flags passed. LUN deletion and
-`target delete --with-luns` use the configured NAS password.
+`target delete --with-luns` seal the login password.
 
 ## MCP tools
 

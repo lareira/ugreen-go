@@ -172,7 +172,8 @@ so it needs credentials and network; without user rules it sends nothing.
 `ugreen_shares_update` takes only `id` as required and overlays the provided
 fields on the current settings (read-modify-write). The delete and
 permissions tools take a share `id` or an absolute `path`;
-`ugreen_shares_delete` defaults `password` to the configured login password.
+`ugreen_shares_delete` takes no password argument: the SDK seals the
+configured login password.
 
 ## Notes
 
