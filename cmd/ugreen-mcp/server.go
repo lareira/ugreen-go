@@ -89,7 +89,7 @@ func newMCPServer(c *client.Client, user, pass string) *mcp.Server {
 	}, u.volumesCreate)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_volumes_delete",
-		Description: "Delete a volume. Password-protected: the current user's password is RSA-sealed and sent in the X-CurPass-Token and X-Cloud-Token headers, as the web UI does. A wrong password fails with error 1115.",
+		Description: "Delete a volume. Password-protected: the SDK seals the login password and sends it in the X-CurPass-Token and X-Cloud-Token headers, as the web UI does. A wrong password fails with error 1115.",
 	}, u.volumesDelete)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_volumes_usage",

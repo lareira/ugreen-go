@@ -34,7 +34,7 @@ func addUserTools(s *mcp.Server, u *ugreenServer) {
 	}, u.userUpdate)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "ugreen_user_delete",
-		Description: "Delete a local user. Password-protected: the current user's password is sealed into the X-CurPass-Token header.",
+		Description: "Delete a local user. Password-protected: the SDK seals the login password into the X-CurPass-Token header.",
 	}, u.userDelete)
 }
 
