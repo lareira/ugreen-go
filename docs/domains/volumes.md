@@ -16,7 +16,8 @@
 | GET | `/v1/storage/volume/spaceUsage` | Per-volume space usage breakdown |
 
 All endpoints require auth headers. The create and delete operations are
-mutating; delete additionally requires the current user's password.
+mutating; delete is password-protected, and the SDK seals the login
+password automatically.
 
 ## Models
 

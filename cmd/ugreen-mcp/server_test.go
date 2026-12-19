@@ -511,8 +511,8 @@ func TestVolumeTools(t *testing.T) {
 		t.Errorf("volumes_usage total = %v, want > 0", usage["total"])
 	}
 
-	// ugreen_volumes_delete: deletes the created volume with the
-	// configured password.
+	// ugreen_volumes_delete: deletes the created volume; the tool takes no
+	// password and the SDK seals the login password.
 	var deleted map[string]any
 	if err := json.Unmarshal([]byte(callToolArgs(t, cs, "ugreen_volumes_delete", map[string]any{
 		"device": "/dev/mapper/ug_A5AB5F_1765636904_pool1-volume2",
