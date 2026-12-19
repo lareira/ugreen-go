@@ -157,9 +157,16 @@ func TestVolumesDeleteWrongPassword(t *testing.T) {
 	s := newMock(t)
 	dir := loginCLI(t, s)
 
+	// Simulate a stale password in auth.json while the cached session is
+	// still valid (e.g. the password changed on the NAS).
+	if err := saveAuthFile(dir, &authFile{
+		Host: s.URL(), Username: testUser, Password: "wrong", Insecure: true,
+	}); err != nil {
+		t.Fatalf("saveAuthFile: %v", err)
+	}
+
 	_, stderr, code := runCLI(t, dir, append([]string{
 		"volumes", "delete", "--device", "/dev/mapper/ug_A5AB5F_1765636904_pool1-volume1",
-		"--password", "wrong-password",
 	}, volumesArgs(s)...)...)
 	if code == 0 {
 		t.Fatal("volumes delete with wrong password exit code = 0, want failure")
