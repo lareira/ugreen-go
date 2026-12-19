@@ -331,7 +331,7 @@ func (c *Client) relogin(ctx context.Context) error {
 	c.authMu.Lock()
 	username, password := c.username, c.password
 	c.authMu.Unlock()
-	if username == "" {
+	if username == "" || password == "" {
 		return ErrNoCredentials
 	}
 	_, err := c.Login(ctx, username, password)
