@@ -167,17 +167,13 @@ func (u *ugreenServer) userUpdate(ctx context.Context, _ *mcp.CallToolRequest, a
 
 // userDeleteArgs are the arguments of ugreen_user_delete.
 type userDeleteArgs struct {
-	UID      int    `json:"uid" jsonschema:"User id"`
-	Password string `json:"password,omitempty" jsonschema:"NAS password for the operation (defaults to the configured login password)"`
+	UID int `json:"uid" jsonschema:"User id"`
 }
 
-// userDelete deletes a user, sealing the password into X-CurPass-Token.
+// userDelete deletes a user, sealing the login password into
+// X-CurPass-Token.
 func (u *ugreenServer) userDelete(ctx context.Context, _ *mcp.CallToolRequest, args userDeleteArgs) (*mcp.CallToolResult, any, error) {
-	password := args.Password
-	if password == "" {
-		password = u.pass
-	}
-	if err := users.Delete(ctx, u.c, args.UID, password); err != nil {
+	if err := users.Delete(ctx, u.c, args.UID); err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
 	}
 	return jsonResult(map[string]any{"deleted": true, "uid": args.UID}), nil, nil

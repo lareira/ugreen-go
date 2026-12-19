@@ -303,18 +303,13 @@ func (u *ugreenServer) volumesCreate(ctx context.Context, _ *mcp.CallToolRequest
 
 // volumesDeleteArgs are the arguments of ugreen_volumes_delete.
 type volumesDeleteArgs struct {
-	Device   string `json:"device" jsonschema:"Volume device path, e.g. /dev/mapper/..."`
-	Password string `json:"password,omitempty" jsonschema:"NAS password for the operation (defaults to the configured login password)"`
+	Device string `json:"device" jsonschema:"Volume device path, e.g. /dev/mapper/..."`
 }
 
-// volumesDelete deletes a volume, sealing the password into the
+// volumesDelete deletes a volume, sealing the login password into the
 // X-CurPass-Token and X-Cloud-Token headers.
 func (u *ugreenServer) volumesDelete(ctx context.Context, _ *mcp.CallToolRequest, args volumesDeleteArgs) (*mcp.CallToolResult, any, error) {
-	password := args.Password
-	if password == "" {
-		password = u.pass
-	}
-	if err := volumes.Delete(ctx, u.c, args.Device, password); err != nil {
+	if err := volumes.Delete(ctx, u.c, args.Device); err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
 	}
 	return jsonResult(map[string]any{"deleted": true, "device": args.Device}), nil, nil

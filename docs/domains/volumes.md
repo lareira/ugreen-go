@@ -62,18 +62,18 @@ breakdown is complete.
   volume appears in the list once formatting completes (the web UI polls
   the pool list while the volume formats). `Pool`, `Size`, and
   `Filesystem` are required (SDK-side validation, issue #8).
-- **Delete** — `volumes.Delete(ctx, c, device, password)`. The operation
-  is **password-protected**: the current user's password is RSA-sealed
-  and sent in the `X-CurPass-Token` and `X-Cloud-Token` headers, exactly
-  as the web UI does. The password is sealed with a **fresh key from
+- **Delete** — `volumes.Delete(ctx, c, device)`. The operation is
+  **password-protected**: the login password is RSA-sealed and sent in the
+  `X-CurPass-Token` and `X-Cloud-Token` headers, exactly as the web UI
+  does. The password is sealed with a **fresh key from
   `POST /v1/verify/check`** (the web UI re-fetches it per operation; a
   password sealed with the session key answers 1006 "Password decryption
-  failed!"). A wrong password answers **1115** "Incorrect password.
-  Operation failed" (captured from UGOS Pro 1.17.0.0095). The delete is
-  **asynchronous**: the request answers success and the volume disappears
-  from the list shortly after; a second delete while one is in progress
-  answers 9999 "Operation failed". `device` is the volume's device path
-  (`Volume.Device`).
+  failed!").
+  A wrong password answers **1115** "Incorrect password. Operation failed"
+  (captured from UGOS Pro 1.17.0.0095). The delete is **asynchronous**: the
+  request answers success and the volume disappears from the list shortly
+  after; a second delete while one is in progress answers 9999 "Operation
+  failed". `device` is the volume's device path (`Volume.Device`).
 - **Usage** — `volumes.Usage(ctx, c, poolName, volumeName)` →
   `*volumes.SpaceUsage`. The query parameters are the pool and volume
   names (`Volume.PoolName`, `Volume.Name`).
@@ -88,7 +88,7 @@ breakdown is complete.
 - **The delete password is the session user's password, sealed with a
   fresh key.** The web UI re-fetches the RSA public key (`POST
   /v1/verify/check`) before sealing the password; the SDK does the same in
-  `client.SealPassword` (a password sealed with the session key answers
+  `client.SealCurrentPassword` (a password sealed with the session key answers
   1006 "Password decryption failed!", captured from UGOS Pro
   1.17.0.0095).
 - **Volume deletion is asynchronous.** The request answers success and

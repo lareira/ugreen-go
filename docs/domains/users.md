@@ -112,8 +112,9 @@ explicitly to change it.
 `[1001]`, and the current user's password RSA-sealed into the
 `X-CurPass-Token` header. The web UI sends only that header for user
 deletion (unlike volume deletion, which also sends `X-Cloud-Token`).
-A wrong password answers **1115**; a password sealed with the wrong key
-answers **1006**.
+`users.Delete(ctx, c, uid)` seals the login password
+(`client.SealCurrentPassword`) automatically. A wrong password answers
+**1115**; a password sealed with the wrong key answers **1006**.
 
 ### Validators
 
@@ -133,7 +134,7 @@ ugreen user create --username bob --initial-password 'Hunter2!' --role users \
   --email bob@example.com --group users --quota 5 --unit 1
 ugreen user update 1000 --description 'admin account' --add-group family
 ugreen user update 1000 --new-password 'NewHunter2!'    # seal + policy check
-ugreen user delete 1001                                # defaults --current-password to the login password
+ugreen user delete 1001                                # seals the login password
 ```
 
 Mutating commands accept `--dry-run` and `-o json`; `user update` reads

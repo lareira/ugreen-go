@@ -221,7 +221,6 @@ func shareTarget(args sharesTargetArgs) (string, error) {
 // sharesDeleteArgs are the arguments of ugreen_shares_delete.
 type sharesDeleteArgs struct {
 	sharesTargetArgs
-	Password string `json:"password,omitempty" jsonschema:"Current NAS password (defaults to the configured login password)"`
 }
 
 // sharesDelete deletes a share and its contents.
@@ -234,11 +233,7 @@ func (u *ugreenServer) sharesDelete(ctx context.Context, _ *mcp.CallToolRequest,
 	if err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
 	}
-	password := args.Password
-	if password == "" {
-		password = u.pass
-	}
-	if err := shares.Delete(ctx, u.c, path, password); err != nil {
+	if err := shares.Delete(ctx, u.c, path); err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
 	}
 	return jsonResult(map[string]any{"deleted": true, "path": path}), nil, nil

@@ -239,8 +239,8 @@ code (`error 1024 (auth expired): …`). When the NAS runs a UGOS version
 other than the tested one, `ugreen system info` / `firmware` print a
 warning to stderr — the command still succeeds (issue #12). Volume
 creation and deletion preview their request with `--dry-run`; deletion
-is password-protected and defaults `--password` to the login password
-(issue #17). Update commands are read-modify-write: only the named fields
+is password-protected with the login password (issue #17). Update commands
+are read-modify-write: only the named fields
 change, and list fields support `--set-<field>` / `--add-<field>` /
 `--rm-<field>` (with `match=` selectors for object lists; issue #10).
 Theater commands cover the media libraries and their scan

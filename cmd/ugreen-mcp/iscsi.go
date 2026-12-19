@@ -184,16 +184,11 @@ func (u *ugreenServer) iscsiLUNUpdate(ctx context.Context, _ *mcp.CallToolReques
 
 // iscsiLUNDeleteArgs are the arguments of ugreen_iscsi_lun_delete.
 type iscsiLUNDeleteArgs struct {
-	ID       int    `json:"id" jsonschema:"LUN id"`
-	Password string `json:"password,omitempty" jsonschema:"Current user's password (defaults to the server password)"`
+	ID int `json:"id" jsonschema:"LUN id"`
 }
 
 func (u *ugreenServer) iscsiLUNDelete(ctx context.Context, _ *mcp.CallToolRequest, args iscsiLUNDeleteArgs) (*mcp.CallToolResult, any, error) {
-	password := u.pass
-	if args.Password != "" {
-		password = args.Password
-	}
-	if err := iscsi.DeleteLUN(ctx, u.c, args.ID, password); err != nil {
+	if err := iscsi.DeleteLUN(ctx, u.c, args.ID); err != nil {
 		return nil, nil, errors.New(client.ErrorString(err))
 	}
 	return jsonResult(map[string]any{"deleted": true, "id": args.ID}), nil, nil
@@ -343,19 +338,14 @@ func (u *ugreenServer) iscsiTargetUpdate(ctx context.Context, _ *mcp.CallToolReq
 
 // iscsiTargetDeleteArgs are the arguments of ugreen_iscsi_target_delete.
 type iscsiTargetDeleteArgs struct {
-	ID       int    `json:"id" jsonschema:"Target id"`
-	WithLUNs bool   `json:"with_luns,omitempty" jsonschema:"Delete the mapped LUNs too"`
-	Password string `json:"password,omitempty" jsonschema:"Current user's password (defaults to the server password)"`
+	ID       int  `json:"id" jsonschema:"Target id"`
+	WithLUNs bool `json:"with_luns,omitempty" jsonschema:"Delete the mapped LUNs too"`
 }
 
 func (u *ugreenServer) iscsiTargetDelete(ctx context.Context, _ *mcp.CallToolRequest, args iscsiTargetDeleteArgs) (*mcp.CallToolResult, any, error) {
 	var err error
 	if args.WithLUNs {
-		password := u.pass
-		if args.Password != "" {
-			password = args.Password
-		}
-		err = iscsi.DeleteTargetWithLUNs(ctx, u.c, args.ID, password)
+		err = iscsi.DeleteTargetWithLUNs(ctx, u.c, args.ID)
 	} else {
 		err = iscsi.DeleteTarget(ctx, u.c, args.ID)
 	}
