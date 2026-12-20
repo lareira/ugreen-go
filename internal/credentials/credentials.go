@@ -136,15 +136,18 @@ func (r Resolver) Resolve(f Flags) (*Auth, []string, error) {
 	// existing credential file is reported either way. A failure is only
 	// fatal when the file is actually required.
 	dir, derr := r.configDir(getenv)
-	if derr != nil && needFile {
-		return nil, nil, derr
-	}
-	if derr == nil {
-		if w := LoosePermissionWarning(dir); w != "" {
-			warnings = append(warnings, w)
+	if derr != nil {
+		if requiredMissing {
+			return nil, nil, derr
 		}
+		// The credentials are complete; only the persisted TLS knobs are
+		// unavailable. Surface the failure without breaking the env-only
+		// deployment.
+		warnings = append(warnings, fmt.Sprintf("ignoring %s: %v", AuthFileName, derr))
+	} else if w := LoosePermissionWarning(dir); w != "" {
+		warnings = append(warnings, w)
 	}
-	if needFile {
+	if needFile && derr == nil {
 		file, err := LoadAuthFile(dir)
 		if err != nil {
 			if requiredMissing {

@@ -448,6 +448,29 @@ func TestClientOptionsPreferFingerprint(t *testing.T) {
 	}
 }
 
+func TestResolveEnvOnlyWithoutConfigDir(t *testing.T) {
+	t.Setenv("UGREEN_CONFIG_DIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", "")
+	if _, err := DirFor(nil); err == nil {
+		t.Skip("platform resolves a config directory without HOME")
+	}
+	got, warnings, err := Resolver{
+		Getenv: envLookup(map[string]string{
+			"UGREEN_HOST": "nas", "UGREEN_USER": "admin", "UGREEN_PASSWORD": "pass",
+		}),
+	}.Resolve(Flags{})
+	if err != nil {
+		t.Fatalf("Resolve() with complete env credentials = %v, want no config dir to be non-fatal", err)
+	}
+	if got.Host != "nas" || got.Username != "admin" || got.Password != "pass" {
+		t.Errorf("credentials = %+v, want the env values", *got)
+	}
+	if len(warnings) == 0 {
+		t.Error("warnings = nil, want a non-fatal config-dir warning")
+	}
+}
+
 func TestLoosePermissionWarningMissing(t *testing.T) {
 	if got := LoosePermissionWarning(t.TempDir()); got != "" {
 		t.Errorf("LoosePermissionWarning(missing) = %q, want empty", got)

@@ -117,8 +117,11 @@ func main() {
 
 ```sh
 # Log in once: credentials go to ~/.config/ugreen/auth.json and the
-# session to ~/.config/ugreen/session.json (both chmod 600).
-ugreen auth login --host 192.168.20.20 --user admin --password hunter2 --insecure
+# session to ~/.config/ugreen/session.json (both chmod 600). --pin records
+# the NAS certificate fingerprint; --password-stdin keeps the password out
+# of shell history.
+printf '%s\n' "$NAS_PASSWORD" | ugreen auth login \
+  --host 192.168.20.20 --user admin --password-stdin --pin
 
 # Later commands reuse the cached session and re-login automatically when
 # it expires.
@@ -127,7 +130,8 @@ ugreen auth status -o json   # machine-readable output for scripting
 ugreen auth logout
 
 # Mutating commands preview their request body with --dry-run.
-ugreen auth login --dry-run --host 192.168.20.20 --user admin --password hunter2
+printf '%s\n' "$NAS_PASSWORD" | ugreen auth login --dry-run \
+  --host 192.168.20.20 --user admin --password-stdin
 
 # Read-only system operations (issue #12).
 ugreen system info       # hardware + identity (model, serial, UGOS version)
