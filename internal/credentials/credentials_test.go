@@ -454,6 +454,18 @@ func TestLoosePermissionWarningMissing(t *testing.T) {
 	}
 }
 
+func TestDirForNilGetenv(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("UGREEN_CONFIG_DIR", dir)
+	got, err := DirFor(nil)
+	if err != nil {
+		t.Fatalf("DirFor(nil): %v", err)
+	}
+	if got != dir {
+		t.Errorf("DirFor(nil) = %q, want %q", got, dir)
+	}
+}
+
 func boolPtr(b bool) *bool { return &b }
 
 func splitPairs(s string) []string {

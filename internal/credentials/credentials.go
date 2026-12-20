@@ -213,6 +213,9 @@ func Dir() (string, error) {
 // it honors UGREEN_CONFIG_DIR from the same source as the rest of its
 // configuration.
 func DirFor(getenv func(string) string) (string, error) {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
 	if dir := getenv("UGREEN_CONFIG_DIR"); dir != "" {
 		return dir, nil
 	}

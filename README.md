@@ -287,7 +287,8 @@ separate lifecycle and lives in `mcp-token` (0600), never in `auth.json`.
 NAS is enough:
 
 ```sh
-UGREEN_CONFIG_DIR=~/.config/ugreen/andon ugreen auth login --host 192.168.20.30 --user admin
+printf '%s\n' "$ANDON_PASSWORD" | UGREEN_CONFIG_DIR=~/.config/ugreen/andon \
+  ugreen auth login --host 192.168.20.30 --user admin --password-stdin
 UGREEN_CONFIG_DIR=~/.config/ugreen/andon ugreen auth status
 UGREEN_CONFIG_DIR=~/.config/ugreen/andon ugreen-mcp
 ```

@@ -27,7 +27,7 @@ type config struct {
 // options. A fingerprint wins over insecure; there is no automatic
 // fallback to insecure.
 func (c *config) clientOptions() ([]client.Option, error) {
-	return c.Auth.ClientOptions()
+	return c.ClientOptions()
 }
 
 // loadConfig reads the server configuration from the shared credential
