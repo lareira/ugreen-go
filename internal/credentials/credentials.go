@@ -79,9 +79,12 @@ type Resolver struct {
 }
 
 // Resolve applies the documented precedence and returns the effective
-// credentials plus non-fatal warnings (currently a loose auth.json mode).
-// A missing or unreadable auth.json is only consulted when a field is
-// unresolved; its errors still surface rather than silently degrading.
+// credentials plus non-fatal warnings (a loose auth.json mode, or an
+// unreadable auth.json that only supplied TLS knobs). A missing auth.json
+// is normal. If required credentials are missing, auth.json errors are
+// fatal; when the environment already supplies host/username/password, an
+// unreadable file is reported as a warning so env-only deployments keep
+// working.
 func (r Resolver) Resolve(f Flags) (*Auth, []string, error) {
 	getenv := r.Getenv
 	if getenv == nil {

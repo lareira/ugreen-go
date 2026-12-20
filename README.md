@@ -282,8 +282,9 @@ printf '%s\n' "$NAS_PASSWORD" | ugreen auth login \
   --host 192.168.20.20 --user admin --password-stdin --pin
 
 # Containers: inject secrets as files, and pin instead of disabling TLS.
-UGREEN_PASSWORD_FILE=/run/secrets/nas_password ugreen auth status
-UGREEN_CERT_FINGERPRINT=4D:D2:EA:... ugreen auth status
+UGREEN_HOST=192.168.20.20 UGREEN_USER=admin \
+  UGREEN_PASSWORD_FILE=/run/secrets/nas_password \
+  UGREEN_CERT_FINGERPRINT=4D:D2:EA:... ugreen auth status
 ```
 
 A pinned fingerprint wins over `UGREEN_INSECURE`, and there is no silent

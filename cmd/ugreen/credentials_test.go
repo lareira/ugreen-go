@@ -238,6 +238,33 @@ func TestLooseAuthFileWarnsButWorks(t *testing.T) {
 	}
 }
 
+func TestWarningsDoNotLeakSecrets(t *testing.T) {
+	s := newMock(t)
+	dir := t.TempDir()
+	if _, stderr, code := runCLI(t, dir, append([]string{"auth", "login"}, loginArgs(s)...)...); code != 0 {
+		t.Fatalf("login failed: %s", stderr)
+	}
+	if err := os.Chmod(filepath.Join(dir, authFileName), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sess, err := loadSessionFile(dir)
+	if err != nil || sess == nil {
+		t.Fatalf("loadSessionFile: %v, %v", sess, err)
+	}
+	_, stderr, code := runCLI(t, dir, "auth", "status")
+	if code != 0 {
+		t.Fatalf("status exit code = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stderr, "group/world-readable") {
+		t.Fatalf("stderr = %q, want a warning to inspect for secrets", stderr)
+	}
+	for name, secret := range map[string]string{"password": testPassword, "session token": sess.Token} {
+		if strings.Contains(stderr, secret) {
+			t.Errorf("stderr leaked the %s: %q", name, stderr)
+		}
+	}
+}
+
 func TestMCPTokenWrite(t *testing.T) {
 	dir := t.TempDir()
 	stdout, stderr, code := runCLI(t, dir, "mcp", "token", "--write")
