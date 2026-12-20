@@ -323,6 +323,28 @@ func TestMCPConfig(t *testing.T) {
 	})
 }
 
+func TestMCPConfigEnvTokenWithoutConfigDir(t *testing.T) {
+	t.Setenv("UGREEN_CONFIG_DIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", "")
+	t.Setenv("UGREEN_MCP_TOKEN", "env-token")
+	t.Setenv("UGREEN_MCP_TOKEN_FILE", "")
+	if _, err := configDir(); err == nil {
+		t.Skip("platform resolves a config directory without HOME")
+	}
+	var out, errOut bytes.Buffer
+	code := runWithInput(
+		[]string{"mcp", "config", "--client", "claude", "--addr", "127.0.0.1:9000"},
+		strings.NewReader(""), &out, &errOut,
+	)
+	if code != 0 {
+		t.Fatalf("mcp config with env token exit code = %d, stderr = %q", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "Bearer env-token") {
+		t.Errorf("output = %q, want the env token in the registration", out.String())
+	}
+}
+
 func TestMCPEndpoint(t *testing.T) {
 	tests := []struct {
 		addr string

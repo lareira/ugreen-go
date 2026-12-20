@@ -277,7 +277,8 @@ printf '%s\n' "$NAS_PASSWORD" | ugreen auth login \
   --host 192.168.20.20 --user admin --password-stdin
 
 # Trust the NAS certificate on first use: record and print its fingerprint.
-ugreen auth login --host 192.168.20.20 --user admin --password-stdin --pin
+printf '%s\n' "$NAS_PASSWORD" | ugreen auth login \
+  --host 192.168.20.20 --user admin --password-stdin --pin
 
 # Containers: inject secrets as files, and pin instead of disabling TLS.
 UGREEN_PASSWORD_FILE=/run/secrets/nas_password ugreen auth status
@@ -418,7 +419,8 @@ Sync & Backup, snapshots, and downloads domains:
 ```sh
 # Once on the host: log in (--pin records the NAS certificate fingerprint)
 # and create the MCP bearer token.
-ugreen auth login --host 192.168.20.20 --user admin --password-stdin --pin
+printf '%s\n' "$NAS_PASSWORD" | ugreen auth login \
+  --host 192.168.20.20 --user admin --password-stdin --pin
 ugreen mcp token --write
 
 # Start the server with the config directory mounted read-only, a

@@ -106,13 +106,19 @@ UGREEN_MCP_TOKEN_FILE, or mcp-token in the config directory. Run
 			if err != nil {
 				return err
 			}
-			dir, err := configDir()
+			token, err := credentials.ResolveToken(os.Getenv, "")
 			if err != nil {
 				return err
 			}
-			token, err := credentials.ResolveToken(os.Getenv, dir)
-			if err != nil {
-				return err
+			if token == "" {
+				// Env-only deployments may have no config directory at all;
+				// resolve it only when the token must come from mcp-token.
+				if dir, derr := configDir(); derr == nil {
+					token, err = credentials.ResolveToken(os.Getenv, dir)
+					if err != nil {
+						return err
+					}
+				}
 			}
 			if token == "" {
 				return errors.New("ugreen: no MCP token configured: run 'ugreen mcp token --write' or set UGREEN_MCP_TOKEN/UGREEN_MCP_TOKEN_FILE")
