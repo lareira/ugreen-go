@@ -37,10 +37,10 @@ func (c *config) clientOptions() ([]client.Option, error) {
 // UGREEN_CONFIG_DIR, and UGREEN_MCP_ADDR. The getenv parameter keeps the
 // function testable without touching the process environment.
 func loadConfig(getenv func(string) string) (*config, error) {
-	dir, err := credentials.DirFor(getenv)
-	if err != nil {
-		return nil, err
-	}
+	// The config directory is optional when every credential and the
+	// token come from the environment or a _FILE. A missing HOME in a
+	// minimal container must not block env-only deployments.
+	dir, _ := credentials.DirFor(getenv)
 	res := credentials.Resolver{Getenv: getenv, Dir: dir}
 	auth, warnings, err := res.Resolve(credentials.Flags{})
 	if err != nil {

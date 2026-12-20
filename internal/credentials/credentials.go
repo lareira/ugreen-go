@@ -242,6 +242,12 @@ func ResolveToken(getenv func(string) string, dir string) (string, error) {
 	if path := getenv("UGREEN_MCP_TOKEN_FILE"); path != "" {
 		return ReadSecretFile(path)
 	}
+	// An empty dir means the config directory is unavailable; the token
+	// is optional, so treat it as "not configured" rather than reading a
+	// relative path from the working directory.
+	if dir == "" {
+		return "", nil
+	}
 	return LoadTokenFile(dir)
 }
 

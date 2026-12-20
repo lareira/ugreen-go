@@ -259,7 +259,8 @@ status`, `list`, `files`, `restore`, `empty --force`, `plan list`, ...).
 
 Credentials resolve **per field**, highest precedence first:
 
-1. CLI flags (`--host`, `--user`, `--password`, `--cert-fingerprint`)
+1. CLI flags (`--host`, `--user`, `--password`, `--cert-fingerprint`,
+   `--insecure`)
 2. `UGREEN_HOST`, `UGREEN_USER`, `UGREEN_PASSWORD`, `UGREEN_INSECURE`,
    `UGREEN_CERT_FINGERPRINT`
 3. `UGREEN_PASSWORD_FILE` (Docker secrets, systemd credentials)
@@ -294,6 +295,7 @@ NAS is enough:
 printf '%s\n' "$ANDON_PASSWORD" | UGREEN_CONFIG_DIR=~/.config/ugreen/andon \
   ugreen auth login --host 192.168.20.30 --user admin --password-stdin
 UGREEN_CONFIG_DIR=~/.config/ugreen/andon ugreen auth status
+UGREEN_CONFIG_DIR=~/.config/ugreen/andon ugreen mcp token --write
 UGREEN_CONFIG_DIR=~/.config/ugreen/andon ugreen-mcp
 ```
 

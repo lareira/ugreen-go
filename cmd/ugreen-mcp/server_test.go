@@ -1043,6 +1043,32 @@ func TestLoadConfigFromAuthFile(t *testing.T) {
 	}
 }
 
+func TestLoadConfigEnvOnlyWithoutConfigDir(t *testing.T) {
+	t.Setenv("UGREEN_CONFIG_DIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", "")
+	if _, err := credentials.DirFor(nil); err == nil {
+		t.Skip("platform resolves a config directory without HOME")
+	}
+	cfg, err := loadConfig(func(k string) string {
+		return map[string]string{
+			"UGREEN_HOST":      "nas.local",
+			"UGREEN_USER":      "admin",
+			"UGREEN_PASSWORD":  "pass",
+			"UGREEN_MCP_TOKEN": "env-token",
+		}[k]
+	})
+	if err != nil {
+		t.Fatalf("loadConfig with env-only credentials/token = %v, want no failure without a config dir", err)
+	}
+	if cfg.Host != "nas.local" || cfg.Username != "admin" || cfg.Password != "pass" || cfg.Token != "env-token" {
+		t.Errorf("config = %+v, want the env values", cfg)
+	}
+	if len(cfg.Warnings) == 0 {
+		t.Error("Warnings = nil, want a non-fatal config-dir warning")
+	}
+}
+
 func TestLoadConfigSecretFiles(t *testing.T) {
 	dir := t.TempDir()
 	pwPath := filepath.Join(t.TempDir(), "password")
