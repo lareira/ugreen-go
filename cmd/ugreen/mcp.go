@@ -113,11 +113,13 @@ UGREEN_MCP_TOKEN_FILE, or mcp-token in the config directory. Run
 			if token == "" {
 				// Env-only deployments may have no config directory at all;
 				// resolve it only when the token must come from mcp-token.
-				if dir, derr := configDir(); derr == nil {
-					token, err = credentials.ResolveToken(os.Getenv, dir)
-					if err != nil {
-						return err
-					}
+				dir, derr := configDir()
+				if derr != nil {
+					return derr
+				}
+				token, err = credentials.ResolveToken(os.Getenv, dir)
+				if err != nil {
+					return err
 				}
 			}
 			if token == "" {

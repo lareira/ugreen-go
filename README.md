@@ -263,7 +263,8 @@ Credentials resolve **per field**, highest precedence first:
    `--insecure`)
 2. `UGREEN_HOST`, `UGREEN_USER`, `UGREEN_PASSWORD`, `UGREEN_INSECURE`,
    `UGREEN_CERT_FINGERPRINT`
-3. `UGREEN_PASSWORD_FILE` (Docker secrets, systemd credentials)
+3. `UGREEN_PASSWORD_FILE` and `UGREEN_MCP_TOKEN_FILE` (Docker secrets,
+   systemd credentials)
 4. `auth.json` written by `ugreen auth login`
 5. an actionable error
 
@@ -431,8 +432,9 @@ UGREEN_CONFIG_DIR="$HOME/.config/ugreen" docker compose up -d
 Point your MCP client at `http://localhost:8080/` with the bearer token.
 `ugreen mcp config --client opencode|claude|codex` prints the exact
 registration for your client. For Docker secrets or systemd credentials,
-set `UGREEN_PASSWORD_FILE` and `UGREEN_MCP_TOKEN_FILE` instead of mounting
-the config directory; never pass `-e UGREEN_PASSWORD`.
+set `UGREEN_HOST`, `UGREEN_USER`, `UGREEN_PASSWORD_FILE`, and
+`UGREEN_MCP_TOKEN_FILE` instead of mounting the config directory; never
+pass `-e UGREEN_PASSWORD`.
 
 > The `client` package is the single test seam: SDK, CLI, and MCP tests all
 > run against a mock UGOS server built on `httptest`. See
