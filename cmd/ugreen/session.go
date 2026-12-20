@@ -8,56 +8,38 @@ import (
 	"path/filepath"
 
 	"github.com/lareira/ugreen-go/client"
+	"github.com/lareira/ugreen-go/internal/credentials"
 )
 
 // The CLI's persisted state under the config directory (issue #9):
 // auth.json holds the credentials, session.json the cached session. Both
 // are written with mode 0600 — they contain the NAS password and the
-// session token.
+// session token. The credential store moved to internal/credentials with
+// issue #82 so the MCP server can share it.
 const (
-	authFileName    = "auth.json"
+	authFileName    = credentials.AuthFileName
 	sessionFileName = "session.json"
 )
+
+// authFile is the persisted credentials file. It is an alias so the CLI
+// and the shared resolver use one shape.
+type authFile = credentials.Auth
 
 // configDir returns the CLI's config directory: $UGREEN_CONFIG_DIR when
 // set (tests use it), otherwise os.UserConfigDir()/ugreen.
 func configDir() (string, error) {
-	if dir := os.Getenv("UGREEN_CONFIG_DIR"); dir != "" {
-		return dir, nil
-	}
-	base, err := os.UserConfigDir()
-	if err != nil {
-		return "", fmt.Errorf("ugreen: user config dir: %w", err)
-	}
-	return filepath.Join(base, "ugreen"), nil
-}
-
-// authFile is the persisted credentials file (auth.json).
-type authFile struct {
-	Host     string `json:"host"`
-	Username string `json:"username"`
-	Password string `json:"password"`
-	Insecure bool   `json:"insecure,omitempty"`
+	return credentials.Dir()
 }
 
 // loadAuthFile reads auth.json; a missing file yields (nil, nil).
 func loadAuthFile(dir string) (*authFile, error) {
-	var a authFile
-	found, err := loadFile(dir, authFileName, &a)
-	if err != nil || !found {
-		return nil, err
-	}
-	return &a, nil
+	return credentials.LoadAuthFile(dir)
 }
 
 // saveAuthFile writes auth.json with mode 0600, creating the config
 // directory (0700) as needed.
 func saveAuthFile(dir string, a *authFile) error {
-	b, err := json.MarshalIndent(a, "", "  ")
-	if err != nil {
-		return fmt.Errorf("ugreen: encode auth file: %w", err)
-	}
-	return writeFile(dir, authFileName, b)
+	return credentials.SaveAuthFile(dir, a)
 }
 
 // loadSessionFile reads session.json; a missing file — or a file without
@@ -120,19 +102,8 @@ func loadFile(dir, name string, v any) (bool, error) {
 	return true, nil
 }
 
-// writeFile writes data to dir/name with mode 0600, creating the config
-// directory (0700) as needed. The mode is enforced with an explicit chmod
-// so overwriting a pre-existing file cannot leave looser permissions.
+// writeFile writes data to dir/name atomically with mode 0600, creating
+// the config directory (0700) as needed.
 func writeFile(dir, name string, data []byte) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("ugreen: create config dir: %w", err)
-	}
-	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return fmt.Errorf("ugreen: write %s: %w", name, err)
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		return fmt.Errorf("ugreen: chmod %s: %w", name, err)
-	}
-	return nil
+	return credentials.WriteFile(dir, name, data)
 }
