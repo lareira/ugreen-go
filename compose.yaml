@@ -1,0 +1,30 @@
+# Example deployment for the ugreen-mcp Docker image (issue #82).
+#
+# Bootstrap once on the host:
+#
+#   ugreen auth login --host 192.168.20.20 --user admin --password-stdin --pin
+#   ugreen mcp token --write
+#
+# Then:
+#
+#   UGREEN_CONFIG_DIR="$HOME/.config/ugreen" docker compose up -d
+#
+# The config directory is mounted read-only at /config: the MCP server
+# never writes credentials. Run as a non-root UID that matches the owner of
+# auth.json and mcp-token (0600), and keep the published port on loopback.
+# For multiple NAS devices, point UGREEN_CONFIG_DIR at the per-site
+# directory, e.g. "$HOME/.config/ugreen/andon".
+services:
+  ugreen-mcp:
+    image: ghcr.io/lareira/ugreen-mcp:latest
+    container_name: ugreen-mcp
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    environment:
+      UGREEN_CONFIG_DIR: /config
+      UGREEN_MCP_ADDR: ":8080"
+    volumes:
+      - ${UGREEN_CONFIG_DIR:-$HOME/.config/ugreen}:/config:ro
+    ports:
+      - "127.0.0.1:8080:8080"

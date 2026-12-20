@@ -113,7 +113,12 @@
 > empty/permanent delete, and cleanup plans — landed with issue #25 and is
 > covered by `recyclebin/recyclebin_test.go`, `cmd/ugreen/recycle_test.go`,
 > and `cmd/ugreen-mcp/recycle_test.go`; the read-only build-tagged integration
-> tests live in `recyclebin/integration_test.go`.
+> tests live in `recyclebin/integration_test.go`. Credential management —
+> the shared `internal/credentials` resolver, secret files, atomic writes,
+> stdin passwords, certificate pinning, and MCP token bootstrap — landed
+> with issue #82 and is covered by `internal/credentials/credentials_test.go`,
+> `cmd/ugreen/credentials_test.go`, and the config tests in
+> `cmd/ugreen-mcp/server_test.go`.
 
 ## Single test seam
 
@@ -334,6 +339,15 @@ initialize requests at it to assert the 401s. Everything else in the MCP
 tests — tool registration and invocation — goes through the client seam
 against the mock.
 
+The shared credential resolver's tests
+(`internal/credentials/credentials_test.go`) are a sixth exception of the
+file-I/O kind: precedence, secret files, atomic writes, fingerprint
+normalization, and permission warnings are pure logic and file I/O with no
+network involvement, so they are tested directly. The CLI and MCP proofs
+that auth.json drives a real login (`cmd/ugreen/credentials_test.go`,
+`TestLoadConfigFromAuthFile`) still go through the mock like everything
+else.
+
 ## What is tested
 
 | Module | Coverage |
@@ -356,8 +370,9 @@ against the mock.
 | `theater` | media-library list/get/create/modify/rename/delete/sort, folder check, scan status and the scan RPC's task Wait, users and permissions, preferences, data sources, videos, collections (CRUD and membership), recently played/updated, and search; validation before requests, error paths (issue #25) |
 | `recyclebin` | settings switches, bins, root and folder listings, restore, empty (named paths and roots), permanent delete with #recycle and force guards, cleanup plans (list/choices/add/edit/remove); traversal and validation guards, error paths (issue #25) |
 | Domain packages | per-domain request/response semantics |
-| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, user commands (list/get/create/update/delete) with read-modify-write update and incremental group edits, group commands (list/get/create/update/delete) with read-modify-write update and incremental member edits, share commands (list/get/create/update/delete/permissions/set-permissions) with read-modify-write settings and user/group access rules, iSCSI commands (lun/target/group/settings) with read-modify-write updates, network commands (interface/general/gateway/ipv6) with read-modify-write updates and incremental DNS edits, snapshot commands (folders/list/create/edit/delete/clone) with read-modify-write edit and body-carrying delete, downloads commands (list/status/add/remove) with the async Wait and multipart preview, photos commands (timeline/nodes/browse/tree/picture/albums/album/folders/folder/settings/status/reindex) with the async reindex Wait and dry-run previews, theater commands (libraries/library/scan/scan-status/users/videos/search/collections/collection/recent/preferences/data-source) with the async scan Wait and dry-run previews, recycle commands (status/config/list/files/restore/empty/delete/enable/disable/plan) with the force guards and dry-run previews, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21, #13, #14, #15, #18, #20, #22, #23, #24, #25) |
-| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots + downloads + photos + theater + recycle), bearer-token endpoint auth, env-var configuration — all against the mock (issues #11, #12, #13, #14, #15, #17, #16, #19, #26, #21, #18, #20, #22, #23, #24, #25) |
+| `internal/credentials` | precedence (flag > env > `_FILE` > auth.json > error), per-field mixing, secret files (newline trimming, empty rejection), atomic 0600 writes, permission warnings, fingerprint normalization, MCP token resolution, host-scoped TLS trust (issue #82) |
+| `cmd/ugreen` | command structure, auth commands (login/logout/status), system commands (info/firmware/stats) with the version warning, volume commands (list/create/delete/usage), files commands (list/create/move/copy/delete/rename/upload/download) with the async Wait, apps commands (list/install/uninstall/start/stop/status) with the async Wait, syncbackup commands (status/connections/tasks/logs/pools/device/api-key) with task create/update/control, user commands (list/get/create/update/delete) with read-modify-write update and incremental group edits, group commands (list/get/create/update/delete) with read-modify-write update and incremental member edits, share commands (list/get/create/update/delete/permissions/set-permissions) with read-modify-write settings and user/group access rules, iSCSI commands (lun/target/group/settings) with read-modify-write updates, network commands (interface/general/gateway/ipv6) with read-modify-write updates and incremental DNS edits, snapshot commands (folders/list/create/edit/delete/clone) with read-modify-write edit and body-carrying delete, downloads commands (list/status/add/remove) with the async Wait and multipart preview, photos commands (timeline/nodes/browse/tree/picture/albums/album/folders/folder/settings/status/reindex) with the async reindex Wait and dry-run previews, theater commands (libraries/library/scan/scan-status/users/videos/search/collections/collection/recent/preferences/data-source) with the async scan Wait and dry-run previews, recycle commands (status/config/list/files/restore/empty/delete/enable/disable/plan) with the force guards and dry-run previews, update semantics (read-modify-write and `--set-`/`--add-`/`--rm-` list edits; the object-list `match=` selector is unit-tested in `update_test.go` pending a nested-list command), logs commands (list/filters/export), `-o json`, `--dry-run`, session caching with chmod 600, re-login on expiry, error-code decoration, stdin passwords, certificate pinning, auth.json-only login, MCP token bootstrap and client registration — all against the mock (issues #9, #10, #12, #17, #16, #19, #26, #21, #13, #14, #15, #18, #20, #22, #23, #24, #25, #82) |
+| `cmd/ugreen-mcp` | tool registration and invocation (auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots + downloads + photos + theater + recycle), bearer-token endpoint auth, shared env/auth.json/secret-file configuration, non-loopback token warning — all against the mock (issues #11, #12, #13, #14, #15, #17, #16, #19, #26, #21, #18, #20, #22, #23, #24, #25, #82) |
 
 ## Running unit tests
 

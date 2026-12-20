@@ -7,7 +7,6 @@ package main
 // auth.json / session.json files.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,10 +28,7 @@ const (
 // stdout, stderr, and the exit code.
 func runCLI(t *testing.T, dir string, args ...string) (string, string, int) {
 	t.Helper()
-	t.Setenv("UGREEN_CONFIG_DIR", dir)
-	var out, errOut bytes.Buffer
-	code := run(args, &out, &errOut)
-	return out.String(), errOut.String(), code
+	return runCLIWithInput(t, dir, "", args...)
 }
 
 // newMock starts a mock UGOS server with the test account registered.

@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/lareira/ugreen-go/client"
+	"github.com/lareira/ugreen-go/internal/credentials"
 	"github.com/lareira/ugreen-go/internal/mockugos"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -931,12 +934,14 @@ func TestLoadConfig(t *testing.T) {
 	env := func(vars map[string]string) func(string) string {
 		return func(k string) string { return vars[k] }
 	}
+	dir := t.TempDir()
 
 	t.Run("defaults", func(t *testing.T) {
 		cfg, err := loadConfig(env(map[string]string{
-			"UGREEN_HOST":     "nas.local",
-			"UGREEN_USER":     "admin",
-			"UGREEN_PASSWORD": "hunter2",
+			"UGREEN_CONFIG_DIR": dir,
+			"UGREEN_HOST":       "nas.local",
+			"UGREEN_USER":       "admin",
+			"UGREEN_PASSWORD":   "hunter2",
 		}))
 		if err != nil {
 			t.Fatalf("loadConfig: %v", err)
@@ -954,12 +959,13 @@ func TestLoadConfig(t *testing.T) {
 
 	t.Run("overrides", func(t *testing.T) {
 		cfg, err := loadConfig(env(map[string]string{
-			"UGREEN_HOST":      "nas.local",
-			"UGREEN_USER":      "admin",
-			"UGREEN_PASSWORD":  "hunter2",
-			"UGREEN_INSECURE":  "true",
-			"UGREEN_MCP_TOKEN": "secret",
-			"UGREEN_MCP_ADDR":  "127.0.0.1:9000",
+			"UGREEN_CONFIG_DIR": dir,
+			"UGREEN_HOST":       "nas.local",
+			"UGREEN_USER":       "admin",
+			"UGREEN_PASSWORD":   "hunter2",
+			"UGREEN_INSECURE":   "true",
+			"UGREEN_MCP_TOKEN":  "secret",
+			"UGREEN_MCP_ADDR":   "127.0.0.1:9000",
 		}))
 		if err != nil {
 			t.Fatalf("loadConfig: %v", err)
@@ -970,7 +976,10 @@ func TestLoadConfig(t *testing.T) {
 	})
 
 	t.Run("missing required", func(t *testing.T) {
-		_, err := loadConfig(env(map[string]string{"UGREEN_USER": "admin"}))
+		_, err := loadConfig(env(map[string]string{
+			"UGREEN_CONFIG_DIR": dir,
+			"UGREEN_USER":       "admin",
+		}))
 		if err == nil {
 			t.Fatal("loadConfig: want error for missing host/password")
 		}
@@ -981,13 +990,128 @@ func TestLoadConfig(t *testing.T) {
 
 	t.Run("invalid insecure", func(t *testing.T) {
 		_, err := loadConfig(env(map[string]string{
-			"UGREEN_HOST":     "nas.local",
-			"UGREEN_USER":     "admin",
-			"UGREEN_PASSWORD": "hunter2",
-			"UGREEN_INSECURE": "maybe",
+			"UGREEN_CONFIG_DIR": dir,
+			"UGREEN_HOST":       "nas.local",
+			"UGREEN_USER":       "admin",
+			"UGREEN_PASSWORD":   "hunter2",
+			"UGREEN_INSECURE":   "maybe",
 		}))
 		if err == nil {
 			t.Fatal("loadConfig: want error for invalid UGREEN_INSECURE")
 		}
 	})
+}
+
+// TestLoadConfigFromAuthFile proves the MCP is not the odd one out: with
+// no credential environment variables at all, it resolves the auth.json
+// written by "ugreen auth login", logs in, and serves tools.
+func TestLoadConfigFromAuthFile(t *testing.T) {
+	s := mockugos.New(t)
+	s.SetUser(testUser, testPassword)
+	dir := t.TempDir()
+	if err := credentials.SaveAuthFile(dir, &credentials.Auth{
+		Host: s.URL(), Username: testUser, Password: testPassword, Insecure: true,
+	}); err != nil {
+		t.Fatalf("SaveAuthFile: %v", err)
+	}
+	cfg, err := loadConfig(func(k string) string {
+		if k == "UGREEN_CONFIG_DIR" {
+			return dir
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if cfg.Host != s.URL() || cfg.Username != testUser || cfg.Password != testPassword || !cfg.Insecure {
+		t.Errorf("config = %+v, want credentials from auth.json", cfg)
+	}
+	opts, err := cfg.clientOptions()
+	if err != nil {
+		t.Fatalf("clientOptions: %v", err)
+	}
+	c, err := client.New(cfg.Host, opts...)
+	if err != nil {
+		t.Fatalf("client.New: %v", err)
+	}
+	if _, err := c.Login(context.Background(), cfg.Username, cfg.Password); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	cs := connectClient(t, newHandler(c, cfg.Username, cfg.Password, cfg.Token))
+	if got := callTool(t, cs, "ugreen_auth_heartbeat"); !strings.Contains(got, `"ok":true`) {
+		t.Errorf("heartbeat = %q, want ok", got)
+	}
+}
+
+func TestLoadConfigSecretFiles(t *testing.T) {
+	dir := t.TempDir()
+	pwPath := filepath.Join(t.TempDir(), "password")
+	if err := os.WriteFile(pwPath, []byte("file-pass\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tokPath := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokPath, []byte("file-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig(func(k string) string {
+		return map[string]string{
+			"UGREEN_CONFIG_DIR":     dir,
+			"UGREEN_HOST":           "nas.local",
+			"UGREEN_USER":           "admin",
+			"UGREEN_PASSWORD_FILE":  pwPath,
+			"UGREEN_MCP_TOKEN_FILE": tokPath,
+		}[k]
+	})
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if cfg.Password != "file-pass" || cfg.Token != "file-token" {
+		t.Errorf("config = %+v, want password and token from files", cfg)
+	}
+}
+
+func TestLoadConfigTokenFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := credentials.SaveTokenFile(dir, "written-token"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig(func(k string) string {
+		return map[string]string{
+			"UGREEN_CONFIG_DIR": dir,
+			"UGREEN_HOST":       "nas.local",
+			"UGREEN_USER":       "admin",
+			"UGREEN_PASSWORD":   "pass",
+		}[k]
+	})
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if cfg.Token != "written-token" {
+		t.Errorf("Token = %q, want written-token", cfg.Token)
+	}
+}
+
+func TestUnauthenticatedWarning(t *testing.T) {
+	tests := []struct {
+		name  string
+		addr  string
+		token string
+		warn  bool
+	}{
+		{"wildcard no token", ":8080", "", true},
+		{"all interfaces no token", "0.0.0.0:8080", "", true},
+		{"public IP no token", "192.168.1.10:8080", "", true},
+		{"loopback no token", "127.0.0.1:8080", "", false},
+		{"localhost no token", "localhost:8080", "", false},
+		{"ipv6 loopback no token", "[::1]:8080", "", false},
+		{"wildcard with token", ":8080", "secret", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := unauthenticatedWarning(tt.addr, tt.token)
+			if (got != "") != tt.warn {
+				t.Errorf("unauthenticatedWarning(%q, %q) = %q, want warning=%t", tt.addr, tt.token, got, tt.warn)
+			}
+		})
+	}
 }

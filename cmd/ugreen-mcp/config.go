@@ -2,52 +2,83 @@ package main
 
 import (
 	"fmt"
-	"strconv"
+	"net"
+	"strings"
 
-	"github.com/lareira/ugreen-go/validate"
+	"github.com/lareira/ugreen-go/client"
+	"github.com/lareira/ugreen-go/internal/credentials"
 )
 
-// config holds the ugreen-mcp server configuration, resolved from
-// environment variables. The NAS credentials follow the CLI's
-// UGREEN_* convention (cmd/ugreen/config.go); the MCP-specific knobs are
-// namespaced UGREEN_MCP_*.
+// config holds the ugreen-mcp server configuration, resolved from the
+// shared credential resolver (internal/credentials) plus the MCP-specific
+// knobs. The NAS credentials follow the CLI's precedence exactly:
+// flags (none here) > UGREEN_* env > UGREEN_PASSWORD_FILE > auth.json.
+// UGREEN_CONFIG_DIR is honored, so a per-NAS config directory works for
+// the MCP server too.
 type config struct {
-	Host     string // NAS host (required)
-	User     string // NAS username (required)
-	Password string // NAS password (required)
-	Insecure bool   // skip TLS certificate verification (default false)
-	Token    string // optional bearer token for the MCP endpoint; empty = no auth
-	Addr     string // listen address (default ":8080")
+	// Auth carries Host, Username, Password, Insecure, and Fingerprint.
+	*credentials.Auth
+	Token    string   // optional bearer token for the MCP endpoint; empty = no auth
+	Addr     string   // listen address (default ":8080")
+	Warnings []string // non-fatal credential warnings, logged at startup
 }
 
-// loadConfig reads the server configuration from the environment:
-// UGREEN_HOST, UGREEN_USER, UGREEN_PASSWORD, UGREEN_INSECURE,
-// UGREEN_MCP_TOKEN, and UGREEN_MCP_ADDR. The getenv parameter keeps the
+// clientOptions translates the credential TLS trust settings into client
+// options. A fingerprint wins over insecure; there is no automatic
+// fallback to insecure.
+func (c *config) clientOptions() ([]client.Option, error) {
+	return c.Auth.ClientOptions()
+}
+
+// loadConfig reads the server configuration from the shared credential
+// resolver: UGREEN_HOST, UGREEN_USER, UGREEN_PASSWORD,
+// UGREEN_PASSWORD_FILE, UGREEN_INSECURE, UGREEN_CERT_FINGERPRINT,
+// auth.json, UGREEN_MCP_TOKEN, UGREEN_MCP_TOKEN_FILE, mcp-token,
+// UGREEN_CONFIG_DIR, and UGREEN_MCP_ADDR. The getenv parameter keeps the
 // function testable without touching the process environment.
 func loadConfig(getenv func(string) string) (*config, error) {
-	cfg := &config{
-		Host:     getenv("UGREEN_HOST"),
-		User:     getenv("UGREEN_USER"),
-		Password: getenv("UGREEN_PASSWORD"),
-		Token:    getenv("UGREEN_MCP_TOKEN"),
-		Addr:     getenv("UGREEN_MCP_ADDR"),
-	}
-	if cfg.Addr == "" {
-		cfg.Addr = ":8080"
-	}
-	if v := getenv("UGREEN_INSECURE"); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			return nil, fmt.Errorf("UGREEN_INSECURE: %w", err)
-		}
-		cfg.Insecure = b
-	}
-	var v validate.Validator
-	v.Required("UGREEN_HOST", cfg.Host)
-	v.Required("UGREEN_USER", cfg.User)
-	v.Required("UGREEN_PASSWORD", cfg.Password)
-	if err := v.Err(); err != nil {
+	dir, err := credentials.DirFor(getenv)
+	if err != nil {
 		return nil, err
 	}
-	return cfg, nil
+	res := credentials.Resolver{Getenv: getenv, Dir: dir}
+	auth, warnings, err := res.Resolve(credentials.Flags{})
+	if err != nil {
+		return nil, err
+	}
+	token, err := credentials.ResolveToken(getenv, dir)
+	if err != nil {
+		return nil, err
+	}
+	addr := getenv("UGREEN_MCP_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	return &config{Auth: auth, Token: token, Addr: addr, Warnings: warnings}, nil
+}
+
+// unauthenticatedWarning reports a non-loopback bind without a bearer
+// token: the MCP endpoint would be open to anyone who can reach it. It is
+// a warning, never a startup failure, so existing trusted-network
+// deployments keep working while the operator gets a loud signal.
+func unauthenticatedWarning(addr, token string) string {
+	if token != "" || isLoopbackAddr(addr) {
+		return ""
+	}
+	return fmt.Sprintf("UGREEN_MCP_ADDR %q is not loopback and no MCP token is configured; the MCP endpoint is unauthenticated (run 'ugreen mcp token --write' or set UGREEN_MCP_TOKEN)", addr)
+}
+
+// isLoopbackAddr reports whether addr binds only the loopback interface.
+// An empty host (":8080", "0.0.0.0:8080", "[::]:8080") binds all
+// interfaces and is not loopback.
+func isLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || host == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

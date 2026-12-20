@@ -3,10 +3,13 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 
+	"github.com/lareira/ugreen-go/client"
+	"github.com/lareira/ugreen-go/internal/credentials"
 	"github.com/spf13/cobra"
 )
 
@@ -23,14 +26,21 @@ func newAuthCmd(a *app) *cobra.Command {
 }
 
 // loginResult is the output of "ugreen auth login". The session itself is
-// cached in session.json, not printed: the token is a secret.
+// cached in session.json, not printed: the token is a secret. The
+// fingerprint is printed only after --pin so the user can verify it
+// out-of-band.
 type loginResult struct {
-	Host     string `json:"host"`
-	Username string `json:"username"`
+	Host        string `json:"host"`
+	Username    string `json:"username"`
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 func (r loginResult) String() string {
-	return fmt.Sprintf("logged in as %s on %s", r.Username, r.Host)
+	s := fmt.Sprintf("logged in as %s on %s", r.Username, r.Host)
+	if r.Fingerprint != "" {
+		s += fmt.Sprintf(" (certificate fingerprint %s)", r.Fingerprint)
+	}
+	return s
 }
 
 // loginPreview is the request body previewed by "ugreen auth login
@@ -48,21 +58,36 @@ type checkPreview struct {
 }
 
 func newLoginCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "Log in and cache the session",
 		Long: `Logs in to the NAS and caches the credentials (auth.json) and the
 session (session.json) under the config directory, both chmod 600.
 Credentials come from --host/--user/--password, the UGREEN_HOST /
-UGREEN_USER / UGREEN_PASSWORD environment variables, or an existing
-auth.json. With --dry-run the login requests are previewed without
-sending them.`,
+UGREEN_USER / UGREEN_PASSWORD environment variables, UGREEN_PASSWORD_FILE,
+or an existing auth.json. Use --password-stdin to keep the password out of
+shell history and ps. With --pin, the NAS certificate fingerprint is
+recorded trust-on-first-use and printed for out-of-band verification.
+With --dry-run the login requests are previewed without sending them.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if a.passwordStdin {
+				if a.password != "" {
+					return errors.New("ugreen: cannot combine --password with --password-stdin")
+				}
+				pw, err := a.readPassword()
+				if err != nil {
+					return err
+				}
+				a.password = pw
+			}
 			creds, err := a.credentials()
 			if err != nil {
 				return err
 			}
 			if a.dryRun {
+				if a.pin {
+					return errors.New("ugreen: --pin needs a connection and cannot be combined with --dry-run")
+				}
 				// The login handshake is two requests: the RSA key
 				// exchange, then the sealed credentials. The password is
 				// sealed by the client at send time, so the preview shows
@@ -75,13 +100,32 @@ sending them.`,
 					Password: "<sealed-on-send>",
 				})
 			}
-			c, err := a.newClient(creds)
+			var c *client.Client
+			if a.pin {
+				// Trust on first use when nothing is pinned yet; otherwise
+				// verify the existing pin instead of silently replacing it.
+				if creds.Fingerprint != "" {
+					c, err = client.New(creds.Host, client.WithPinnedFingerprint(creds.Fingerprint))
+				} else {
+					c, err = client.New(creds.Host, client.WithCertPin())
+				}
+			} else {
+				c, err = a.newClient(creds)
+			}
 			if err != nil {
 				return err
 			}
 			sess, err := c.Login(cmd.Context(), creds.Username, creds.Password)
 			if err != nil {
 				return err
+			}
+			if a.pin {
+				fp := c.PinnedFingerprint()
+				if fp == "" {
+					return errors.New("ugreen: login succeeded but no certificate fingerprint was recorded")
+				}
+				creds.Fingerprint = fp
+				creds.Insecure = false
 			}
 			dir, err := configDir()
 			if err != nil {
@@ -96,9 +140,33 @@ sending them.`,
 				_ = os.Remove(filepath.Join(dir, authFileName))
 				return err
 			}
-			return a.printResult(loginResult{Host: creds.Host, Username: creds.Username})
+			result := loginResult{Host: creds.Host, Username: creds.Username}
+			if a.pin {
+				result.Fingerprint = credentials.FormatFingerprint(creds.Fingerprint)
+			}
+			return a.printResult(result)
 		},
 	}
+	cmd.Flags().BoolVar(&a.passwordStdin, "password-stdin", false, "read the NAS password from stdin")
+	cmd.Flags().BoolVar(&a.pin, "pin", false, "record the NAS certificate fingerprint (trust on first use) in auth.json")
+	return cmd
+}
+
+// readPassword reads a password from stdin, trimming trailing CR/LF only.
+// An empty password is rejected before any request is sent.
+func (a *app) readPassword() (string, error) {
+	if a.stdin == nil {
+		return "", errors.New("ugreen: --password-stdin needs stdin")
+	}
+	b, err := io.ReadAll(a.stdin)
+	if err != nil {
+		return "", fmt.Errorf("ugreen: read password from stdin: %w", err)
+	}
+	pw := credentials.TrimSecret(string(b))
+	if pw == "" {
+		return "", errors.New("ugreen: --password-stdin: empty password")
+	}
+	return pw, nil
 }
 
 // logoutResult is the output of "ugreen auth logout".

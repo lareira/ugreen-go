@@ -1,14 +1,22 @@
 // Command ugreen-mcp is the MCP server for the UGOS Pro API.
 //
 // It serves tools named ugreen_<domain>_<action> over streamable HTTP
-// (default port 8080), configured via environment variables:
+// (default port 8080), configured through the shared credential resolver:
 //
-//	UGREEN_HOST       NAS host (required)
-//	UGREEN_USER       NAS username (required)
-//	UGREEN_PASSWORD   NAS password (required)
-//	UGREEN_INSECURE   skip TLS certificate verification (default false)
-//	UGREEN_MCP_TOKEN  optional bearer token for the MCP endpoint; empty = no auth
-//	UGREEN_MCP_ADDR   listen address (default ":8080")
+//	UGREEN_HOST                NAS host
+//	UGREEN_USER                NAS username
+//	UGREEN_PASSWORD            NAS password
+//	UGREEN_PASSWORD_FILE       read the password from a file
+//	UGREEN_INSECURE            skip TLS certificate verification (default false)
+//	UGREEN_CERT_FINGERPRINT    pin the NAS certificate (hex SHA-256)
+//	UGREEN_CONFIG_DIR          config directory (also holds auth.json and mcp-token)
+//	UGREEN_MCP_TOKEN           bearer token for the MCP endpoint; empty = no auth
+//	UGREEN_MCP_TOKEN_FILE      read the bearer token from a file
+//	UGREEN_MCP_ADDR            listen address (default ":8080")
+//
+// With no UGREEN_* credentials, the server reads auth.json written by
+// "ugreen auth login"; the token can come from mcp-token written by
+// "ugreen mcp token --write".
 //
 // The server logs in at startup — fail fast on bad credentials, and the
 // client re-authenticates automatically when the session expires (issue
@@ -34,9 +42,15 @@ func main() {
 	if err != nil {
 		log.Fatalf("ugreen-mcp: %v", err)
 	}
-	var opts []client.Option
-	if cfg.Insecure {
-		opts = append(opts, client.WithInsecureSkipVerify())
+	for _, w := range cfg.Warnings {
+		log.Printf("ugreen-mcp: warning: %s", w)
+	}
+	if w := unauthenticatedWarning(cfg.Addr, cfg.Token); w != "" {
+		log.Printf("ugreen-mcp: warning: %s", w)
+	}
+	opts, err := cfg.clientOptions()
+	if err != nil {
+		log.Fatalf("ugreen-mcp: %v", err)
 	}
 	c, err := client.New(cfg.Host, opts...)
 	if err != nil {
@@ -44,7 +58,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if _, err := c.Login(ctx, cfg.User, cfg.Password); err != nil {
+	if _, err := c.Login(ctx, cfg.Username, cfg.Password); err != nil {
 		log.Fatalf("ugreen-mcp: login: %s", client.ErrorString(err))
 	}
 	// The version contract warns, never fails: a NAS running a different
@@ -54,7 +68,7 @@ func main() {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           newHandler(c, cfg.User, cfg.Password, cfg.Token),
+		Handler:           newHandler(c, cfg.Username, cfg.Password, cfg.Token),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

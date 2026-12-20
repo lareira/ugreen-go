@@ -55,7 +55,10 @@ from Go, a terminal, or an AI assistant.
 > sources, videos, collections, and the recently played/updated lists —
 > landed with issue #25. The Recycle Bin domain — the settings switches,
 > share and user bins, listings, restore, empty/permanent delete, and the
-> cleanup plans — also landed with issue #25.
+> cleanup plans — also landed with issue #25. Credential management — one
+> resolver shared by the CLI and the MCP server, secret files, stdin
+> passwords, atomic writes, certificate pinning, and MCP token bootstrap —
+> landed with issue #82.
 
 ## Tested versions
 
@@ -248,24 +251,79 @@ Theater commands cover the media libraries and their scan
 Recycle Bin commands cover the bins and cleanup plans (`ugreen recycle
 status`, `list`, `files`, `restore`, `empty --force`, `plan list`, ...).
 
+#### Credentials, secret files, and TLS
+
+Credentials resolve **per field**, highest precedence first:
+
+1. CLI flags (`--host`, `--user`, `--password`, `--cert-fingerprint`)
+2. `UGREEN_HOST`, `UGREEN_USER`, `UGREEN_PASSWORD`, `UGREEN_INSECURE`,
+   `UGREEN_CERT_FINGERPRINT`
+3. `UGREEN_PASSWORD_FILE` (Docker secrets, systemd credentials)
+4. `auth.json` written by `ugreen auth login`
+5. an actionable error
+
+`VAR` beats `VAR_FILE`, and the environment beats `auth.json`, so existing
+deployments are unaffected. The CLI and `ugreen-mcp` share this resolver:
+log in once and neither binary needs the password in its environment.
+
+```sh
+# Keep the password out of shell history and ps.
+printf '%s\n' "$NAS_PASSWORD" | ugreen auth login \
+  --host 192.168.20.20 --user admin --password-stdin
+
+# Trust the NAS certificate on first use: record and print its fingerprint.
+ugreen auth login --host 192.168.20.20 --user admin --password-stdin --pin
+
+# Containers: inject secrets as files, and pin instead of disabling TLS.
+UGREEN_PASSWORD_FILE=/run/secrets/nas_password ugreen auth status
+UGREEN_CERT_FINGERPRINT=4D:D2:EA:... ugreen auth status
+```
+
+A pinned fingerprint wins over `UGREEN_INSECURE`, and there is no silent
+fallback: a mismatch fails the connection. `auth.json` (0600) holds the
+NAS credentials and the optional fingerprint; the MCP bearer token has a
+separate lifecycle and lives in `mcp-token` (0600), never in `auth.json`.
+`UGREEN_CONFIG_DIR` works for both binaries, so one config directory per
+NAS is enough:
+
+```sh
+UGREEN_CONFIG_DIR=~/.config/ugreen/andon ugreen auth login --host 192.168.20.30 --user admin
+UGREEN_CONFIG_DIR=~/.config/ugreen/andon ugreen auth status
+UGREEN_CONFIG_DIR=~/.config/ugreen/andon ugreen-mcp
+```
+
+```sh
+# Generate the MCP token once and print the client registration.
+ugreen mcp token --write
+ugreen mcp config --client opencode   # or claude / codex
+```
+
 ### MCP server
 
 `ugreen-mcp` exposes the NAS to MCP clients (AI assistants) over
-streamable HTTP, with tools named `ugreen_<domain>_<action>`. It is
-configured entirely via environment variables:
+streamable HTTP, with tools named `ugreen_<domain>_<action>`. It uses the
+same credential resolver as the CLI: flags do not apply, but the
+`UGREEN_*` environment, secret files, and `auth.json` do. With no
+credential environment at all, it reads the `auth.json` written by
+`ugreen auth login`.
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `UGREEN_HOST` | yes | — | NAS host |
-| `UGREEN_USER` | yes | — | NAS username |
-| `UGREEN_PASSWORD` | yes | — | NAS password |
-| `UGREEN_INSECURE` | no | `false` | Skip TLS certificate verification (self-signed NAS certs) |
-| `UGREEN_MCP_TOKEN` | no | empty | Bearer token for the MCP endpoint; empty = no auth (trusted network) |
-| `UGREEN_MCP_ADDR` | no | `:8080` | Listen address |
+| `UGREEN_HOST` | no | `auth.json` | NAS host |
+| `UGREEN_USER` | no | `auth.json` | NAS username |
+| `UGREEN_PASSWORD` | no | `auth.json` | NAS password |
+| `UGREEN_PASSWORD_FILE` | no | — | Read the password from a file (Docker secrets, systemd); `UGREEN_PASSWORD` wins when both are set |
+| `UGREEN_INSECURE` | no | `false` | Skip TLS verification (compatibility; prefer a pin) |
+| `UGREEN_CERT_FINGERPRINT` | no | `auth.json` | Pin the leaf certificate by SHA-256; wins over `UGREEN_INSECURE` |
+| `UGREEN_CONFIG_DIR` | no | user config dir | Config directory, also holding `auth.json` and `mcp-token` |
+| `UGREEN_MCP_TOKEN` | no | `mcp-token` | Bearer token for the MCP endpoint; empty = no auth |
+| `UGREEN_MCP_TOKEN_FILE` | no | — | Read the bearer token from a file; `UGREEN_MCP_TOKEN` wins when both are set |
+| `UGREEN_MCP_ADDR` | no | `:8080` | Listen address; binding a non-loopback address without a token logs a warning |
 
 The server logs in at startup — fail fast on bad credentials — and the
-client re-authenticates automatically when the session expires. When the
-NAS runs a UGOS version other than the tested one, the server logs a
+client re-authenticates automatically when the session expires. A
+group/world-readable `auth.json` produces a warning, not a failure. When
+the NAS runs a UGOS version other than the tested one, the server logs a
 warning at startup (issue #12). The current tools cover the auth, system,
 users, groups, shares, volumes, files, apps, iSCSI, network, logs,
 Sync & Backup, snapshots, and downloads domains:
@@ -351,17 +409,21 @@ Sync & Backup, snapshots, and downloads domains:
 - `ugreen_recycle_plans` / `ugreen_recycle_plan_choices` / `ugreen_recycle_plan_add` / `ugreen_recycle_plan_edit` / `ugreen_recycle_plan_remove` — cleanup plans
 
 ```sh
-docker run -d --name ugreen-mcp -p 8080:8080 \
-  -e UGREEN_HOST=192.168.20.20 \
-  -e UGREEN_USER=admin \
-  -e UGREEN_PASSWORD=hunter2 \
-  -e UGREEN_INSECURE=true \
-  -e UGREEN_MCP_TOKEN=change-me \
-  ghcr.io/lareira/ugreen-mcp
+# Once on the host: log in (--pin records the NAS certificate fingerprint)
+# and create the MCP bearer token.
+ugreen auth login --host 192.168.20.20 --user admin --password-stdin --pin
+ugreen mcp token --write
+
+# Start the server with the config directory mounted read-only, a
+# non-root UID, and the port bound to loopback. See compose.yaml.
+UGREEN_CONFIG_DIR="$HOME/.config/ugreen" docker compose up -d
 ```
 
-Point your MCP client at `http://localhost:8080/` with the bearer token
-(`Authorization: Bearer change-me`).
+Point your MCP client at `http://localhost:8080/` with the bearer token.
+`ugreen mcp config --client opencode|claude|codex` prints the exact
+registration for your client. For Docker secrets or systemd credentials,
+set `UGREEN_PASSWORD_FILE` and `UGREEN_MCP_TOKEN_FILE` instead of mounting
+the config directory; never pass `-e UGREEN_PASSWORD`.
 
 > The `client` package is the single test seam: SDK, CLI, and MCP tests all
 > run against a mock UGOS server built on `httptest`. See
