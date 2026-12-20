@@ -27,7 +27,13 @@ func main() {
 // and errors to errOut, and returns the process exit code. Tests drive
 // the CLI through run against the mock UGOS server (docs/testing.md).
 func run(args []string, out, errOut io.Writer) int {
-	a := &app{out: out, errOut: errOut}
+	return runWithInput(args, os.Stdin, out, errOut)
+}
+
+// runWithInput is run with an injectable stdin, used by --password-stdin
+// tests and by main.
+func runWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
+	a := &app{out: out, errOut: errOut, stdin: in}
 	root := newRootCmd(a)
 	root.SetArgs(args)
 	root.SetOut(out)

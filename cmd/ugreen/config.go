@@ -5,63 +5,48 @@ import (
 	"os"
 
 	"github.com/lareira/ugreen-go/client"
+	"github.com/lareira/ugreen-go/internal/credentials"
 )
 
-// credentials resolves the effective host, username, and password:
-// command-line flags, then the UGREEN_HOST / UGREEN_USER / UGREEN_PASSWORD
-// environment variables, then the persisted auth.json. The insecure flag
-// falls back to auth.json only when it was not passed explicitly: a bool
-// flag defaults to false, so an explicit --insecure=false must override a
-// persisted insecure:true — otherwise there would be no way to turn
-// verification back on (silent TLS downgrade). The result is an authFile —
-// the same shape that gets persisted by "ugreen auth login".
+// credentials resolves the effective host, username, password, and TLS
+// trust settings through the shared resolver (internal/credentials):
+// command-line flags, then the UGREEN_* environment variables, then
+// UGREEN_PASSWORD_FILE, then the persisted auth.json (issue #82). The
+// insecure flag falls back to auth.json only when it was not passed
+// explicitly: a bool flag defaults to false, so an explicit
+// --insecure=false must override a persisted insecure:true — otherwise
+// there would be no way to turn verification back on (silent TLS
+// downgrade).
 func (a *app) credentials() (*authFile, error) {
-	creds := &authFile{Host: a.host, Username: a.user, Password: a.password, Insecure: a.insecure}
-	if creds.Host == "" {
-		creds.Host = os.Getenv("UGREEN_HOST")
+	flags := credentials.Flags{
+		Host:        a.host,
+		User:        a.user,
+		Password:    a.password,
+		Fingerprint: a.fingerprint,
 	}
-	if creds.Username == "" {
-		creds.Username = os.Getenv("UGREEN_USER")
+	if a.insecureSet {
+		flags.Insecure = &a.insecure
 	}
-	if creds.Password == "" {
-		creds.Password = os.Getenv("UGREEN_PASSWORD")
-	}
-	if creds.Host == "" || creds.Username == "" || creds.Password == "" {
-		dir, err := configDir()
-		if err != nil {
-			return nil, err
-		}
-		auth, err := loadAuthFile(dir)
-		if err != nil {
-			return nil, err
-		}
-		if auth != nil {
-			if creds.Host == "" {
-				creds.Host = auth.Host
-			}
-			if creds.Username == "" {
-				creds.Username = auth.Username
-			}
-			if creds.Password == "" {
-				creds.Password = auth.Password
-			}
-			if !a.insecureSet && auth.Insecure {
-				creds.Insecure = true
-			}
+	res := credentials.Resolver{Getenv: os.Getenv}
+	creds, warnings, err := res.Resolve(flags)
+	for _, w := range warnings {
+		if a.errOut != nil {
+			_, _ = fmt.Fprintf(a.errOut, "ugreen: warning: %s\n", w)
 		}
 	}
-	if creds.Host == "" || creds.Username == "" || creds.Password == "" {
-		return nil, fmt.Errorf("no credentials: pass --host/--user/--password, set UGREEN_HOST/UGREEN_USER/UGREEN_PASSWORD, or run 'ugreen auth login' first")
+	if err != nil {
+		return nil, err
 	}
 	return creds, nil
 }
 
 // newClient builds a client for the given credentials with their TLS
-// options.
+// options: an explicit certificate fingerprint wins over insecure, and
+// neither falls back to the other.
 func (a *app) newClient(creds *authFile) (*client.Client, error) {
-	var opts []client.Option
-	if creds.Insecure {
-		opts = append(opts, client.WithInsecureSkipVerify())
+	opts, err := creds.ClientOptions()
+	if err != nil {
+		return nil, err
 	}
 	return client.New(creds.Host, opts...)
 }
