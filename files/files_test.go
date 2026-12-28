@@ -71,6 +71,28 @@ func TestList(t *testing.T) {
 	}
 }
 
+// TestListNumericIcon covers issue #84 end to end: a listing whose entries
+// carry numeric icon/is_net_mount_point values decodes instead of failing.
+func TestListNumericIcon(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	s.SetFileNumericIcon(true)
+
+	entries, err := files.List(context.Background(), c, "/volume1/ugtest16")
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("len = %d, want 1", len(entries))
+	}
+	if entries[0].Icon != "0" {
+		t.Errorf("icon = %q, want \"0\"", entries[0].Icon)
+	}
+	if entries[0].IsNetMountPoint {
+		t.Errorf("is_net_mount_point = true, want false")
+	}
+}
+
 // TestFileEntryScalarVariants covers issue #84: the real NAS sends a
 // numeric icon and a numeric is_net_mount_point, which used to fail the
 // whole listing decode. Numbers are normalized (icon to decimal text,

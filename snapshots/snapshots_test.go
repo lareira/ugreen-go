@@ -105,6 +105,25 @@ func TestFoldersNotFoundHint(t *testing.T) {
 	}
 }
 
+// TestListNotFoundHint covers the listing path of issue #86.
+func TestListNotFoundHint(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	s.SetSnapshotError("list", client.CodeNotFound, "Not Found")
+
+	_, err := snapshots.List(context.Background(), c, 1, snapshots.FolderHome)
+	if err == nil {
+		t.Fatal("List: nil error, want a not-found hint")
+	}
+	var nf *client.NotFoundError
+	if !errors.As(err, &nf) {
+		t.Fatalf("List error = %v, want *client.NotFoundError", err)
+	}
+	if !strings.Contains(err.Error(), "snapshot-capable volume") {
+		t.Errorf("List error = %v, want the snapshot-capable volume prerequisite", err)
+	}
+}
+
 func TestAllFolders(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)

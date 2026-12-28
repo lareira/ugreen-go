@@ -110,9 +110,22 @@ func (s *Server) handleFileList(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	var files []map[string]any
 	for p, e := range s.files {
-		if parentDir(p) == req.Path {
-			files = append(files, e)
+		if parentDir(p) != req.Path {
+			continue
 		}
+		if s.fileNumericIcon {
+			// The real NAS sends 0/1 numbers for these fields on some
+			// entries; copy so the stored entry stays in its usual shape.
+			cp := make(map[string]any, len(e))
+			for k, v := range e {
+				cp[k] = v
+			}
+			cp["icon"] = 0
+			cp["is_net_mount_point"] = 0
+			files = append(files, cp)
+			continue
+		}
+		files = append(files, e)
 	}
 	s.mu.Unlock()
 	sort.Slice(files, func(i, j int) bool {
@@ -688,6 +701,15 @@ func (s *Server) SetFileListError(code int, msg string) {
 	defer s.mu.Unlock()
 	s.fileListErrCode = code
 	s.fileListErrMsg = msg
+}
+
+// SetFileNumericIcon makes the listing send numeric icon and
+// is_net_mount_point values (0), as the real NAS does for some entries
+// (issue #84). Pass false to restore the usual string/boolean shape.
+func (s *Server) SetFileNumericIcon(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fileNumericIcon = on
 }
 
 // SetFileCreateError makes /v2/filemgr/createFolder fail with the given

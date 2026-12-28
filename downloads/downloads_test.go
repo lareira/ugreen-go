@@ -83,6 +83,25 @@ func TestTargetNotFoundHint(t *testing.T) {
 	}
 }
 
+// TestListNotFoundHint covers the listing path of issue #85.
+func TestListNotFoundHint(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	s.SetDownloadError("running", client.CodeNotFound, "Not Found")
+
+	_, err := downloads.List(context.Background(), c)
+	if err == nil {
+		t.Fatal("List: nil error, want a not-found hint")
+	}
+	var nf *client.NotFoundError
+	if !errors.As(err, &nf) {
+		t.Fatalf("List error = %v, want *client.NotFoundError", err)
+	}
+	if !strings.Contains(err.Error(), "Download Center") {
+		t.Errorf("List error = %v, want the Download Center prerequisite", err)
+	}
+}
+
 func TestGlobalSpeed(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
