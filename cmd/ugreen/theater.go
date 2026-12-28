@@ -598,8 +598,9 @@ func newTheaterCollectionsCmd(a *app) *cobra.Command {
 			return a.printResult(theaterCollectionsResult{LibraryID: library, Collections: page.Collections, Total: page.Total})
 		},
 	}
-	cmd.Flags().IntVar(&library, "library", 0, "media library id")
+	cmd.Flags().IntVar(&library, "library", 0, "media library id (required)")
 	cmd.Flags().StringVar(&keyword, "keyword", "", "name filter")
+	_ = cmd.MarkFlagRequired("library")
 	return cmd
 }
 

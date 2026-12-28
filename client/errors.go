@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strings"
 	"syscall"
 )
 
@@ -203,6 +204,15 @@ func ErrorString(err error) string {
 		s += ": " + ugosErr.Msg
 		if ugosErr.Debug != "" {
 			s += fmt.Sprintf(" (debug: %s)", ugosErr.Debug)
+		}
+		// Preserve context added by wrappers around the typed error (e.g.
+		// a domain prerequisite hint): the wrapper's text ends with the
+		// embedded error's own text, so its prefix is kept in front of
+		// the decorated code (issue #85).
+		if msg := err.Error(); msg != ugosErr.Error() {
+			if prefix, ok := strings.CutSuffix(msg, ugosErr.Error()); ok {
+				return prefix + s
+			}
 		}
 		return s
 	}

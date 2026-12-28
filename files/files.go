@@ -52,6 +52,64 @@ type FileEntry struct {
 	NetDiskName     string `json:"net_disk_name"`
 }
 
+// UnmarshalJSON decodes a file entry, accepting the scalar variations the
+// real NAS sends: icon as a string or a number, and the boolean flags as
+// booleans or 0/1 numbers. UGOS Pro 1.17.0.0095 answers a captured listing
+// with a numeric icon and a numeric is_net_mount_point, which used to fail
+// the whole decode; a numeric icon is kept as its decimal text so Icon
+// remains a string (issue #84).
+func (e *FileEntry) UnmarshalJSON(data []byte) error {
+	type entry FileEntry
+	aux := struct {
+		*entry
+		Icon            json.RawMessage `json:"icon"`
+		IsQuickAccess   json.RawMessage `json:"is_quick_access"`
+		IsNetMountPoint json.RawMessage `json:"is_net_mount_point"`
+		IsLivephoto     json.RawMessage `json:"is_livephoto"`
+	}{entry: (*entry)(e)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	e.Icon = iconText(aux.Icon)
+	e.IsQuickAccess = rawBool(aux.IsQuickAccess)
+	e.IsNetMountPoint = rawBool(aux.IsNetMountPoint)
+	e.IsLivephoto = rawBool(aux.IsLivephoto)
+	return nil
+}
+
+// iconText normalizes an icon field that may be a JSON string, a number,
+// or null. Absent and null become the empty string.
+func iconText(raw json.RawMessage) string {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || s == "null" {
+		return ""
+	}
+	if s[0] == '"' {
+		var text string
+		if err := json.Unmarshal(raw, &text); err == nil {
+			return text
+		}
+	}
+	return s
+}
+
+// rawBool decodes a boolean that the NAS may send as 0/1. Absent and null
+// become false.
+func rawBool(raw json.RawMessage) bool {
+	s := strings.TrimSpace(string(raw))
+	switch s {
+	case "true", "1", "1.0":
+		return true
+	case "", "null", "false", "0", "0.0":
+		return false
+	}
+	var n float64
+	if err := json.Unmarshal(raw, &n); err == nil {
+		return n != 0
+	}
+	return false
+}
+
 // IsDir reports whether the entry is a folder (file_type 1).
 func (e FileEntry) IsDir() bool { return e.FileType == 1 }
 

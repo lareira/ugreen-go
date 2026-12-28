@@ -8,6 +8,7 @@ package files_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -67,6 +68,64 @@ func TestList(t *testing.T) {
 	}
 	if e.Ext != "txt" {
 		t.Errorf("ext = %q, want txt", e.Ext)
+	}
+}
+
+// TestListNumericIcon covers issue #84 end to end: a listing whose entries
+// carry numeric icon/is_net_mount_point values decodes instead of failing.
+func TestListNumericIcon(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	s.SetFileNumericIcon(true)
+
+	entries, err := files.List(context.Background(), c, "/volume1/ugtest16")
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("len = %d, want 1", len(entries))
+	}
+	if entries[0].Icon != "0" {
+		t.Errorf("icon = %q, want \"0\"", entries[0].Icon)
+	}
+	if entries[0].IsNetMountPoint {
+		t.Errorf("is_net_mount_point = true, want false")
+	}
+}
+
+// TestFileEntryScalarVariants covers issue #84: the real NAS sends a
+// numeric icon and a numeric is_net_mount_point, which used to fail the
+// whole listing decode. Numbers are normalized (icon to decimal text,
+// flags to booleans), and the usual string/boolean forms are unchanged.
+func TestFileEntryScalarVariants(t *testing.T) {
+	cases := []struct {
+		name     string
+		raw      string
+		wantIcon string
+		wantNet  bool
+	}{
+		{"numeric", `{"name":"folder","icon":7,"is_net_mount_point":1}`, "7", true},
+		{"strings and bools", `{"name":"hello.txt","icon":"file","is_net_mount_point":false}`, "file", false},
+		{"numeric zero", `{"name":"hello.txt","icon":0,"is_net_mount_point":0}`, "0", false},
+		{"null", `{"name":"hello.txt","icon":null,"is_net_mount_point":null}`, "", false},
+		{"absent", `{"name":"hello.txt"}`, "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var entry files.FileEntry
+			if err := json.Unmarshal([]byte(tc.raw), &entry); err != nil {
+				t.Fatalf("Unmarshal: %v", err)
+			}
+			if entry.Name == "" {
+				t.Errorf("entry name is empty; the rest of the entry did not decode")
+			}
+			if entry.Icon != tc.wantIcon {
+				t.Errorf("icon = %q, want %q", entry.Icon, tc.wantIcon)
+			}
+			if entry.IsNetMountPoint != tc.wantNet {
+				t.Errorf("is_net_mount_point = %v, want %v", entry.IsNetMountPoint, tc.wantNet)
+			}
+		})
 	}
 }
 

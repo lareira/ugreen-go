@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"mime/multipart"
 	"net/http"
@@ -19,6 +20,19 @@ import (
 	"github.com/lareira/ugreen-go/client"
 	"github.com/lareira/ugreen-go/validate"
 )
+
+// notFoundHint adds the Download Center prerequisite to a 404. A NAS
+// without the Download Center app (com.ugreen.downloadmgr) answers every
+// download endpoint with a bare 404, which is otherwise indistinguishable
+// from a wrong route (issue #85). The wrapped error keeps *client.NotFoundError
+// reachable through errors.As.
+func notFoundHint(err error) error {
+	var nf *client.NotFoundError
+	if errors.As(err, &nf) {
+		return fmt.Errorf("downloads: the Download Center app (com.ugreen.downloadmgr) is not installed or unavailable on this NAS: %w", err)
+	}
+	return err
+}
 
 // Path is the configured target directory (GET
 // /v1/downloadCenter/download/getPath).
@@ -109,7 +123,7 @@ type listPage struct {
 func Target(ctx context.Context, c *client.Client) (*Path, error) {
 	var out Path
 	if err := c.Get(ctx, "/v1/downloadCenter/download/getPath", nil, &out); err != nil {
-		return nil, err
+		return nil, notFoundHint(err)
 	}
 	return &out, nil
 }
@@ -119,7 +133,7 @@ func Target(ctx context.Context, c *client.Client) (*Path, error) {
 func GlobalSpeed(ctx context.Context, c *client.Client) (*Speed, error) {
 	var out Speed
 	if err := c.Get(ctx, "/v1/downloadCenter/download/globalSpeed", nil, &out); err != nil {
-		return nil, err
+		return nil, notFoundHint(err)
 	}
 	return &out, nil
 }
@@ -174,7 +188,7 @@ func list(ctx context.Context, c *client.Client, path string) ([]Task, error) {
 			"limit": {strconv.Itoa(pageSize)},
 		}
 		if err := c.Get(ctx, path, query, &out); err != nil {
-			return nil, err
+			return nil, notFoundHint(err)
 		}
 		all = append(all, out.Result...)
 		if len(out.Result) < pageSize || (out.Total > 0 && len(all) >= out.Total) {
@@ -343,7 +357,7 @@ func Add(ctx context.Context, c *client.Client, downloadURL, saveDir string, opt
 	var raw json.RawMessage
 	headers := http.Header{"Content-Type": {contentType}}
 	if err := c.DoRaw(ctx, http.MethodPost, "/v1/downloadCenter/download/add", body, nil, headers, &raw); err != nil {
-		return nil, err
+		return nil, notFoundHint(err)
 	}
 	// The add response's shape is not pinned by a capture: it may carry an id
 	// or task_id, and it may be null. Parse those two fields when they are
@@ -375,5 +389,5 @@ func Remove(ctx context.Context, c *client.Client, id int, deleteFile, running b
 		"delete_file": {strconv.FormatBool(deleteFile)},
 		"is_download": {strconv.FormatBool(running)},
 	}
-	return c.Delete(ctx, "/v1/downloadCenter/download/deleteTask", query, nil)
+	return notFoundHint(c.Delete(ctx, "/v1/downloadCenter/download/deleteTask", query, nil))
 }

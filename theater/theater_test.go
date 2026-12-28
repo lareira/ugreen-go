@@ -319,6 +319,27 @@ func TestVideosAndRecently(t *testing.T) {
 	}
 }
 
+// TestCollectionsRequiresLibrary covers issue #87: a zero library id is
+// rejected by the NAS with 1300 (misleading "no permission", even for an
+// admin), so it is validated before any request is sent.
+func TestCollectionsRequiresLibrary(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	before := s.RequestCount()
+
+	_, err := theater.Collections(context.Background(), c, 0, 1, "")
+	if err == nil {
+		t.Fatal("Collections: nil error, want *validate.Error")
+	}
+	var valErr *validate.Error
+	if !errors.As(err, &valErr) {
+		t.Fatalf("Collections error = %v, want *validate.Error", err)
+	}
+	if got := s.RequestCount(); got != before {
+		t.Errorf("request count = %d, want %d (validation sends nothing)", got, before)
+	}
+}
+
 func TestCollections(t *testing.T) {
 	s := mockugos.New(t)
 	c := loggedInClient(t, s)
