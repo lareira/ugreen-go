@@ -302,7 +302,8 @@ type Server struct {
 
 	fileListErrCode       int // when != 0, /v2/filemgr/getDirFileListV2 fails with this code
 	fileListErrMsg        string
-	fileCreateErrCode     int // when != 0, /v2/filemgr/createFolder fails with this code
+	fileNumericIcon       bool // when true, listings send numeric icon/is_net_mount_point values
+	fileCreateErrCode     int  // when != 0, /v2/filemgr/createFolder fails with this code
 	fileCreateErrMsg      string
 	fileMoveErrCode       int // when != 0, /v2/filemgr/cpOrMvPath fails with this code
 	fileMoveErrMsg        string

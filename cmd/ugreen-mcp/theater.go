@@ -243,7 +243,7 @@ func (u *ugreenServer) theaterVideos(ctx context.Context, _ *mcp.CallToolRequest
 }
 
 type theaterCollectionsArgs struct {
-	LibraryID int    `json:"library_id,omitempty" jsonschema:"Media library id"`
+	LibraryID int    `json:"library_id" jsonschema:"Media library id (required)"`
 	Keyword   string `json:"keyword,omitempty" jsonschema:"Name filter"`
 }
 

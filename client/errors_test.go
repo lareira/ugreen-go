@@ -271,3 +271,24 @@ func TestRetryableNetworkErrors(t *testing.T) {
 		t.Errorf("Retryable(DNS timeout) = false, want true")
 	}
 }
+
+// TestErrorStringPreservesWrapperContext covers issue #85: domain wrappers
+// add a prerequisite hint in front of a typed UGOS error, and the CLI and
+// MCP render errors through ErrorString, which must keep that context.
+func TestErrorStringPreservesWrapperContext(t *testing.T) {
+	base := &client.Error{Code: client.CodeNotFound, Msg: "Not Found"}
+	wrapped := fmt.Errorf("downloads: the Download Center app is not installed: %w", base)
+
+	got := client.ErrorString(wrapped)
+	if !strings.HasPrefix(got, "downloads: the Download Center app is not installed: ") {
+		t.Errorf("ErrorString(wrapped) = %q, want the wrapper prefix", got)
+	}
+	if !strings.Contains(got, "error 404 (not found): Not Found") {
+		t.Errorf("ErrorString(wrapped) = %q, want the decorated code", got)
+	}
+
+	// An unwrapped error keeps the plain decoration.
+	if got := client.ErrorString(base); got != "error 404 (not found): Not Found" {
+		t.Errorf("ErrorString(base) = %q", got)
+	}
+}

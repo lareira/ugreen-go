@@ -2,6 +2,7 @@ package snapshots
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -10,6 +11,20 @@ import (
 	"github.com/lareira/ugreen-go/client"
 	"github.com/lareira/ugreen-go/validate"
 )
+
+// notFoundHint adds the snapshot prerequisite to a 404. The snapshot
+// folder and listing endpoints answer a bare 404 when the NAS has no
+// snapshot-capable volume (UGOS snapshots require btrfs; an ext4-only NAS
+// answers 404 for every snapshot route), which is otherwise
+// indistinguishable from a wrong route (issue #86). The wrapped error
+// keeps *client.NotFoundError reachable through errors.As.
+func notFoundHint(err error) error {
+	var nf *client.NotFoundError
+	if errors.As(err, &nf) {
+		return fmt.Errorf("snapshots: this NAS has no snapshot-capable volume (snapshots require btrfs) or the snapshot feature is unavailable: %w", err)
+	}
+	return err
+}
 
 // FolderType names the class of folder a snapshot belongs to: a user's
 // home directory ("home") or a shared folder ("share").
@@ -119,7 +134,7 @@ func Folders(ctx context.Context, c *client.Client, kind FolderType) ([]Folder, 
 			"page_size":   {strconv.Itoa(pageSize)},
 		}
 		if err := c.Get(ctx, "/v1/snapshot/folder/"+kind.String(), query, &out); err != nil {
-			return nil, err
+			return nil, notFoundHint(err)
 		}
 		for i := range out.Folders {
 			out.Folders[i].Type = kind
@@ -191,7 +206,7 @@ func List(ctx context.Context, c *client.Client, folderID int, kind FolderType) 
 			"page_size":   {strconv.Itoa(pageSize)},
 		}
 		if err := c.Get(ctx, "/v1/snapshot/snapshot", query, &pageData); err != nil {
-			return nil, err
+			return nil, notFoundHint(err)
 		}
 		out.List = append(out.List, pageData.List...)
 		out.Total = pageData.Total
@@ -227,9 +242,9 @@ func Create(ctx context.Context, c *client.Client, folderID int, kind FolderType
 	if err := folderRefError(folderID, kind); err != nil {
 		return err
 	}
-	return c.Post(ctx, "/v1/snapshot/snapshot", snapshotBody{
+	return notFoundHint(c.Post(ctx, "/v1/snapshot/snapshot", snapshotBody{
 		FolderID: folderID, FolderType: kind, Desc: desc, IsLocked: locked,
-	}, nil)
+	}, nil))
 }
 
 // Edit changes a snapshot's description and lock state (PUT
@@ -243,10 +258,10 @@ func Edit(ctx context.Context, c *client.Client, folderID int, kind FolderType, 
 	if err := idError("snapshot_id", snapshotID); err != nil {
 		return err
 	}
-	return c.Put(ctx, "/v1/snapshot/snapshot", snapshotBody{
+	return notFoundHint(c.Put(ctx, "/v1/snapshot/snapshot", snapshotBody{
 		FolderID: folderID, FolderType: kind, SnapshotID: snapshotID,
 		Desc: desc, IsLocked: locked,
-	}, nil)
+	}, nil))
 }
 
 // deleteBody is the DELETE wire body: the ids to remove travel in the body,
@@ -282,9 +297,9 @@ func Delete(ctx context.Context, c *client.Client, folderID int, kind FolderType
 	if len(fields) > 0 {
 		return &validate.Error{Fields: fields}
 	}
-	return c.DeleteWithBody(ctx, "/v1/snapshot/snapshot", deleteBody{
+	return notFoundHint(c.DeleteWithBody(ctx, "/v1/snapshot/snapshot", deleteBody{
 		FolderID: folderID, FolderType: kind, SnapshotIDs: ids,
-	}, nil)
+	}, nil))
 }
 
 // cloneBody is the clone wire body.
@@ -315,8 +330,8 @@ func Clone(ctx context.Context, c *client.Client, folderID int, kind FolderType,
 	if err := v.Err(); err != nil {
 		return err
 	}
-	return c.Post(ctx, "/v1/snapshot/snapshot/clone", cloneBody{
+	return notFoundHint(c.Post(ctx, "/v1/snapshot/snapshot/clone", cloneBody{
 		FolderID: folderID, FolderType: kind, SnapshotID: snapshotID,
 		NewName: newName,
-	}, nil)
+	}, nil))
 }

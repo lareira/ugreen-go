@@ -8,6 +8,11 @@ The snapshot app is the only REST-shaped corner of UGOS: one path,
 `v1/snapshot/snapshot`, serves four methods, and DELETE carries its ids in
 the body. Everything else in UGOS posts to verb-named endpoints.
 
+Snapshots need a snapshot-capable (btrfs) volume. On a NAS whose volumes
+are ext4, the folder and listing endpoints answer 404; the SDK wraps that
+with the prerequisite while keeping `*client.NotFoundError` reachable
+through `errors.As` (issue #86).
+
 ## Endpoints
 
 | Method | Path | Purpose |
