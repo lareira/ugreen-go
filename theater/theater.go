@@ -950,10 +950,12 @@ func RecentlyUpdated(ctx context.Context, c *client.Client, page, size int) (*Vi
 	return &out, nil
 }
 
-// Collections lists the collections of a library.
+// Collections lists the collections of a library. The library id is
+// required: Theater answers 1300 "No access permission" for a zero id,
+// which looks like a role problem even for an admin account (issue #87).
 func Collections(ctx context.Context, c *client.Client, libraryID, pageNo int, keyword string) (*CollectionPage, error) {
-	if libraryID < 0 {
-		return nil, &validate.Error{Fields: []validate.FieldError{{Field: "media_lib_set_id", Msg: "must not be negative"}}}
+	if err := idError("media_lib_set_id", libraryID); err != nil {
+		return nil, err
 	}
 	if pageNo <= 0 {
 		pageNo = 1
