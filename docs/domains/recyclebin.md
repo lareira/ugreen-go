@@ -57,6 +57,12 @@ The SDK exposes `Config`, `SetConfig`, `Bins`, `Find`, `Switch`, `InRecycle`,
 `List`, `ListAt`, `Restore`, `Empty`, `EmptyPlace`, `DeleteForever`, `Plans`,
 `PlanChoices`, `AddPlan`, `EditPlan`, and `RemovePlan`.
 
+`Config` **reads** the two switches and `SetConfig` **changes** them. The
+CLI and MCP follow their action names, so `recycle status` /
+`ugreen_recycle_status` read the switches, while `recycle config` /
+`ugreen_recycle_config` is the setter (its `desktop`/`folder` arguments
+are the new values, and calling it with neither has nothing to change).
+
 - `List(PlacePersonal|PlaceCommon|PlaceUsers)` lists the bins of a root;
   `ListAt(path)` lists one folder inside a bin. `ListAt` refuses a path
   without a `#recycle` component.

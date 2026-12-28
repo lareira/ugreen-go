@@ -61,6 +61,11 @@ The web bundle also contains video-detail, metadata-edit, actor, poster-wall,
 and playback routes; they are listed in the inventory but not modelled by
 this slice.
 
+The collection listing needs a real `media_lib_set_id`. A zero id answers
+**1300** "No access permission", which looks like a role problem even for
+an admin account, so the SDK validates it before sending and the CLI and
+MCP require the library id (issue #87).
+
 ## Models
 
 - **MediaLibrary** — `media_lib_set_id`, `media_name`, `language`,

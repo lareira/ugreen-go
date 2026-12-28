@@ -3,7 +3,10 @@
 The Download Center: queue a URL for the NAS to fetch, list running and
 finished tasks, read the target directory and transfer rates, and remove
 tasks. The app is an optional one (`com.ugreen.downloadmgr`); when it is not
-installed, its endpoints answer 404.
+installed, its endpoints answer 404. The SDK wraps that 404 with the app
+prerequisite ("the Download Center app ... is not installed or
+unavailable") while keeping `*client.NotFoundError` reachable through
+`errors.As` (issue #85).
 
 The reconstruction follows the [`metaneutrons/ugos-cli`][ugos-cli]
 download-center notes: the read side was verified there against a live NAS,

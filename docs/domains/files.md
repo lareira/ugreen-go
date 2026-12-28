@@ -18,7 +18,11 @@ token-authenticated.
 - `FileEntry` — one file or folder: `path`, `name`, `size`, `ext`,
   `file_type` (1 = folder, 0 = file), timestamps, owner, recycle status,
   permission mask, and the mount/network fields captured from the web UI.
-  `IsDir()` reports whether the entry is a folder.
+  `IsDir()` reports whether the entry is a folder. The `icon` field is
+  usually a string, but the NAS sends a number for some entries; it is
+  decoded as the number's decimal text so `Icon` stays a string. The
+  boolean flags (`is_quick_access`, `is_net_mount_point`,
+  `is_livephoto`) accept booleans or `0`/`1` numbers (issue #84).
 - `Volume` — a browsable volume of the file manager (`getVolumes`):
   `name`, `path`, `fs_type`, `free`/`used`/`all` (bytes), `describe`.
 - `UploadMode` — the conflict mode of an upload: `UploadSkip` (0),
