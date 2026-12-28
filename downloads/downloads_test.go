@@ -9,6 +9,7 @@ package downloads_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,6 +59,27 @@ func TestTarget(t *testing.T) {
 	}
 	if !target.PathIsValidity || target.AvailableSize != 15396562034688 {
 		t.Errorf("target flags = %+v, want valid with free space", target)
+	}
+}
+
+// TestTargetNotFoundHint covers issue #85: without the Download Center
+// app the endpoint answers 404, and the error names the prerequisite while
+// staying a *client.NotFoundError.
+func TestTargetNotFoundHint(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	s.SetDownloadError("path", client.CodeNotFound, "Not Found")
+
+	_, err := downloads.Target(context.Background(), c)
+	if err == nil {
+		t.Fatal("Target: nil error, want a not-found hint")
+	}
+	var nf *client.NotFoundError
+	if !errors.As(err, &nf) {
+		t.Fatalf("Target error = %v, want *client.NotFoundError", err)
+	}
+	if !strings.Contains(err.Error(), "Download Center") {
+		t.Errorf("Target error = %v, want the Download Center prerequisite", err)
 	}
 }
 
