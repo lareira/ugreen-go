@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/lareira/ugreen-go/client"
@@ -80,6 +81,27 @@ func TestFolders(t *testing.T) {
 	q := s.LastSnapshotQuery("folders/share")
 	if q.Get("page_number") != "1" || q.Get("page_size") != "500" {
 		t.Errorf("folder query = %v, want page_number/page_size", q)
+	}
+}
+
+// TestFoldersNotFoundHint covers issue #86: a NAS without a
+// snapshot-capable volume answers 404 on the folder endpoints, and the
+// error names the prerequisite while staying a *client.NotFoundError.
+func TestFoldersNotFoundHint(t *testing.T) {
+	s := mockugos.New(t)
+	c := loggedInClient(t, s)
+	s.SetSnapshotError("folders/home", client.CodeNotFound, "Not Found")
+
+	_, err := snapshots.Folders(context.Background(), c, snapshots.FolderHome)
+	if err == nil {
+		t.Fatal("Folders: nil error, want a not-found hint")
+	}
+	var nf *client.NotFoundError
+	if !errors.As(err, &nf) {
+		t.Fatalf("Folders error = %v, want *client.NotFoundError", err)
+	}
+	if !strings.Contains(err.Error(), "snapshot-capable volume") {
+		t.Errorf("Folders error = %v, want the snapshot-capable volume prerequisite", err)
 	}
 }
 
