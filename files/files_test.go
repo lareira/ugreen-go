@@ -8,6 +8,7 @@ package files_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -67,6 +68,42 @@ func TestList(t *testing.T) {
 	}
 	if e.Ext != "txt" {
 		t.Errorf("ext = %q, want txt", e.Ext)
+	}
+}
+
+// TestFileEntryScalarVariants covers issue #84: the real NAS sends a
+// numeric icon and a numeric is_net_mount_point, which used to fail the
+// whole listing decode. Numbers are normalized (icon to decimal text,
+// flags to booleans), and the usual string/boolean forms are unchanged.
+func TestFileEntryScalarVariants(t *testing.T) {
+	cases := []struct {
+		name     string
+		raw      string
+		wantIcon string
+		wantNet  bool
+	}{
+		{"numeric", `{"name":"folder","icon":7,"is_net_mount_point":1}`, "7", true},
+		{"strings and bools", `{"name":"hello.txt","icon":"file","is_net_mount_point":false}`, "file", false},
+		{"numeric zero", `{"name":"hello.txt","icon":0,"is_net_mount_point":0}`, "0", false},
+		{"null", `{"name":"hello.txt","icon":null,"is_net_mount_point":null}`, "", false},
+		{"absent", `{"name":"hello.txt"}`, "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var entry files.FileEntry
+			if err := json.Unmarshal([]byte(tc.raw), &entry); err != nil {
+				t.Fatalf("Unmarshal: %v", err)
+			}
+			if entry.Name == "" {
+				t.Errorf("entry name is empty; the rest of the entry did not decode")
+			}
+			if entry.Icon != tc.wantIcon {
+				t.Errorf("icon = %q, want %q", entry.Icon, tc.wantIcon)
+			}
+			if entry.IsNetMountPoint != tc.wantNet {
+				t.Errorf("is_net_mount_point = %v, want %v", entry.IsNetMountPoint, tc.wantNet)
+			}
+		})
 	}
 }
 
