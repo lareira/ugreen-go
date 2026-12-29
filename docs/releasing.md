@@ -22,9 +22,10 @@ The workflow is `.github/workflows/release.yml`; the configs are
   release-please cannot open its PR.
 - **Release-PR CI:** the release PR is created with `GITHUB_TOKEN`, so its
   workflow runs are suppressed by GitHub. Close and reopen the PR to trigger
-  CI, or create a fine-grained PAT (Contents + Pull requests: write) and store
-  it as the `RELEASE_PLEASE_TOKEN` secret. The release-please step prefers
-  that secret and falls back to `GITHUB_TOKEN` when it is absent.
+  CI, or create a fine-grained PAT (Contents, Pull requests, and Issues: write
+  — release-please labels its PRs) and store it as the `RELEASE_PLEASE_TOKEN`
+  secret. The release-please step prefers that secret and falls back to
+  `GITHUB_TOKEN` when it is absent.
 - **Image visibility:** the GHCR package is private by default. Make the
   package public if external MCP users should `docker pull` it without a
   registry login; the repository itself can stay private.
@@ -60,6 +61,11 @@ The milestone scheme from issue #41 is applied with
 - During 1.x, breaking changes must not land.
 - At v2 completion, repeat with `Release-As: 2.0.0`.
 
+`bump-minor-pre-major` only covers the 0.x range: once at 1.x, a `feat!`
+commit would be classified as 2.0.0 automatically. Keeping 1.x free of
+breaking changes is therefore a review/commit-convention responsibility, not
+something this config enforces.
+
 The first release with this workflow is expected to be `0.2.0`: the manifest
 starts at `0.1.0` and the landed `feat` commits bump the minor.
 
@@ -70,8 +76,8 @@ what the workflow does, but you write the changelog and release notes
 yourself (GoReleaser's changelog is disabled).
 
 ```sh
-# 1. Bump client.Version, serverVersion, and the README table; write the
-#    changelog; commit and merge to main.
+# 1. Bump client.Version, serverVersion, the README table, and
+#    .release-please-manifest.json; write the changelog; commit and merge.
 # 2. Create the tag and push it.
 git tag -a vX.Y.Z -m "vX.Y.Z"
 git push origin vX.Y.Z
@@ -81,8 +87,10 @@ git push origin vX.Y.Z
 export GITHUB_TOKEN=...           # contents: write
 goreleaser release --clean
 
-# 4. Publish the image with the same tags the workflow uses.
-echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+# 4. Publish the image with the same tags the workflow uses. Use your GitHub
+#    username and a token with packages: write.
+export GHCR_TOKEN=...             # packages: write
+echo "$GHCR_TOKEN" | docker login ghcr.io -u <github-username> --password-stdin
 docker buildx build --push --platform linux/amd64,linux/arm64 \
   -t ghcr.io/lareira/ugreen-mcp:X.Y.Z \
   -t ghcr.io/lareira/ugreen-mcp:X.Y \
