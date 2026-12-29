@@ -1,0 +1,43 @@
+# GoReleaser configuration (issue #28). release-please owns versioning,
+# the changelog, the tag, and the GitHub Release; this file builds the
+# binaries and attaches them to that release with `mode: append`.
+version: 2
+
+project_name: ugreen-go
+
+builds:
+  - id: ugreen
+    main: ./cmd/ugreen
+    binary: ugreen
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+
+  - id: ugreen-mcp
+    main: ./cmd/ugreen-mcp
+    binary: ugreen-mcp
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+
+archives:
+  - id: default
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+# release-please writes the changelog; GoReleaser must not overwrite it.
+changelog:
+  disable: true
+
+release:
+  mode: append
