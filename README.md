@@ -65,7 +65,7 @@ from Go, a terminal, or an AI assistant.
 | Component | Version | Notes |
 | --- | --- | --- |
 | UGOS Pro | 1.17.0.0095 | Verified on a DXP4800 Plus (SN EC752JJ36253CF6C); `system.SupportedVersion` |
-| ugreen-go SDK | 0.1.0 | `client.Version`; tested against UGOS 1.17.0.0095 |
+| ugreen-go SDK | 0.1.0 | `client.Version`; tested against UGOS 1.17.0.0095 | <!-- x-release-please-version -->
 | Theater app | 1.17.0.0028 | `theater.SupportedVersion`; optional |
 | Go | 1.27+ | Module floor; see `go.mod` |
 
@@ -463,6 +463,7 @@ tools/capture/ Playwright capture script (API discovery)
 
 - [Endpoint inventory](docs/api.md) — every known UGOS Pro endpoint
 - [Testing](docs/testing.md) — mock-server unit tests and integration tests
+- [Releasing](docs/releasing.md) — release PRs, tags, binaries, and the MCP image
 - [Per-domain API docs](docs/domains/) — one page per domain
 - [ADR-0001](docs/adr/0001-reverse-engineering-methodology.md) — how the API was reverse-engineered
 

@@ -20,13 +20,13 @@ import (
 )
 
 // serverName and serverVersion identify the MCP server in the initialize
-// handshake. serverVersion is the MCP server's own version, independent of
-// the SDK's client.Version: the SDK version is a dependency, not the
-// consumer's version. The CLI and the MCP server are separate products and
-// version themselves separately.
+// handshake. serverVersion is the MCP server's own version: the SDK version
+// is a dependency, not the consumer's version. It is declared separately
+// from client.Version but released from the same module and tag, so both
+// values match for every release (see docs/releasing.md).
 const (
 	serverName    = "ugreen-mcp"
-	serverVersion = "0.1.0"
+	serverVersion = "0.1.0" // x-release-please-version
 )
 
 // ugreenServer binds the UGOS client to the MCP tools. Tool handlers are

@@ -31,6 +31,9 @@ go.work.sum
 tools/capture/node_modules/
 tools/capture/captures/
 
+# GoReleaser output (goreleaser release --clean)
+dist/
+
 # Editor/IDE
 # .idea/
 # .vscode/
