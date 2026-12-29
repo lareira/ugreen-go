@@ -16,9 +16,9 @@ func machineCommonData(version string) map[string]any {
 		"common": map[string]any{
 			"nas_name":               "UGreen-NAS",
 			"model":                  "DXP4800 Plus",
-			"serial":                 "EC752JJ36253CF6C",
+			"serial":                 "0123456789ABCDEF",
 			"color":                  "gray",
-			"mac":                    []string{"6c:1f:f7:a5:ab:5e"},
+			"mac":                    []string{"aa:bb:cc:dd:ee:01"},
 			"system_version":         version,
 			"run_time":               346064,
 			"last_turn_on_time":      "2026-08-28 13:52:47",
@@ -46,8 +46,8 @@ func machineCommonData(version string) map[string]any {
 			}},
 			"net": []map[string]any{{
 				"model":  "eth0",
-				"ip":     "192.168.20.20",
-				"mac":    "6c:1f:f7:a5:ab:5e",
+				"ip":     "192.0.2.20",
+				"mac":    "aa:bb:cc:dd:ee:01",
 				"speed":  10000,
 				"duplex": "full",
 				"mtu":    1500,

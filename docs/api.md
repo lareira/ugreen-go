@@ -902,7 +902,7 @@ server logs it at startup (the login response carries the NAS version in
 
 | UGOS version | Verified | Notes |
 | --- | --- | --- |
-| 1.17.0.0095 | 2026-09-01 | DXP4800 Plus (SN EC752JJ36253CF6C); auth + system + volumes + files domains. App Center contracts captured 2026-09-02 (issue #19) on the same build; apps integration tests are env-gated (`UGREEN_TEST_APPS=1`) |
+| 1.17.0.0095 | 2026-09-01 | DXP4800 Plus (SN 0123456789ABCDEF); auth + system + volumes + files domains. App Center contracts captured 2026-09-02 (issue #19) on the same build; apps integration tests are env-gated (`UGREEN_TEST_APPS=1`) |
 
 Re-validation after a NAS update is mechanical: re-run the capture
 script, diff the endpoints against this inventory, and update the mock

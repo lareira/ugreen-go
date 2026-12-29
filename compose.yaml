@@ -3,7 +3,7 @@
 # Bootstrap once on the host:
 #
 #   printf '%s\n' "$NAS_PASSWORD" | ugreen auth login \
-#     --host 192.168.20.20 --user admin --password-stdin --pin
+#     --host 192.0.2.20 --user admin --password-stdin --pin
 #   ugreen mcp token --write
 #
 # Then:

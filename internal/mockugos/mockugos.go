@@ -447,7 +447,7 @@ func New(t *testing.T) *Server {
 		syncbackupTaskLogs:      defaultSyncBackupTaskLogs(),
 		syncbackupTransferLogs:  defaultSyncBackupTransferLogs(),
 		syncbackupOperationLogs: defaultSyncBackupOperationLogs(),
-		syncbackupDeviceSN:      "EC752JJ36253CF6C",
+		syncbackupDeviceSN:      "0123456789ABCDEF",
 		syncbackupAPIKey:        "test-syncthing-api-key",
 		syncbackupRelay:         map[string]any{"server": "relay.example", "tips": "ba908e9895097b0b640a181e1b3150c1"},
 		syncbackupCounts:        make(map[string]int),

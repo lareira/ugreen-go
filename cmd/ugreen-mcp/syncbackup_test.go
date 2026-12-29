@@ -80,7 +80,7 @@ func TestSyncBackupTools(t *testing.T) {
 	}
 
 	device := callToolJSON(t, cs, "ugreen_syncbackup_device")
-	if device["sn"] != "EC752JJ36253CF6C" {
+	if device["sn"] != "0123456789ABCDEF" {
 		t.Errorf("device sn = %v", device["sn"])
 	}
 
