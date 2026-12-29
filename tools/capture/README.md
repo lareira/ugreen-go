@@ -29,8 +29,8 @@ response) — the anchor for the re-validation ritual.
 Sensitive values are redacted by default: header values for
 `x-ugreen-token`, `x-ugreen-security-key`, `x-rsa-token`, `cookie`,
 `authorization`, `set-cookie`, body fields `password`, `token`,
-`token_id`, and query values for keys like `token`, `key`, `password`,
-`secret`, `auth`. Header/field **names** are always kept — that is what
+`token_id`, `static_token`, `third_token`, and query values for keys like
+`token`, `key`, `password`, `secret`, `auth`. Header/field **names** are always kept — that is what
 discovery needs. `--no-redact` keeps the values, for local analysis only.
 
 ## Prerequisites
@@ -98,6 +98,7 @@ Mechanical steps:
 
 ## Security
 
-Captures contain session material (tokens, user data). The `captures/`
-directory is gitignored — **never commit a capture file**. Redaction is on
-by default; `--no-redact` is for local analysis only.
+Captures contain session material (tokens, user data) and device
+identifiers (serial, MAC addresses, LAN IPs). The `captures/` directory is
+gitignored — **never commit a capture file**. Redaction is on by default;
+`--no-redact` is for local analysis only.

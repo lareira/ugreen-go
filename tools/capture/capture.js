@@ -34,7 +34,13 @@ const SENSITIVE_HEADERS = new Set([
 ]);
 
 // Body fields that carry session material (login password, session token).
-const SENSITIVE_BODY_FIELDS = new Set(['password', 'token', 'token_id']);
+const SENSITIVE_BODY_FIELDS = new Set([
+    'password',
+    'token',
+    'token_id',
+    'static_token',
+    'third_token',
+]);
 
 // Query keys whose values may carry session material (tokens, keys).
 const SENSITIVE_QUERY_KEYS = new Set([
