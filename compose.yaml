@@ -17,7 +17,10 @@
 # directory, e.g. "$HOME/.config/ugreen/andon".
 services:
   ugreen-mcp:
+    # Use the published image, or build the current checkout locally with
+    # `docker compose up -d --build` (the image is published on release).
     image: ghcr.io/lareira/ugreen-mcp:latest
+    build: .
     container_name: ugreen-mcp
     restart: unless-stopped
     user: "1000:1000"

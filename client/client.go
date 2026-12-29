@@ -22,7 +22,7 @@ import (
 
 // Version is the SDK version. It identifies the SDK to consumers; it is
 // not the default client-version request header (see DefaultClientVersion).
-const Version = "0.1.0"
+const Version = "0.1.0" // x-release-please-version
 
 // DefaultClientVersion is the default client-version request header: the
 // value the web UI sends on UGOS Pro 1.17.0.0095. The NAS filters its App
