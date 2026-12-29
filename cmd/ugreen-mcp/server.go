@@ -26,7 +26,7 @@ import (
 // values match for every release (see docs/releasing.md).
 const (
 	serverName    = "ugreen-mcp"
-	serverVersion = "0.1.0" // x-release-please-version
+	serverVersion = "0.2.0" // x-release-please-version
 )
 
 // ugreenServer binds the UGOS client to the MCP tools. Tool handlers are

@@ -65,7 +65,7 @@ from Go, a terminal, or an AI assistant.
 | Component | Version | Notes |
 | --- | --- | --- |
 | UGOS Pro | 1.17.0.0095 | Verified on a DXP4800 Plus (SN EC752JJ36253CF6C); `system.SupportedVersion` |
-| ugreen-go SDK | 0.1.0 | `client.Version`; tested against UGOS 1.17.0.0095 | <!-- x-release-please-version -->
+| ugreen-go SDK | 0.2.0 | `client.Version`; tested against UGOS 1.17.0.0095 | <!-- x-release-please-version -->
 | Theater app | 1.17.0.0028 | `theater.SupportedVersion`; optional |
 | Go | 1.27+ | Module floor; see `go.mod` |
 
