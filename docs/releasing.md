@@ -22,8 +22,9 @@ The workflow is `.github/workflows/release.yml`; the configs are
   release-please cannot open its PR.
 - **Release-PR CI:** the release PR is created with `GITHUB_TOKEN`, so its
   workflow runs are suppressed by GitHub. Close and reopen the PR to trigger
-  CI, or pass a fine-grained PAT (Contents + Pull requests: write) as
-  `RELEASE_PLEASE_TOKEN` and use it for the release-please step instead.
+  CI, or create a fine-grained PAT (Contents + Pull requests: write) and store
+  it as the `RELEASE_PLEASE_TOKEN` secret. The release-please step prefers
+  that secret and falls back to `GITHUB_TOKEN` when it is absent.
 - **Image visibility:** the GHCR package is private by default. Make the
   package public if external MCP users should `docker pull` it without a
   registry login; the repository itself can stay private.
@@ -36,8 +37,9 @@ The workflow is `.github/workflows/release.yml`; the configs are
    you want CI checks.
 3. That merge is the release: the tag, binaries, and image are produced in
    one workflow run.
-4. Verify: the tag exists, the release lists both archives and the checksum
-   file, and `docker pull ghcr.io/lareira/ugreen-mcp:<version>` works.
+4. Verify: the tag exists, the release lists all six archives (3 OS × 2
+   arch) and the checksum file, and
+   `docker pull ghcr.io/lareira/ugreen-mcp:<version>` works.
 5. Point `compose.yaml` at the new version tag when deploying.
 
 ## Versioning
@@ -45,31 +47,46 @@ The workflow is `.github/workflows/release.yml`; the configs are
 The SDK (`client.Version`) and the MCP server (`serverVersion`) share one
 release version because they ship from one module and tag. Release-please
 updates both annotated constants (`x-release-please-version`) through the
-`extra-files` entries in `release-please-config.json`.
+`extra-files` entries in `release-please-config.json`, along with the SDK
+version in the README table.
 
 The milestone scheme from issue #41 is applied with
 `bump-minor-pre-major: true`:
 
 - During 0.x, breaking changes bump the minor version and never jump to
   1.0.0 automatically.
-- At v1 completion, merge a release PR with `Release-As: 1.0.0`.
+- At v1 completion, push an empty commit to `main` whose body is
+  `Release-As: 1.0.0`, then merge the release PR release-please produces.
 - During 1.x, breaking changes must not land.
-- At v2 completion, merge a release PR with `Release-As: 2.0.0`.
+- At v2 completion, repeat with `Release-As: 2.0.0`.
 
 The first release with this workflow is expected to be `0.2.0`: the manifest
 starts at `0.1.0` and the landed `feat` commits bump the minor.
 
 ## Manual fallback
 
-If release-please is unavailable, the equivalent manual release is:
+If release-please is unavailable, do the release by hand. This reproduces
+what the workflow does, but you write the changelog and release notes
+yourself (GoReleaser's changelog is disabled).
 
 ```sh
-# bump client.Version and serverVersion, update the changelog, commit, merge
+# 1. Bump client.Version, serverVersion, and the README table; write the
+#    changelog; commit and merge to main.
+# 2. Create the tag and push it.
 git tag -a vX.Y.Z -m "vX.Y.Z"
 git push origin vX.Y.Z
-goreleaser release --clean        # needs GITHUB_TOKEN
+
+# 3. Build binaries and upload them to the release. GoReleaser creates the
+#    release if it does not exist, with an empty body — fill it in on GitHub.
+export GITHUB_TOKEN=...           # contents: write
+goreleaser release --clean
+
+# 4. Publish the image with the same tags the workflow uses.
+echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 docker buildx build --push --platform linux/amd64,linux/arm64 \
-  -t ghcr.io/lareira/ugreen-mcp:X.Y.Z .
+  -t ghcr.io/lareira/ugreen-mcp:X.Y.Z \
+  -t ghcr.io/lareira/ugreen-mcp:X.Y \
+  -t ghcr.io/lareira/ugreen-mcp:latest .
 ```
 
 The automatic workflow only publishes releases it created from `main`;

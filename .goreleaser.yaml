@@ -1,6 +1,6 @@
 # GoReleaser configuration (issue #28). release-please owns versioning,
 # the changelog, the tag, and the GitHub Release; this file builds the
-# binaries and attaches them to that release with `mode: append`.
+# binaries and uploads them to that existing release.
 version: 2
 
 project_name: ugreen-go
@@ -39,5 +39,8 @@ checksum:
 changelog:
   disable: true
 
+# Artifacts are always uploaded to the existing release; `mode` only governs
+# the release notes. release-please already wrote the changelog, so keep it
+# instead of appending/replacing it.
 release:
-  mode: append
+  mode: keep-existing
