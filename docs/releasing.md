@@ -41,7 +41,11 @@ The workflow is `.github/workflows/release.yml`; the configs are
 4. Verify: the tag exists, the release lists all six archives (3 OS × 2
    arch) and the checksum file, and
    `docker pull ghcr.io/lareira/ugreen-mcp:<version>` works.
-5. Point `compose.yaml` at the new version tag when deploying.
+5. To deploy, either pull the released image or build the checkout:
+   `docker compose pull && docker compose up -d` uses
+   `ghcr.io/lareira/ugreen-mcp:latest`; pin a version tag in `compose.yaml`
+   for reproducible deployments. `docker compose up -d --build` builds
+   locally from the current checkout (useful before the first release).
 
 ## Versioning
 
