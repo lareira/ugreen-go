@@ -56,8 +56,9 @@ The milestone scheme from issue #41 is applied with
 
 - During 0.x, breaking changes bump the minor version and never jump to
   1.0.0 automatically.
-- At v1 completion, push an empty commit to `main` whose body is
-  `Release-As: 1.0.0`, then merge the release PR release-please produces.
+- At v1 completion, land an empty commit through a PR (the repo is
+  PR-only) whose body is `Release-As: 1.0.0`, then merge the release PR
+  release-please produces.
 - During 1.x, breaking changes must not land.
 - At v2 completion, repeat with `Release-As: 2.0.0`.
 
@@ -77,7 +78,8 @@ yourself (GoReleaser's changelog is disabled).
 
 ```sh
 # 1. Bump client.Version, serverVersion, the README table, and
-#    .release-please-manifest.json; write the changelog; commit and merge.
+#    .release-please-manifest.json; write the changelog; commit and merge
+#    through a PR.
 # 2. Create the tag and push it.
 git tag -a vX.Y.Z -m "vX.Y.Z"
 git push origin vX.Y.Z
@@ -88,7 +90,10 @@ export GITHUB_TOKEN=...           # contents: write
 goreleaser release --clean
 
 # 4. Publish the image with the same tags the workflow uses. Use your GitHub
-#    username and a token with packages: write.
+#    username and a token with packages: write. For linux/arm64 on an amd64
+#    host, set up binfmt/QEMU first (the workflow does this with
+#    docker/setup-qemu-action), e.g.:
+#      docker run --privileged --rm tonistiigi/binfmt --install arm64
 export GHCR_TOKEN=...             # packages: write
 echo "$GHCR_TOKEN" | docker login ghcr.io -u <github-username> --password-stdin
 docker buildx build --push --platform linux/amd64,linux/arm64 \
