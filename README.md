@@ -463,6 +463,7 @@ tools/capture/ Playwright capture script (API discovery)
 
 - [Endpoint inventory](docs/api.md) — every known UGOS Pro endpoint
 - [Testing](docs/testing.md) — mock-server unit tests and integration tests
+- [Releasing](docs/releasing.md) — release PRs, tags, binaries, and the MCP image
 - [Per-domain API docs](docs/domains/) — one page per domain
 - [ADR-0001](docs/adr/0001-reverse-engineering-methodology.md) — how the API was reverse-engineered
 
