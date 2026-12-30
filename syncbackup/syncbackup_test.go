@@ -315,7 +315,7 @@ func TestDeviceSettings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DeviceSN: %v", err)
 	}
-	if sn != "EC752JJ36253CF6C" {
+	if sn != "0123456789ABCDEF" {
 		t.Errorf("sn = %q", sn)
 	}
 

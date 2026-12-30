@@ -53,8 +53,8 @@ func TestGetMachineInfo(t *testing.T) {
 	if info.Common.NASName != "UGreen-NAS" || info.Common.Model != "DXP4800 Plus" {
 		t.Errorf("identity = %+v, want UGreen-NAS / DXP4800 Plus", info.Common)
 	}
-	if info.Common.Serial != "EC752JJ36253CF6C" {
-		t.Errorf("serial = %q, want EC752JJ36253CF6C", info.Common.Serial)
+	if info.Common.Serial != "0123456789ABCDEF" {
+		t.Errorf("serial = %q, want 0123456789ABCDEF", info.Common.Serial)
 	}
 	if info.Common.SystemVersion != system.SupportedVersion {
 		t.Errorf("system_version = %q, want %q", info.Common.SystemVersion, system.SupportedVersion)

@@ -26,7 +26,7 @@ func TestNetworkInterfaceList(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit code = %d, stderr = %q", code, stderr)
 	}
-	for _, want := range []string{"eth0", "LAN1", "ethernet", "192.168.20.20"} {
+	for _, want := range []string{"eth0", "LAN1", "ethernet", "192.0.2.20"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout missing %q:\n%s", want, stdout)
 		}
@@ -85,7 +85,7 @@ func TestNetworkInterfaceGet(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit code = %d, stderr = %q", code, stderr)
 	}
-	for _, want := range []string{"eth0 (LAN1)", "ethernet, up", "192.168.20.20/255.255.255.0"} {
+	for _, want := range []string{"eth0 (LAN1)", "ethernet, up", "192.0.2.20/255.255.255.0"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout missing %q:\n%s", want, stdout)
 		}
@@ -250,7 +250,7 @@ func TestNetworkGeneralUpdateDryRunRedactsProxyPassword(t *testing.T) {
 	s.SetNetworkSettings(map[string]any{
 		"general": map[string]any{
 			"dns": []string{"8.8.8.8", "1.1.1.1"}, "dns_mode": 1,
-			"ipv4_gateway":      map[string]any{"ipaddr": "192.168.20.1", "interface": "eth0", "label": "LAN1"},
+			"ipv4_gateway":      map[string]any{"ipaddr": "192.0.2.1", "interface": "eth0", "label": "LAN1"},
 			"ipv6_gateway":      map[string]any{"ipaddr": "", "interface": "", "label": ""},
 			"multiple_gateways": 0, "prior_ipv4": 1, "clash_check": 1,
 		},

@@ -79,7 +79,7 @@ func TestNewBaseURL(t *testing.T) {
 		opts []client.Option
 		want string
 	}{
-		{"host only", "192.168.20.20", nil, "https://192.168.20.20:9443/ugreen/"},
+		{"host only", "192.0.2.20", nil, "https://192.0.2.20:9443/ugreen/"},
 		{"host with scheme", "https://nas.local", nil, "https://nas.local:9443/ugreen/"},
 		{"host with port", "https://nas.local:9443", nil, "https://nas.local:9443/ugreen/"},
 		{"ipv6 host", "https://[::1]", nil, "https://[::1]:9443/ugreen/"},

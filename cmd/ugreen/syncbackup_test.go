@@ -291,7 +291,7 @@ func TestSyncBackupDevice(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("device exit code = %d, stderr = %q", code, stderr)
 	}
-	if !strings.Contains(stdout, "serial: EC752JJ36253CF6C") {
+	if !strings.Contains(stdout, "serial: 0123456789ABCDEF") {
 		t.Errorf("stdout = %q, want the serial", stdout)
 	}
 

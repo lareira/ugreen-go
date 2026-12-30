@@ -64,7 +64,7 @@ from Go, a terminal, or an AI assistant.
 
 | Component | Version | Notes |
 | --- | --- | --- |
-| UGOS Pro | 1.17.0.0095 | Verified on a DXP4800 Plus (SN EC752JJ36253CF6C); `system.SupportedVersion` |
+| UGOS Pro | 1.17.0.0095 | Verified on a DXP4800 Plus (SN 0123456789ABCDEF); `system.SupportedVersion` |
 | ugreen-go SDK | 0.2.0 | `client.Version`; tested against UGOS 1.17.0.0095 | <!-- x-release-please-version -->
 | Theater app | 1.17.0.0028 | `theater.SupportedVersion`; optional |
 | Go | 1.27+ | Module floor; see `go.mod` |
@@ -96,7 +96,7 @@ import (
 )
 
 func main() {
-    c, err := client.New("192.168.20.20", client.WithInsecureSkipVerify())
+    c, err := client.New("192.0.2.20", client.WithInsecureSkipVerify())
     if err != nil {
         log.Fatal(err)
     }
@@ -121,7 +121,7 @@ func main() {
 # the NAS certificate fingerprint; --password-stdin keeps the password out
 # of shell history.
 printf '%s\n' "$NAS_PASSWORD" | ugreen auth login \
-  --host 192.168.20.20 --user admin --password-stdin --pin
+  --host 192.0.2.20 --user admin --password-stdin --pin
 
 # Later commands reuse the cached session and re-login automatically when
 # it expires.
@@ -131,7 +131,7 @@ ugreen auth logout
 
 # Mutating commands preview their request body with --dry-run.
 printf '%s\n' "$NAS_PASSWORD" | ugreen auth login --dry-run \
-  --host 192.168.20.20 --user admin --password-stdin
+  --host 192.0.2.20 --user admin --password-stdin
 
 # Read-only system operations (issue #12).
 ugreen system info       # hardware + identity (model, serial, UGOS version)
@@ -275,16 +275,16 @@ log in once and neither binary needs the password in its environment.
 ```sh
 # Keep the password out of shell history and ps.
 printf '%s\n' "$NAS_PASSWORD" | ugreen auth login \
-  --host 192.168.20.20 --user admin --password-stdin
+  --host 192.0.2.20 --user admin --password-stdin
 
 # Trust the NAS certificate on first use: record and print its fingerprint.
 printf '%s\n' "$NAS_PASSWORD" | ugreen auth login \
-  --host 192.168.20.20 --user admin --password-stdin --pin
+  --host 192.0.2.20 --user admin --password-stdin --pin
 
 # Containers: inject secrets as files, and pin instead of disabling TLS.
-UGREEN_HOST=192.168.20.20 UGREEN_USER=admin \
+UGREEN_HOST=192.0.2.20 UGREEN_USER=admin \
   UGREEN_PASSWORD_FILE=/run/secrets/nas_password \
-  UGREEN_CERT_FINGERPRINT=4D:D2:EA:... ugreen auth status
+  UGREEN_CERT_FINGERPRINT=AA:BB:CC:... ugreen auth status
 ```
 
 A pinned fingerprint wins over `UGREEN_INSECURE`, and there is no silent
@@ -296,7 +296,7 @@ NAS is enough:
 
 ```sh
 printf '%s\n' "$ANDON_PASSWORD" | UGREEN_CONFIG_DIR=~/.config/ugreen/andon \
-  ugreen auth login --host 192.168.20.30 --user admin --password-stdin
+  ugreen auth login --host 192.0.2.30 --user admin --password-stdin
 UGREEN_CONFIG_DIR=~/.config/ugreen/andon ugreen auth status
 UGREEN_CONFIG_DIR=~/.config/ugreen/andon ugreen mcp token --write
 UGREEN_CONFIG_DIR=~/.config/ugreen/andon ugreen-mcp
@@ -422,7 +422,7 @@ Sync & Backup, snapshots, and downloads domains:
 # Once on the host: log in (--pin records the NAS certificate fingerprint)
 # and create the MCP bearer token.
 printf '%s\n' "$NAS_PASSWORD" | ugreen auth login \
-  --host 192.168.20.20 --user admin --password-stdin --pin
+  --host 192.0.2.20 --user admin --password-stdin --pin
 ugreen mcp token --write
 
 # Start the server with the config directory mounted read-only, a

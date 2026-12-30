@@ -62,7 +62,7 @@ func TestListInterfaces(t *testing.T) {
 	if eth0.Label != "LAN1" || eth0.Kind != network.IfaceEthernet || eth0.Connection != 1 {
 		t.Errorf("eth0 = %+v, want LAN1 Ethernet connected", eth0)
 	}
-	if eth0.IPv4.Protocol != network.ProtocolStatic || eth0.IPv4.IPAddr != "192.168.20.20" {
+	if eth0.IPv4.Protocol != network.ProtocolStatic || eth0.IPv4.IPAddr != "192.0.2.20" {
 		t.Errorf("eth0 ipv4 = %+v, want the static address", eth0.IPv4)
 	}
 	if len(eth0.IPv4.DNS) != 2 || eth0.IPv4.DNS[0] != "8.8.8.8" {
@@ -118,7 +118,7 @@ func TestUpdateInterfaceEthernetReadModifyWrite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpdateInterface: %v", err)
 	}
-	if len(res.Addresses) != 1 || res.Addresses[0].IPAddr != "192.168.20.20" {
+	if len(res.Addresses) != 1 || res.Addresses[0].IPAddr != "192.0.2.20" {
 		t.Errorf("addresses = %+v, want the unchanged static address", res.Addresses)
 	}
 
@@ -137,7 +137,7 @@ func TestUpdateInterfaceEthernetReadModifyWrite(t *testing.T) {
 	if !ok {
 		t.Fatalf("ipv4 = %T, want object", raw["ipv4"])
 	}
-	if ipv4["protocol"] != "static" || ipv4["ipaddr"] != "192.168.20.20" || ipv4["netmask"] != "255.255.255.0" {
+	if ipv4["protocol"] != "static" || ipv4["ipaddr"] != "192.0.2.20" || ipv4["netmask"] != "255.255.255.0" {
 		t.Errorf("ipv4 = %v, want the current static setup", ipv4)
 	}
 	if got, ok := ipv4["dns"].([]any); !ok || len(got) != 2 || got[0] != "9.9.9.9" {
@@ -155,7 +155,7 @@ func TestUpdateInterfaceEthernetReadModifyWrite(t *testing.T) {
 	if len(after.IPv4.DNS) != 2 || after.IPv4.DNS[0] != "9.9.9.9" {
 		t.Errorf("dns after update = %v, want 9.9.9.9", after.IPv4.DNS)
 	}
-	if after.IPv4.Protocol != network.ProtocolStatic || after.IPv4.Gateway != "192.168.20.1" {
+	if after.IPv4.Protocol != network.ProtocolStatic || after.IPv4.Gateway != "192.0.2.1" {
 		t.Errorf("ipv4 after update = %+v, want the untouched static fields", after.IPv4)
 	}
 }
@@ -434,8 +434,8 @@ func TestUpdateInterfacePreservesIPv6Prefix(t *testing.T) {
 	s.SetNetworkInterfaces(map[string]map[string]any{"eth0": {
 		"interface": "eth0", "label": "LAN1", "type": 0, "connection": 1,
 		"ipv4": map[string]any{
-			"protocol": "static", "ipaddr": "192.168.20.20", "netmask": "255.255.255.0",
-			"gateway": "192.168.20.1", "dns": []any{"8.8.8.8"}, "route": 1,
+			"protocol": "static", "ipaddr": "192.0.2.20", "netmask": "255.255.255.0",
+			"gateway": "192.0.2.1", "dns": []any{"8.8.8.8"}, "route": 1,
 		},
 		"ipv6": map[string]any{
 			"protocol": "static", "ip6addr": []any{"fd00::20/48"},

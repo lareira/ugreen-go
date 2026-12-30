@@ -34,7 +34,13 @@ const SENSITIVE_HEADERS = new Set([
 ]);
 
 // Body fields that carry session material (login password, session token).
-const SENSITIVE_BODY_FIELDS = new Set(['password', 'token', 'token_id']);
+const SENSITIVE_BODY_FIELDS = new Set([
+    'password',
+    'token',
+    'token_id',
+    'static_token',
+    'third_token',
+]);
 
 // Query keys whose values may carry session material (tokens, keys).
 const SENSITIVE_QUERY_KEYS = new Set([
@@ -61,7 +67,7 @@ Drives the UGOS Pro web UI against a real NAS and records every API
 request/response to a JSONL file for API discovery.
 
 Options (env var in parentheses):
-  --host HOST        NAS host or base URL, e.g. 192.168.20.20 (UGREEN_HOST)
+  --host HOST        NAS host or base URL, e.g. 192.0.2.20 (UGREEN_HOST)
   --user USER        login username (UGREEN_USER)
   --password PASS    login password (UGREEN_PASSWORD)
   --out FILE         output file; default captures/<ts>-<host>.jsonl
@@ -73,8 +79,8 @@ Options (env var in parentheses):
   --help             show this help
 
 Credentials are required; prefer env vars over flags (flags leak into shell
-history). Captures contain session data — the captures/ directory is
-gitignored; never commit a capture file.`);
+history). Captures contain session data and device identifiers — the
+captures/ directory is gitignored; never commit a capture file.`);
 }
 
 function parseArgs(argv) {

@@ -41,10 +41,10 @@ func TestSystemInfo(t *testing.T) {
 		t.Fatalf("system info exit code = %d, stderr = %q", code, stderr)
 	}
 	for _, want := range []string{
-		"UGreen-NAS (DXP4800 Plus, SN EC752JJ36253CF6C)",
+		"UGreen-NAS (DXP4800 Plus, SN 0123456789ABCDEF)",
 		"UGOS 1.17.0.0095",
 		"Intel(R) Pentium(R) Gold 8505",
-		"192.168.20.20",
+		"192.0.2.20",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout missing %q:\n%s", want, stdout)

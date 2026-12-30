@@ -115,7 +115,7 @@ ugreen network interface get LAN1             # by name or label
 ugreen network interface update eth0 --add-ipv4-dns 9.9.9.9
 ugreen network interface update LAN1 --rm-ipv4-dns 8.8.8.8
 ugreen network interface update eth0 --ipv4-protocol static \
-  --ipv4-address 192.168.20.50 --ipv4-netmask 255.255.255.0 --ipv4-gateway 192.168.20.1
+  --ipv4-address 192.0.2.50 --ipv4-netmask 255.255.255.0 --ipv4-gateway 192.0.2.1
 ugreen network interface update eth0 --ipv6-mode static \
   --ipv6-address fd00::20 --ipv6-prefix 64 --ipv6-gateway fd00::1
 ugreen network interface update eth0 --mtu 9000

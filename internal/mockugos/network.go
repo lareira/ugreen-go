@@ -47,15 +47,15 @@ func networkIface(name, label string, kind, connection int, mac string, ipv4, ip
 // bridge over it, and a Wi-Fi adapter.
 func defaultNetworkInterfaces() map[string]map[string]any {
 	eth0 := networkIface("eth0", "LAN1", 0, 1, "AA:BB:CC:DD:EE:01",
-		networkAddress("static", "192.168.20.20", "255.255.255.0", "192.168.20.1",
+		networkAddress("static", "192.0.2.20", "255.255.255.0", "192.0.2.1",
 			[]string{"8.8.8.8", "1.1.1.1"}, 1),
 		networkAddress("dhcp", "", "", "", nil, 0), nil)
 	eth1 := networkIface("eth1", "LAN2", 0, 0, "AA:BB:CC:DD:EE:02",
-		networkAddress("dhcp", "192.168.20.21", "255.255.255.0", "192.168.20.1",
+		networkAddress("dhcp", "192.0.2.21", "255.255.255.0", "192.0.2.1",
 			nil, 0),
 		networkAddress("dhcp", "", "", "", nil, 0), nil)
 	bridge := networkIface("bridge0", "VBR-LAN1", 5, 1, "AA:BB:CC:DD:EE:03",
-		networkAddress("dhcp", "192.168.20.30", "255.255.255.0", "192.168.20.1",
+		networkAddress("dhcp", "192.0.2.30", "255.255.255.0", "192.0.2.1",
 			nil, 0),
 		networkAddress("dhcp", "", "", "", nil, 0),
 		[]map[string]any{{"interface": "eth1", "label": "LAN2", "connection": 0, "speed": 1000, "duplex": "full"}})
@@ -73,7 +73,7 @@ func defaultNetworkSettings() map[string]any {
 	return map[string]any{
 		"general": map[string]any{
 			"dns": []string{"8.8.8.8", "1.1.1.1"}, "dns_mode": 1,
-			"ipv4_gateway":      map[string]any{"ipaddr": "192.168.20.1", "interface": "eth0", "label": "LAN1"},
+			"ipv4_gateway":      map[string]any{"ipaddr": "192.0.2.1", "interface": "eth0", "label": "LAN1"},
 			"ipv6_gateway":      map[string]any{"ipaddr": "", "interface": "", "label": ""},
 			"multiple_gateways": 0, "prior_ipv4": 1, "clash_check": 1,
 		},
@@ -90,8 +90,8 @@ func defaultNetworkSettings() map[string]any {
 func defaultNetworkGateways() map[string]any {
 	return map[string]any{
 		"ipv4": []map[string]any{
-			{"gateway": "192.168.20.1", "interface": "eth0", "label": "LAN1", "priority": 0},
-			{"gateway": "192.168.20.2", "interface": "eth1", "label": "LAN2", "priority": 1},
+			{"gateway": "192.0.2.1", "interface": "eth0", "label": "LAN1", "priority": 0},
+			{"gateway": "192.0.2.2", "interface": "eth1", "label": "LAN2", "priority": 1},
 		},
 		"ipv6": []map[string]any{},
 	}

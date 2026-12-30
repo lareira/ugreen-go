@@ -159,7 +159,7 @@ func WithReauthTimeout(d time.Duration) Option {
 	return func(o *options) { o.reauthTimeout = d }
 }
 
-// New returns a client for the given host, e.g. "192.168.20.20" or
+// New returns a client for the given host, e.g. "192.0.2.20" or
 // "https://nas.local:9443". The base URL is https://<host>:9443/ugreen/,
 // version-less: every endpoint path carries its own API version prefix
 // (/v1/..., /v2/..., or the Photos app's /v5/...), so the version of an endpoint is readable where
@@ -219,7 +219,7 @@ func New(host string, opts ...Option) (*Client, error) {
 }
 
 // BaseURL returns the client's base URL, e.g.
-// https://192.168.20.20:9443/ugreen/.
+// https://192.0.2.20:9443/ugreen/.
 func (c *Client) BaseURL() string {
 	return c.baseURL
 }

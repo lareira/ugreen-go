@@ -359,7 +359,7 @@ func TestSystemTools(t *testing.T) {
 	if !ok {
 		t.Fatalf("system_info missing common: %v", info)
 	}
-	if common["model"] != "DXP4800 Plus" || common["serial"] != "EC752JJ36253CF6C" {
+	if common["model"] != "DXP4800 Plus" || common["serial"] != "0123456789ABCDEF" {
 		t.Errorf("common = %v, want model and serial", common)
 	}
 	if common["system_version"] != "1.17.0.0095" {
