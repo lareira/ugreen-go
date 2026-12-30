@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.0](https://github.com/lareira/ugreen-go/compare/v0.2.0...v1.0.0) (2026-12-30)
+
+
+### Features
+
+* **client:** name the sync/backup and download-center error codes ([05a7aad](https://github.com/lareira/ugreen-go/commit/05a7aada7a253dca0161fd36677b6c58d07e2259))
+
+
+### Miscellaneous Chores
+
+* release 1.0.0 ([02e0216](https://github.com/lareira/ugreen-go/commit/02e02168e8a9d930ff37f56730fb06c28ab10501))
+
 ## [0.2.0](https://github.com/lareira/ugreen-go/compare/v0.1.0...v0.2.0) (2026-12-29)
 
 

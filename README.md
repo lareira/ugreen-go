@@ -69,7 +69,7 @@ go test ./...
 | Component | Version | Notes |
 | --- | --- | --- |
 | UGOS Pro | 1.17.0.0095 | Verified on a DXP4800 Plus (SN 0123456789ABCDEF); `system.SupportedVersion` |
-| ugreen-go SDK | 0.2.0 | `client.Version`; tested against UGOS 1.17.0.0095 | <!-- x-release-please-version -->
+| ugreen-go SDK | 1.0.0 | `client.Version`; tested against UGOS 1.17.0.0095 | <!-- x-release-please-version -->
 | Theater app | 1.17.0.0028 | `theater.SupportedVersion`; optional |
 | Go | 1.27+ | Module floor; see `go.mod` |
 
