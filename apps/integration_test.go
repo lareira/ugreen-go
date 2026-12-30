@@ -1,3 +1,5 @@
+//go:build integration
+
 package apps_test
 
 // Integration tests against a real NAS (issue #19), gated by the

@@ -1,3 +1,5 @@
+//go:build integration
+
 package volumes_test
 
 // Integration tests against a real NAS (issue #17), gated by the
