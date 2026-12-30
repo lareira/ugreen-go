@@ -76,6 +76,29 @@ are the new values; calling it with neither is rejected with an error).
   **1359**, "A system-wide cleanup plan already exists; new plans cannot be
   created"). `EditPlan` can change that plan.
 
+## CLI
+
+`ugreen recycle status|list|files|restore|empty|delete|enable|disable|
+config|plan {list,choices,add,edit,remove}`. `status` reads the switches;
+`config` sets them with `--desktop` and `--folder` (1 on, 0 off; an omitted
+flag is left unchanged). `list` lists the share and user bins, and `files`
+lists one bin (or a root's bins with `--place personal|common|users`).
+`restore <path>...` puts files back; `empty` and `delete` are permanent and
+require `--force`; `enable`/`disable` switch a bin and take `--force` when
+it still holds files. `plan add`, `plan edit`, and `plan remove` manage the
+cleanup plans.
+
+## MCP tools
+
+`ugreen_recycle_status`, `ugreen_recycle_config`, `ugreen_recycle_bins`,
+`ugreen_recycle_files`, `ugreen_recycle_restore`, `ugreen_recycle_empty`,
+`ugreen_recycle_delete`, `ugreen_recycle_switch`,
+`ugreen_recycle_plans`, `ugreen_recycle_plan_choices`,
+`ugreen_recycle_plan_add`, `ugreen_recycle_plan_edit`,
+`ugreen_recycle_plan_remove`. As in the CLI, `status` reads and `config`
+writes; the destructive tools require `force`, and every path must be
+inside a `#recycle` folder.
+
 ## Notes
 
 - `getRecycleList` is a **v2** path. The v1 path answers success with an empty

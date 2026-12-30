@@ -1,124 +1,15 @@
 # Testing
 
-> **Status: auth + system + users + groups + shares + volumes + files + apps + syncbackup + logs + iscsi + network + snapshots + downloads + photos + theater + recyclebin landed.** The mock UGOS server in
-> `internal/mockugos` is in place and exercised end-to-end by
-> `client/mock_test.go`. The client package's transport — base URL, standard
-> headers, envelope parsing, TLS options, pagination — landed with issue #4
-> and is covered by `client/transport_test.go`. Auth — the RSA login
-> handshake and per-request token sealing — landed with issue #5 and is
-> covered by `client/auth_test.go`. The heartbeat connectivity probe landed
-> with issue #50 and is covered by `client/heartbeat_test.go`. The auth
-> lifecycle — logout and session check — landed with issue #49 and is
-> covered by `client/auth_test.go`. Typed errors and automatic single-flight
-> re-auth landed with issue #6 and are covered by `client/errors_test.go`
-> and `client/reauth_test.go`. The async task machinery — the `Task` handle
-> with `Wait` and `Status` — landed with issue #7 and is covered by
-> `client/task_test.go`; the list-based polling of the desktop task list
-> (`NewTaskList`, numeric-status mapping) landed with issue #16 and is
-> covered by the same file. The SDK-side validation layer — the `validate`
-> package and its `Login` integration — landed with issue #8 and is covered
-> by `validate/validate_test.go` and `client/validate_test.go`. The CLI
-> skeleton — the `ugreen <domain> <action>` structure, `-o json`, `--dry-run`,
-> session caching, and error-code decoration — landed with issue #9 and is
-> covered by `cmd/ugreen/*_test.go`; the session-restore client API
-> (`RestoreSession`, `Session`, `CodeName`) is covered by
-> `client/session_test.go`. The MCP server — streamable HTTP, the
-> `ugreen_<domain>_<action>` tool set, bearer-token endpoint auth, and
-> env-var configuration — landed with issue #11 and is covered by
-> `cmd/ugreen-mcp/server_test.go`. The system domain — hardware, firmware,
-> live readings, and the version contract — landed with issue #12 and is
-> covered by `system/system_test.go`, `system/version_test.go`,
-> `cmd/ugreen/system_test.go`, and the system tools in
-> `cmd/ugreen-mcp/server_test.go`; the build-tagged integration tests live
-> in `system/integration_test.go`. The volumes domain — list, create,
-> delete, and usage — landed with issue #17 and is covered by
-> `volumes/volumes_test.go`, `client/headers_test.go` (the sealed-password
-> and extra-headers client API), `cmd/ugreen/volumes_test.go`, and the
-> volume tools in `cmd/ugreen-mcp/server_test.go`; the env-flag-gated
-> integration tests live in `volumes/integration_test.go`. The volume
-> integration tests also captured three new error codes from the real NAS
-> (1006 password decryption failed, 1115 incorrect password, 9999
-> operation failed), added to the client's code table. The files domain —
-> list, create, upload, download, move, copy, delete, and rename — landed
-> with issue #16 and is covered by `files/files_test.go`,
-> `client/raw_test.go` (the raw-body and version-prefix-routing client API),
-> `client/task_test.go` (the list-based task polling), `cmd/ugreen/files_test.go`,
-> and the file tools in `cmd/ugreen-mcp/server_test.go`; the env-flag-gated
-> integration tests live in `files/integration_test.go`. The files capture
-> also added two new error codes to the client's code table (1301 access
-> not allowed, 1321 source and destination are the same). The apps domain —
-> list, inspect, install, uninstall, start, stop, and service status —
-> landed with issue #19 and is covered by `apps/apps_test.go`,
-> `client/task_test.go` (the `NewTaskFunc` polling path),
-> `cmd/ugreen/apps_test.go`, and the app tools in
-> `cmd/ugreen-mcp/server_test.go`; the env-flag-gated integration tests
-> live in `apps/integration_test.go` (`UGREEN_TEST_APPS=1`). The apps
-> capture added error code 7026 "app workflow running" to the client's
-> code table. Live validation against UGOS Pro 1.17.0.0095 found three
-> wire details now pinned by tests and docs: `install` is an enum
-> (0/1/2, with 2 = installed + update available), the NAS filters the
-> catalog by `client-version` (a value that parses to 0 hides two Docker
-> apps, 38 vs 40), and start/stop are eventually consistent, so the
-> integration test polls `Status` for the state flip. The Sync & Backup
-> domain — settings, warnings, connections, tasks, task control, task
-> name/path checks, storage pools, logs, and Syncthing device settings —
-> landed with issue #26 and is covered by `syncbackup/syncbackup_test.go`,
-> `cmd/ugreen/syncbackup_test.go`, and
-> `cmd/ugreen-mcp/syncbackup_test.go`; the read-only build-tagged
-> integration tests live in `syncbackup/integration_test.go`. The logs
-> domain — event/transfer query with filters and pagination, the
-> users-and-modules filter metadata, and the CSV/HTML export — landed with
-> issue #21 and is covered by `logs/logs_test.go`, `client/raw_test.go`
-> (the authenticated raw GET, `GetRawWithSession`),
-> `cmd/ugreen/logs_test.go`, and `cmd/ugreen-mcp/logs_test.go`; the
-> read-only build-tagged integration tests live in
-> `logs/integration_test.go`. The users domain — list, get, create,
-> update, delete, and the name/password validators — landed with issue
-> #13 and is covered by `users/users_test.go`, `cmd/ugreen/users_test.go`,
-> and `cmd/ugreen-mcp/users_test.go`; the build-tagged integration tests
-> live in `users/integration_test.go`. The groups domain — list, get,
-> create, read-modify-write update, and delete, with membership that
-> references users — landed with issue #14 and is covered by
-> `groups/groups_test.go`, `cmd/ugreen/groups_test.go`, and
-> `cmd/ugreen-mcp/groups_test.go`; the build-tagged integration tests live
-> in `groups/integration_test.go`. The shares domain — list, get, create,
-> read-modify-write update, delete, and the per-path access rules that
-> reference users and groups — landed with issue #15 and is covered by
-> `shares/shares_test.go`, `cmd/ugreen/shares_test.go`, and
-> `cmd/ugreen-mcp/shares_test.go`; the build-tagged integration tests live
-> in `shares/integration_test.go`. The snapshots domain — folders, list,
-> create, read-modify-write edit, body-carrying delete, and clone — landed
-> with issue #22 and is covered by `snapshots/snapshots_test.go`,
-> `cmd/ugreen/snapshots_test.go`, and `cmd/ugreen-mcp/snapshots_test.go`;
-> the build-tagged integration tests live in
-> `snapshots/integration_test.go`. The downloads domain — target/status,
-> running and finished listings, the multipart queue with its task Wait, and
-> the query-string remove — landed with issue #23 and is covered by
-> `downloads/downloads_test.go`, `cmd/ugreen/downloads_test.go`, and
-> `cmd/ugreen-mcp/downloads_test.go`; the build-tagged integration tests live
-> in `downloads/integration_test.go`. The photos domain — settings, folder
-> range, folder browser/tree, timeline, album CRUD, and the
-> thumbnail-regeneration RPC with its task Wait — landed with issue #24 and
-> is covered by `photos/photos_test.go`, `cmd/ugreen/photos_test.go`, and
-> `cmd/ugreen-mcp/photos_test.go`; the read-only build-tagged integration
-> tests live in `photos/integration_test.go`, with the reindex test gated by
-> `UGREEN_TEST_PHOTOS=1`. The Theater domain — media-library CRUD, the scan
-> task, users and permissions, preferences and data sources, videos,
-> collections, and the recently played/updated lists — landed with issue #25
-> and is covered by `theater/theater_test.go`, `cmd/ugreen/theater_test.go`,
-> and `cmd/ugreen-mcp/theater_test.go`; the read-only build-tagged integration
-> tests live in `theater/integration_test.go`, with the library lifecycle test
-> gated by `UGREEN_TEST_THEATER=1` and a folder in `UGREEN_THEATER_FOLDER`.
-> The Recycle Bin domain — the settings switches, bins, listings, restore,
-> empty/permanent delete, and cleanup plans — landed with issue #25 and is
-> covered by `recyclebin/recyclebin_test.go`, `cmd/ugreen/recycle_test.go`,
-> and `cmd/ugreen-mcp/recycle_test.go`; the read-only build-tagged integration
-> tests live in `recyclebin/integration_test.go`. Credential management —
-> the shared `internal/credentials` resolver, secret files, atomic writes,
-> stdin passwords, certificate pinning, and MCP token bootstrap — landed
-> with issue #82 and is covered by `internal/credentials/credentials_test.go`,
-> `cmd/ugreen/credentials_test.go`, and the config tests in
-> `cmd/ugreen-mcp/server_test.go`.
+## Status
+
+v1 is complete and every layer is covered: the `client` package (transport,
+auth, typed errors, automatic re-auth, async tasks), `validate`, the
+credential resolver, all 16 domain packages, and the CLI and MCP surfaces of
+every domain. Unit tests run against the mock UGOS server — the single seam
+described below — and integration tests run against a real NAS behind the
+`integration` build tag plus a per-domain `UGREEN_TEST_*` opt-in. The
+coverage map is in [What is tested](#what-is-tested) and the gates are in
+[Integration tests](#integration-tests-real-nas).
 
 ## Single test seam
 
@@ -568,6 +459,29 @@ gated behind `UGREEN_TEST_PHOTOS=1` because it scans the NAS's real photo
 folders; it starts the reindex RPC, blocks on the task's Wait, and cancels
 any still-running scan on cleanup.
 
+The apps domain's integration tests (`apps/integration_test.go`, issue #19)
+are gated behind `UGREEN_TEST_APPS=1`. They install and uninstall TextEdit
+(`com.ugreen.editor`), a small app whose cycle was verified during capture,
+and skip when it is already installed (it is a real app id, not a namespaced
+test resource). Cleanup waits out any in-flight workflow and only removes an
+install the test created.
+
+The Theater domain's integration tests (`theater/integration_test.go`,
+issue #25) have a read-only test that lists the libraries, their scan state,
+users, preferences, data sources, TMDB settings, host and skipper state, the
+recently played/updated lists, and (when a library exists) one library's
+detail, videos, and collections, and a mutating lifecycle test gated behind
+`UGREEN_TEST_THEATER=1` plus a folder in `UGREEN_THEATER_FOLDER`: it creates a
+uniquely-prefixed library, scans it (blocking on `Wait`), renames it, and
+deletes it in a `t.Cleanup` registered before creation. The Theater app is
+optional; when it is not installed the endpoints answer 404 and the tests
+skip.
+
+The Recycle Bin domain's integration tests (`recyclebin/integration_test.go`,
+issue #25) are read-only: they read the switches, the bins, the plan
+targets, the plans, and (when a share's bin holds files) its listing.
+Nothing is restored, emptied, or deleted.
+
 ### Integration hygiene
 
 - Resources are uniquely prefixed: `tf-<resource>-<timestamp>`, or the
@@ -575,15 +489,17 @@ any still-running scan on cleanup.
   uses `tfuser<timestamp>`).
 - Cleanup is guaranteed via `t.Cleanup`.
 - Only revertible operations are tested.
-- Volume-creation tests are gated behind `UGREEN_TEST_VOLUMES=1`,
-  files tests behind `UGREEN_TEST_FILES=1`, user-creation tests behind
-  `UGREEN_TEST_USERS=1`, group-creation tests behind
-  `UGREEN_TEST_GROUPS=1`, share-creation/deletion tests behind
-  `UGREEN_TEST_SHARES=1`, iSCSI LUN/target tests behind
-  `UGREEN_TEST_ISCSI=1`, and snapshot share/snapshot/clone tests behind
-  `UGREEN_TEST_SNAPSHOTS=1`, and download queue/remove tests behind
-  `UGREEN_TEST_DOWNLOADS=1` (the riskiest tests only run when explicitly
-  enabled). The network write test is behind `UGREEN_TEST_NETWORK=1`; it
-  flips a benign switch and a gateway order and restores each in a
-  `t.Cleanup` registered before the change.
+- The riskiest tests only run when explicitly enabled:
+  `UGREEN_TEST_VOLUMES=1` (volume creation), `UGREEN_TEST_FILES=1`,
+  `UGREEN_TEST_USERS=1` (account creation), `UGREEN_TEST_GROUPS=1`,
+  `UGREEN_TEST_SHARES=1` (creation and deletion),
+  `UGREEN_TEST_ISCSI=1` (LUNs and targets),
+  `UGREEN_TEST_SNAPSHOTS=1` (shares, snapshots, clones),
+  `UGREEN_TEST_DOWNLOADS=1` (queue and remove),
+  `UGREEN_TEST_PHOTOS=1` (thumbnail reindex),
+  `UGREEN_TEST_APPS=1` (app install/uninstall), and
+  `UGREEN_TEST_THEATER=1` with `UGREEN_THEATER_FOLDER` (library lifecycle).
+  The network write test is behind `UGREEN_TEST_NETWORK=1`; it flips a
+  benign switch and a gateway order and restores each in a `t.Cleanup`
+  registered before the change.
 - Up to 50 GB free space is available on the test NAS.

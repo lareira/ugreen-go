@@ -57,6 +57,20 @@ on mismatch and never an error. `system.VersionString(encoded)` formats
 the integer-encoded versions. See the [version contract](../api.md#version-contract)
 and the tested-version table.
 
+## CLI
+
+`ugreen system info|firmware|stats`: hardware and identity, firmware
+version and update state, and the live readings. `info` and `firmware`
+print the version warning to stderr when the NAS reports a build other
+than `system.SupportedVersion`; the command still succeeds. `-o json`
+prints the decoded shapes.
+
+## MCP tools
+
+`ugreen_system_info`, `ugreen_system_firmware`, `ugreen_system_stats`,
+returning the decoded sections as JSON. The server logs the version
+warning at startup.
+
 ## Notes
 
 - The `basic=1` and `check=0` query parameters are what the web UI sends;

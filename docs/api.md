@@ -11,66 +11,23 @@ with an optional `debug` field on errors. `time` is the server's per-request
 elapsed time in **seconds** (a float, e.g. `0.000471424`), not a Unix
 timestamp. Pagination via `page` / `page_size` query parameters.
 
-> **Status: auth + system + users + groups + shared folders + volumes + files + apps + Sync & Backup + Logs + Snapshots + Downloads + Photos landed (S1/S2/S3/S6/S7/S8/S9/S11).** The auth endpoints below were
-> captured from the web UI; `/v1/verify/check`, `/v1/verify/login`,
-> `/v1/verify/heartbeat`, `/v1/verify/is_login`, and `/v1/verify/logout` are
-> additionally verified against a real NAS (UGOS Pro 1.17.0.0095) with the
-> client's login handshake, heartbeat probe, session check, and logout.
-> The system endpoints — `/v1/sysinfo/machine/common`, `/v1/firmware/version/is_new`,
-> `/v1/firmware/status`, and `/v1/taskmgr/stat/get_all` — were captured from the
-> web UI (Control Panel and Task Manager) and verified against the same
-> NAS with the `system` package (issue #12). The volume endpoints —
-> `/v1/storage/volume/list`, `/v1/storage/volume/name`,
-> `/v1/storage/volume/createWithPool`, `/v1/storage/volume/delete`, and
-> `/v1/storage/volume/spaceUsage` — were captured from the web UI (Storage
-> Manager) and verified against the same NAS with the `volumes` package
-> (issue #17). The file endpoints — the v2 filemgr operations, the v1
-> upload and validators, and the desktop task list/count — were captured
-> from the web UI (Files app) and verified against the same NAS with the
-> `files` package (issue #16). The app endpoints — the v1 App Center
-> operations and the workflow-state poller — were captured from the web UI's
-> App Center and implemented against the same NAS with the `apps` package
-> (issue #19). The Sync & Backup endpoints — the app's settings, warnings,
-> connections, tasks (v2 list + v1 detail), task control, task-name/path
-> checks, storage pools, transfer/operation logs, and Syncthing device
-> settings — were discovered from the app's web bundle, called against the
-> same NAS (Sync & Backup 1.19.0.0058), and implemented with the
-> `syncbackup` package (issue #26). The Log Center endpoints —
-> `/v1/log/query`, `/v1/log/usersandmodules`, and `/v1/log/export` — follow
-> the Log Center's web bundle as recorded below and are implemented with
-> the `logs` package (issue #21); the env-gated integration tests are the
-> live verification step. The user endpoints — the Control Panel's User
-> Management list, detail, create, edit, delete, and the name/password
-> validators — were captured from the web UI and verified against the same
-> NAS with the `users` package (issue #13). The group endpoints — the
-> Control Panel's group list, detail, create, edit, and delete — follow the
-> web UI's User Group bundle and are implemented with the `groups` package
-> (issue #14); the env-gated integration tests are the live verification
-> step. The shared-folder endpoints — the file manager's share list,
-> settings, create/update/delete, and per-path access list — follow the
-> file manager's share bundle and are implemented with the `shares` package
-> (issue #15); the env-gated integration tests are the live verification
-> step. The network endpoints — the control panel's interface list and
-> update, general settings, default gateways, and the IPv6 nominee —
-> follow the Network web bundle and the `ugos-cli` network implementation
-> (read against a live NAS on UGOS 1.20) and are implemented with the
-> `network` package (issue #20); the env-gated integration tests are the
-> live verification step. The filesystem-snapshot endpoints — the
-> REST-shaped `/v1/snapshot/snapshot` path, its clone, and the folder
-> listings — follow the `metaneutrons/ugos-cli` reconstruction (a HAR
-> capture plus the app's bundles, verified against a live NAS on
-> 2026-08-19) and are implemented with the `snapshots` package (issue
-> #22); the env-gated integration tests are the live verification step. The
-> download-center endpoints — the target directory, global speed, running/
-> finished listings, multipart add, and query-string delete — follow the
-> `metaneutrons/ugos-cli` reconstruction (read side verified there against a
-> live NAS) and are implemented with the `downloads` package (issue #23);
-> the write endpoints are not yet live-verified by this repo, and the
+> **Status: v1 complete.** The auth endpoints and all 16 resource domains
+> are inventoried here and implemented in the SDK, CLI, and MCP server.
+> Each section below points at its per-domain doc in
+> [docs/domains/](domains/), which records the provenance of every
+> operation — captured from a live NAS, or reconstructed from the web UI's
+> bundles and the `metaneutrons/ugos-cli` project — and this repo's
 > env-gated integration tests are the live verification step.
-> The rest of the inventory is
-> populated as endpoints are captured and verified; each entry is added
-> together with its delivery slice and its per-domain doc in
-> [docs/domains/](domains/).
+>
+> Verified against a real NAS (UGOS Pro 1.17.0.0095): the auth endpoints
+> (`/v1/verify/{check,login,heartbeat,is_login,logout}`, exercised through
+> the client's login handshake, heartbeat probe, session check, and
+> logout), system, volumes, files, apps, users, photos, and Sync & Backup
+> (app 1.19.0.0058). Followed from the web UI's bundles with the
+> integration tests as the live step: groups, shares, network, logs,
+> Theater (app 1.17.0.0028, also probed live), and Recycle Bin. Followed
+> from the `metaneutrons/ugos-cli` reconstruction: snapshots and downloads
+> — the download-center write endpoints are not yet live-verified here.
 
 ## Auth
 
@@ -902,7 +859,7 @@ server logs it at startup (the login response carries the NAS version in
 
 | UGOS version | Verified | Notes |
 | --- | --- | --- |
-| 1.17.0.0095 | 2026-09-01 | DXP4800 Plus (SN 0123456789ABCDEF); auth + system + volumes + files domains. App Center contracts captured 2026-09-02 (issue #19) on the same build; apps integration tests are env-gated (`UGREEN_TEST_APPS=1`) |
+| 1.17.0.0095 | 2026-09-01 | DXP4800 Plus (SN 0123456789ABCDEF). Verified on this build: auth, system, volumes, files, apps (App Center contracts captured 2026-09-02), users, photos, and Sync & Backup. Theater (1.17.0.0028) and Recycle Bin were captured and probed; groups, shares, network, logs, snapshots, and downloads follow the web UI's bundles or the `ugos-cli` reconstruction and are covered by the env-gated integration tests |
 
 Re-validation after a NAS update is mechanical: re-run the capture
 script, diff the endpoints against this inventory, and update the mock
@@ -921,30 +878,34 @@ and this table — see `tools/capture/README.md`.
 
 ## Known error codes
 
-| Code | Meaning |
-| --- | --- |
-| 1003 | Bad credentials |
-| 1010 | Token empty |
-| 1024 | Auth expired |
-| 1005 | Parameter error (captured from UGOS Pro 1.17.0.0095) |
-| 1006 | Password decryption failed (captured from UGOS Pro 1.17.0.0095 — a password sealed with the wrong key) |
-| 1007 | Username already exists (captured from UGOS Pro 1.17.0.0095 — user creation and the name validator; `client.CodeUsernameExists`) |
-| 1115 | Incorrect password (captured from UGOS Pro 1.17.0.0095 — password-protected operations like volume deletion) |
-| 1101 | Password verification failed (captured from the real NAS — the X-CurPass-Token on iSCSI LUN deletion is missing or invalid; `client.CodePasswordVerify`) |
-| 1300 | No access permission (captured from UGOS Pro 1.17.0.0095 — the Theater collection content without access; `client.CodeNoPermission`) |
-| 1301 | Access not allowed (captured from UGOS Pro 1.17.0.0095 — a download token issued for the wrong parameters) |
-| 1321 | File source and destination cannot be the same (captured from UGOS Pro 1.17.0.0095 — a file move/copy with the same src and dst) |
-| 1359 | Cleanup plan already exists (captured from the Recycle Bin reconstruction — an all-bins plan blocks another plan; `client.CodePlanExists`) |
-| 1508 | Resource does not exist (captured from UGOS Pro 1.17.0.0095 — an unknown Theater library or collection; `client.CodeResourceMissing`) |
-| 9999 | Operation failed (captured from UGOS Pro 1.17.0.0095 — an operation already in progress, e.g. a volume already being deleted) |
-| 404 | Not found — the real NAS answers unknown routes with a **bare HTTP 404 and an empty body** (no envelope), captured from UGOS Pro 1.17.0.0095 |
-| 5000 | Task failed (provisional — mock contract, not yet captured) |
-| 7026 | App workflow running — "App installation in progress" (captured from UGOS Pro 1.17.0.0095, e.g. a follow-up operation while an install is still finishing) |
-| 3000 / 3002 / 3037 | VM-family errors |
+| Code | Constant | Meaning |
+| --- | --- | --- |
+| 404 | `client.CodeNotFound` | Not found — the real NAS answers unknown routes with a **bare HTTP 404 and an empty body** (no envelope), captured from UGOS Pro 1.17.0.0095 |
+| 1003 | `client.CodeBadCredentials` | Bad credentials |
+| 1005 | `client.CodeValidation` | Parameter error (captured from UGOS Pro 1.17.0.0095) |
+| 1006 | `client.CodePasswordDecrypt` | Password decryption failed (captured from UGOS Pro 1.17.0.0095 — a password sealed with the wrong key) |
+| 1007 | `client.CodeUsernameExists` | Username already exists (captured from UGOS Pro 1.17.0.0095 — user creation and the name validator) |
+| 1010 | `client.CodeTokenEmpty` | Token empty |
+| 1014 | `client.CodeConnectionMissing` | Connection error — a sync/backup task needs a configured connection ("Connection error. Please recreate the connection"); from the Sync & Backup web bundle, see [syncbackup](domains/syncbackup.md) |
+| 1024 | `client.CodeAuthExpired` | Auth expired |
+| 1101 | `client.CodePasswordVerify` | Password verification failed (captured from the real NAS — the X-CurPass-Token on iSCSI LUN deletion is missing or invalid) |
+| 1115 | `client.CodeBadPassword` | Incorrect password (captured from UGOS Pro 1.17.0.0095 — password-protected operations like volume deletion) |
+| 1300 | `client.CodeNoPermission` | No access permission (captured from UGOS Pro 1.17.0.0095 — the Theater collection content without access) |
+| 1301 | `client.CodeAccessNotAllowed` | Access not allowed (captured from UGOS Pro 1.17.0.0095 — a download token issued for the wrong parameters) |
+| 1302 | `client.CodePathMissing` | Path does not exist (documented by the download-center reconstruction — the multipart `add` reports it for a bad target directory; see [downloads](domains/downloads.md)) |
+| 1321 | `client.CodeSamePath` | File source and destination cannot be the same (captured from UGOS Pro 1.17.0.0095 — a file move/copy with the same src and dst) |
+| 1359 | `client.CodePlanExists` | Cleanup plan already exists (captured from the Recycle Bin reconstruction — an all-bins plan blocks another plan) |
+| 1508 | `client.CodeResourceMissing` | Resource does not exist (captured from UGOS Pro 1.17.0.0095 — an unknown Theater library or collection) |
+| 5000 | `client.CodeTaskFailed` | Task failed (provisional — mock contract, not yet captured) |
+| 7026 | `client.CodeAppWorkflowRunning` | App workflow running — "App installation in progress" (captured from UGOS Pro 1.17.0.0095, e.g. a follow-up operation while an install is still finishing) |
+| 9999 | `client.CodeOperationFailed` | Operation failed (captured from UGOS Pro 1.17.0.0095 — an operation already in progress, e.g. a volume already being deleted) |
+| 3000 / 3002 / 3037 | — | VM-family errors (v2 — the Docker/VM domain; not implemented in v1 and not in the client's code table) |
 
-`client.CodeName(code)` returns the friendly name of the known codes
-("bad credentials", "auth expired", …) — the SDK's code→name decoration
-table, used by the CLI's error output.
+Every code with a name has a constant, and every constant has a name:
+`client.CodeName(code)` returns the friendly name ("bad credentials",
+"auth expired", …) — the SDK's code→name decoration table, used by the CLI's
+error output and the MCP server's tool results through
+`client.ErrorString(err)`.
 
 ## Typed errors
 
