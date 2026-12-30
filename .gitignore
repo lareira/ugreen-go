@@ -34,6 +34,10 @@ tools/capture/captures/
 # GoReleaser output (goreleaser release --clean)
 dist/
 
+# Local build outputs
+/ugreen
+/ugreen-mcp
+
 # Editor/IDE
 # .idea/
 # .vscode/
