@@ -19,7 +19,7 @@ services:
   ugreen-mcp:
     # Use the published image, or build the current checkout locally with
     # `docker compose up -d --build` (the image is published on release).
-    image: ghcr.io/lareira/ugreen-mcp:latest
+    image: ghcr.io/lareira/ugreen-mcp:0.2.0
     build: .
     container_name: ugreen-mcp
     restart: unless-stopped
