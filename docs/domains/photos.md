@@ -121,6 +121,29 @@ and EXIF endpoints; they are not modelled by this slice.
 - `photos.CancelReindex(ctx, c, storage)` — cancel an in-flight scan
   (`reindex: false`).
 
+## CLI
+
+`ugreen photos timeline|nodes|browse|tree|picture|albums|album
+{get,create,rename,delete,pictures,add}|folder {add,remove,default}|
+folders|settings|status|reindex`. `--storage personal|shared|all` picks the
+library on the timeline, timeline nodes, folder browser, tree, and reindex
+(the default is personal). `reindex` starts the thumbnail scan and waits;
+`--cancel` stops an in-flight one.
+
+## MCP tools
+
+`ugreen_photos_timeline`, `ugreen_photos_timeline_nodes`,
+`ugreen_photos_browse`, `ugreen_photos_tree`, `ugreen_photos_picture`,
+`ugreen_photos_albums`, `ugreen_photos_album_get`,
+`ugreen_photos_album_create`, `ugreen_photos_album_rename`,
+`ugreen_photos_album_delete`, `ugreen_photos_album_pictures`,
+`ugreen_photos_album_add`, `ugreen_photos_folders`,
+`ugreen_photos_folder_add`, `ugreen_photos_folder_remove`,
+`ugreen_photos_folder_default`, `ugreen_photos_settings`,
+`ugreen_photos_status`, `ugreen_photos_reindex`,
+`ugreen_photos_reindex_cancel`. `reindex` waits for the scan to finish;
+the cancel tool stops an in-flight scan.
+
 ## Notes
 
 - **Storage types**: 1 = personal, 2 = shared, 3 = personal + shared. The

@@ -75,6 +75,25 @@ is `home` or `share`. A wrong value answers `unknown folder type: <value>`.
   a snapshot into a new shared folder beside the original. Remove the
   clone through the shares domain.
 
+## CLI
+
+`ugreen snapshot folders|list|create|edit|clone|delete`. The folder
+argument is a folder name as shown by `snapshot folders` (shares are
+searched before home directories). `create <folder> [--desc] [--lock]`
+names the snapshot automatically; `edit <folder> <id> [--desc] [--lock]`
+reads the snapshot first and overlays only the flags passed; `clone <folder>
+<id> <new-name>` creates a share; `delete <folder> <id>...` removes one or
+more snapshots, locked ones too. Mutating commands accept `--dry-run` and
+`-o json`.
+
+## MCP tools
+
+`ugreen_snapshots_folders`, `ugreen_snapshots_list`,
+`ugreen_snapshots_create`, `ugreen_snapshots_edit`,
+`ugreen_snapshots_delete`, `ugreen_snapshots_clone`. The tools take the
+folder name, not the id; `edit` is read-modify-write, and `clone` returns
+the new share's name.
+
 ## Notes
 
 - **Success is code 200**, not 0, but the shared envelope already treats

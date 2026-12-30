@@ -106,6 +106,31 @@ The SDK exposes `Libraries`, `Library`, `CreateLibrary`, `ModifyLibrary`,
 polls `/v1/video/media_lib/scan/status` until every affected library leaves a
 busy state; `Wait` blocks on it. The CLI and MCP tools call `Wait`.
 
+## CLI
+
+`ugreen theater libraries|library {get,create,rename,delete,sort,scan}|
+scan-status|users|videos|search|collections|collection {create,rename,
+delete}|recent {played,updated}|preferences|data-source`. `library scan
+--id <id>` starts a scan and waits (`--id 0` scans every library); `videos
+--library` pages one library; `search <keyword>` searches collections,
+movies, and TV. `scan-status` reports each library's scan state without
+scanning.
+
+## MCP tools
+
+`ugreen_theater_libraries`, `ugreen_theater_library`,
+`ugreen_theater_library_create`, `ugreen_theater_library_rename`,
+`ugreen_theater_library_delete`, `ugreen_theater_library_sort`,
+`ugreen_theater_scan`, `ugreen_theater_scan_status`,
+`ugreen_theater_users`, `ugreen_theater_videos`,
+`ugreen_theater_search`, `ugreen_theater_collections`,
+`ugreen_theater_collection_create`,
+`ugreen_theater_collection_rename`,
+`ugreen_theater_collection_delete`, `ugreen_theater_recent_played`,
+`ugreen_theater_recent_updated`, `ugreen_theater_preferences`,
+`ugreen_theater_data_source`. `ugreen_theater_scan` waits for the scan to
+finish.
+
 ## Notes
 
 - `media_lib/delete` is a `POST` with **no request body** and the id in the

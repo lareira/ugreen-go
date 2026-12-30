@@ -76,6 +76,21 @@ total is reached.
   write endpoint follows the reconstruction and is not yet live-verified by
   this repo's tests.
 
+## CLI
+
+`ugreen downloads status|list|add|remove`. `status` prints the target
+directory, free space, rates, and counts; `list` prints the running tasks
+then the finished ones; `add <url> [--dir]` queues the download and waits
+for the task; `remove <id> [--delete-file] [--running]` takes the numeric
+id, not the `task_id` string.
+
+## MCP tools
+
+`ugreen_downloads_list`, `ugreen_downloads_status`,
+`ugreen_downloads_add`, `ugreen_downloads_remove`. `add` waits for the
+task and returns a failure result when the download failed; `remove`
+takes the numeric id and the two flags above.
+
 ## Notes
 
 - **`add` is multipart, not JSON.** Its fields are `is_batch` (`"false"`),

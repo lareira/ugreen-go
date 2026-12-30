@@ -26,12 +26,16 @@ import (
 // the same source and destination answers 1321 "File source and
 // destination cannot be the same". The Theater app answers 1300 "No access
 // permission" and 1508 "Resource does not exist"; the Recycle Bin app
-// answers 1359 when a system-wide cleanup plan already exists. The
+// answers 1359 when a system-wide cleanup plan already exists. Two codes
+// come from reconstructed contracts rather than this repo's captures: 1014
+// (a sync/backup task without a configured connection) and 1302 (a
+// download-center add pointing at a missing directory). The
 // task-failed code (5000) is the mock's contract, provisional until captured
 // (ADR-0001).
 const (
 	CodeBadCredentials     = 1003
 	CodeTokenEmpty         = 1010
+	CodeConnectionMissing  = 1014
 	CodeAuthExpired        = 1024
 	CodeNotFound           = 404
 	CodeValidation         = 1005
@@ -41,6 +45,7 @@ const (
 	CodePasswordVerify     = 1101
 	CodeNoPermission       = 1300
 	CodeAccessNotAllowed   = 1301
+	CodePathMissing        = 1302
 	CodeSamePath           = 1321
 	CodePlanExists         = 1359
 	CodeResourceMissing    = 1508
@@ -156,6 +161,8 @@ func CodeName(code int) string {
 		return "bad credentials"
 	case CodeTokenEmpty:
 		return "token empty"
+	case CodeConnectionMissing:
+		return "connection error"
 	case CodeAuthExpired:
 		return "auth expired"
 	case CodeNotFound:
@@ -172,6 +179,8 @@ func CodeName(code int) string {
 		return "no permission"
 	case CodeAccessNotAllowed:
 		return "access not allowed"
+	case CodePathMissing:
+		return "path does not exist"
 	case CodeSamePath:
 		return "source and destination are the same"
 	case CodePlanExists:

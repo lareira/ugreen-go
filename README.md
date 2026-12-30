@@ -8,57 +8,61 @@ This project reverse-engineers the undocumented HTTP API from the web UI's
 traffic and verifies it against a real NAS, so the device can be automated
 from Go, a terminal, or an AI assistant.
 
-> **Status: S1/S6 in progress.** The client package — transport, auth (RSA
-> login handshake, token sealing), typed errors, automatic single-flight
-> re-auth, async task machinery, and SDK-side validation — has landed
-> (issues #4–#8). The `ugreen` CLI skeleton — `ugreen <domain> <action>`
-> structure, `-o json`, `--dry-run`, session caching, and error-code
-> decoration — landed with issue #9. The `ugreen-mcp` MCP server —
-> streamable HTTP on port 8080, `ugreen_<domain>_<action>` tools,
-> env-var configuration, optional bearer token, Docker image — landed
-> with issue #11. The system domain — hardware, firmware, live readings,
-> and the version contract (`system.SupportedVersion` /
-> `system.CheckVersion`) — landed with issue #12 as the first tracer
-> bullet through the SDK, CLI, and MCP. The volumes domain — list,
-> create, delete, and usage — landed with issue #17, including the
-> password-protected delete (RSA-sealed `X-CurPass-Token` header) and
-> env-flag-gated integration tests. The files domain — list, create,
-> upload, download, move, copy, delete, and rename — landed with issue
-> #16, with the long-running move/copy operations returning task handles
-> polled via the desktop task list and blocked on with `Wait`. The apps
-> domain — App Center list, inspect, install, uninstall, start, stop, and
-> service status — landed with issue #19, with install/uninstall returning
-> task handles polled through `/v1/app/states` and blocked on with `Wait`.
-> The logs domain — event/transfer query with filters and pagination, the
-> users-and-modules filter metadata, and the CSV/HTML export — landed with
-> issue #21. The users domain — list, get, create, read-modify-write
-> update, delete, and the web UI's username/password validators — landed
-> with issue #13. The groups domain — list, get, create, read-modify-write
-> update, and delete, with membership that references users — landed with
-> issue #14. The shares domain — list, get, create, read-modify-write
-> update, delete, and the per-path access rules that reference users and
-> groups — landed with issue #15. The iSCSI domain — LUNs backed by
-> volumes, initiator groups, targets with CHAP, and the global settings,
-> with password-protected LUN/target deletion — landed with issue #18.
-> The network domain — interface read/write, DNS/gateway settings, default
-> gateways, and the IPv6 nominee, with read-modify-write updates — landed
-> with issue #20. The snapshots domain — snapshot folders, list, create,
-> read-modify-write edit, body-carrying delete, and clone of shared folders
-> and home directories — landed with issue #22. The downloads domain — the
-> target directory and rates, running/finished task listings, queueing a URL
-> as an async task blocked on with `Wait`, and task removal — landed with
-> issue #23. The photos domain — the library timeline and folder browser,
-> album CRUD, the indexed folder range and general settings, and the
-> thumbnail-regeneration RPC (folder reindex) as an async task blocked on
-> with `Wait` — landed with issue #24. The Theater domain — media-library
-> CRUD, the scan task, users and permissions, preferences and metadata
-> sources, videos, collections, and the recently played/updated lists —
-> landed with issue #25. The Recycle Bin domain — the settings switches,
-> share and user bins, listings, restore, empty/permanent delete, and the
-> cleanup plans — also landed with issue #25. Credential management — one
-> resolver shared by the CLI and the MCP server, secret files, stdin
-> passwords, atomic writes, certificate pinning, and MCP token bootstrap —
-> landed with issue #82.
+## Status
+
+**v1 is feature-complete.** The auth client and 16 resource domains work
+end-to-end through the SDK, the `ugreen` CLI, and the `ugreen-mcp` server:
+users, groups, shared folders, files, iSCSI, volumes, apps, network,
+system, logs, snapshots, downloads, photos, Theater, Recycle Bin, and
+Sync & Backup. Each domain documents its wire contract, models,
+operations, and CLI/MCP surfaces in [docs/domains/](docs/domains/); the
+[endpoint inventory](docs/api.md) lists every known UGOS Pro endpoint.
+
+What the client provides on top of the raw HTTP API: the RSA login
+handshake and per-request token sealing, typed errors with a code→name
+decoration table, automatic single-flight re-auth, async task handles with
+`Wait`, SDK-side validation, credential resolution with secret files and
+certificate pinning, and an optional version contract that warns — never
+fails — on an untested UGOS build.
+
+Coverage caveats are explicit rather than implied: endpoints reconstructed
+from the web UI's bundles or the `metaneutrons/ugos-cli` project but not
+yet exercised against this project's test NAS are marked as such in the
+per-domain docs, and the env-gated integration tests are the live
+verification step.
+
+## Install
+
+As a library:
+
+```sh
+go get github.com/lareira/ugreen-go
+```
+
+The CLI and the MCP server:
+
+```sh
+go install github.com/lareira/ugreen-go/cmd/ugreen@latest
+go install github.com/lareira/ugreen-go/cmd/ugreen-mcp@latest
+```
+
+Each [release] attaches prebuilt archives for linux, macOS, and Windows
+(amd64 and arm64) plus `checksums.txt`, and publishes the MCP image as
+`ghcr.io/lareira/ugreen-mcp` (`<version>`, `<major.minor>`, and `latest`,
+linux/amd64 and linux/arm64):
+
+```sh
+docker pull ghcr.io/lareira/ugreen-mcp:latest   # pin a version tag for production
+```
+
+Working from a checkout:
+
+```sh
+go build ./...
+go test ./...
+```
+
+[release]: https://github.com/lareira/ugreen-go/releases
 
 ## Tested versions
 
@@ -74,13 +78,7 @@ warns — never fails — when the NAS runs a different build. Re-validation
 after a NAS update is mechanical: re-run the capture script in
 `tools/capture`.
 
-## Quickstart
-
-```sh
-go get github.com/lareira/ugreen-go
-go build ./...
-go test ./...
-```
+## Usage
 
 ### SDK
 
@@ -93,23 +91,28 @@ import (
     "log"
 
     "github.com/lareira/ugreen-go/client"
+    "github.com/lareira/ugreen-go/system"
 )
 
 func main() {
+    ctx := context.Background()
     c, err := client.New("192.0.2.20", client.WithInsecureSkipVerify())
     if err != nil {
         log.Fatal(err)
     }
-    if _, err := c.Login(context.Background(), "admin", "hunter2"); err != nil {
+    if _, err := c.Login(ctx, "admin", "hunter2"); err != nil {
         log.Fatal(err)
     }
+
+    // Typed domain packages take the client and return decoded shapes.
     // Do-based calls re-authenticate automatically on session expiry
     // (1024), single-flight.
-    var out map[string]any
-    if err := c.Get(context.Background(), "/user/current/user", nil, &out); err != nil {
+    info, err := system.GetMachineInfo(ctx, c)
+    if err != nil {
         log.Fatal(err)
     }
-    fmt.Printf("user: %v\n", out)
+    fmt.Printf("%s (%s) on UGOS %s\n",
+        info.Common.Model, info.Common.Serial, info.Common.SystemVersion)
 }
 ```
 
@@ -237,6 +240,23 @@ ugreen network general update --dns-auto
 ugreen network gateway list               # priority order
 ugreen network gateway order --iface LAN2 --iface LAN1
 ugreen network ipv6                        # IPv6 nominee
+
+# iSCSI SAN Manager (issue #18).
+ugreen iscsi lun list                     # LUNs and their backing volumes
+ugreen iscsi lun create --name lun1 --volume volume1 --size 10
+ugreen iscsi group list                   # initiator groups
+ugreen iscsi target list                  # targets and their LUNs
+ugreen iscsi target enable 1 --disable    # toggle a target
+ugreen iscsi setting get                  # global settings
+
+# Sync & Backup (issue #26).
+ugreen syncbackup status                  # settings and warnings
+ugreen syncbackup tasks list              # sync and backup tasks
+ugreen syncbackup tasks get 12            # live progress
+ugreen syncbackup tasks start 12
+ugreen syncbackup connections list        # remote endpoints
+ugreen syncbackup logs summary            # Transfer log counters
+ugreen syncbackup pools                   # targets available for backups
 ```
 
 Credentials can also come from the `UGREEN_HOST` / `UGREEN_USER` /
@@ -334,9 +354,9 @@ The server logs in at startup — fail fast on bad credentials — and the
 client re-authenticates automatically when the session expires. A
 group/world-readable `auth.json` produces a warning, not a failure. When
 the NAS runs a UGOS version other than the tested one, the server logs a
-warning at startup (issue #12). The current tools cover the auth, system,
+warning at startup (issue #12). The tools cover every domain — auth, system,
 users, groups, shares, volumes, files, apps, iSCSI, network, logs,
-Sync & Backup, snapshots, and downloads domains:
+snapshots, downloads, photos, Theater, Recycle Bin, and Sync & Backup:
 
 - `ugreen_auth_login` / `ugreen_auth_logout` — manage the NAS session
 - `ugreen_auth_status` — is the session logged in?

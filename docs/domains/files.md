@@ -65,6 +65,24 @@ failed. `client.TaskListStatus` maps them to the string constants
 `TaskRunning` (non-terminal, so `Wait` keeps polling). File tasks are
 `type` 1 (copy) and 2 (move).
 
+## CLI
+
+`ugreen files list|create|move|copy|delete|rename|upload|download`. Paths
+are NAS paths (`/volume1/...`). `upload` takes a local `--file` and a
+destination `--dir` (with `--mode overwrite|skip|keep`); `download` takes
+`--path` and an optional `--out` (stdout without it). `delete` is
+repeatable (`--path`), and `--forever` skips the recycle bin. Mutating
+commands accept `--dry-run` and `-o json`; move and copy block on the
+task.
+
+## MCP tools
+
+`ugreen_files_list`, `ugreen_files_create`, `ugreen_files_move`,
+`ugreen_files_copy`, `ugreen_files_delete`, `ugreen_files_rename`,
+`ugreen_files_upload`, `ugreen_files_download`. Upload and download carry
+the file contents as base64 (large files make large tool results); move
+and copy wait for the task.
+
 ## Notes
 
 - The upload `uuid` is client-side: the web UI sends

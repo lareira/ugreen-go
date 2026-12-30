@@ -79,6 +79,20 @@ breakdown is complete.
   `*volumes.SpaceUsage`. The query parameters are the pool and volume
   names (`Volume.PoolName`, `Volume.Name`).
 
+## CLI
+
+`ugreen volumes list|create|delete|usage`. `create --pool <pool> --size
+17GB --filesystem <fs>` previews its body with `--dry-run`; `delete
+--device <device path>` is password-protected (the login password, sealed
+with a fresh key); `usage --pool <pool> --volume <volume>` takes the pool
+and volume names.
+
+## MCP tools
+
+`ugreen_volumes_list`, `ugreen_volumes_create`, `ugreen_volumes_delete`,
+`ugreen_volumes_usage`. Create defaults an omitted filesystem to `ext4`;
+delete takes the volume's device path.
+
 ## Notes
 
 - **Volume creation is synchronous, not a task.** The async-task machinery

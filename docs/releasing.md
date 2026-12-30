@@ -26,9 +26,10 @@ The workflow is `.github/workflows/release.yml`; the configs are
   — release-please labels its PRs) and store it as the `RELEASE_PLEASE_TOKEN`
   secret. The release-please step prefers that secret and falls back to
   `GITHUB_TOKEN` when it is absent.
-- **Image visibility:** the GHCR package is private by default. Make the
-  package public if external MCP users should `docker pull` it without a
-  registry login; the repository itself can stay private.
+- **Image visibility:** the GHCR package is public, so MCP users can
+  `docker pull` it without a registry login. Keep it public: a new package
+  version inherits the package's visibility, but a renamed image starts
+  private again.
 
 ## Flow
 
@@ -42,10 +43,10 @@ The workflow is `.github/workflows/release.yml`; the configs are
    arch) and the checksum file, and
    `docker pull ghcr.io/lareira/ugreen-mcp:<version>` works.
 5. To deploy, either pull the released image or build the checkout:
-   `docker compose pull && docker compose up -d` uses
-   `ghcr.io/lareira/ugreen-mcp:latest`; pin a version tag in `compose.yaml`
-   for reproducible deployments. `docker compose up -d --build` builds
-   locally from the current checkout (useful before the first release).
+   `docker compose pull && docker compose up -d` uses the explicit version
+   tag pinned in `compose.yaml` (bump the pin when the new release is
+   verified). `docker compose up -d --build` builds locally from the current
+   checkout (useful before the first release).
 
 ## Versioning
 
@@ -71,8 +72,9 @@ commit would be classified as 2.0.0 automatically. Keeping 1.x free of
 breaking changes is therefore a review/commit-convention responsibility, not
 something this config enforces.
 
-The first release with this workflow is expected to be `0.2.0`: the manifest
-starts at `0.1.0` and the landed `feat` commits bump the minor.
+The first release with this workflow was `0.2.0`; the manifest started at
+`0.1.0` and the landed `feat` commits bumped the minor. The next scheduled
+one is the v1 `1.0.0` release (see above).
 
 ## Manual fallback
 
